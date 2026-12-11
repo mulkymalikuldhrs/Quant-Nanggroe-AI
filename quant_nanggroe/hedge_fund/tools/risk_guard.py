@@ -216,18 +216,3 @@ def _log_decision(decision: dict, proposal: dict):
 
 
 # Quick test
-if __name__ == '__main__':
-    # Contoh proposal buy
-    test_proposal = {
-        'symbol': 'EURUSD',
-        'action': 'buy',
-        'volume': 0.02,
-        'price': 1.14415,
-        'sl': 1.14315,
-        'account_balance': 1000.0,
-        'daily_pnl': -15.0,
-        'open_positions': 1,
-        'market_volatility': 0.001,
-    }
-    result = approve(test_proposal)
-    print(json.dumps(result, indent=2))

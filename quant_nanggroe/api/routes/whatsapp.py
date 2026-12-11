@@ -467,7 +467,7 @@ class WhatsAppGateway:
     def _format_help() -> str:
         """Format help message."""
         return (
-            "🤖 *Quant Nanggroe AI Commands*\n\n"
+            "🤖 *Quant Nanggroe Algorithmics Commands*\n\n"
             "!forecast SYMBOL — Get market forecast\n"
             "!screen SYMBOL — Run 12-component screen\n"
             "!position — View current positions\n"
@@ -535,123 +535,10 @@ def _get_gateway() -> WhatsAppGateway:
     return _gateway
 
 
-# DEPRECATED (v8.1.0 triage): no dashboard callers — see docs/DEAD_API.md
-@router.post("/webhook")
-async def whatsapp_webhook(message: WhatsAppMessage) -> Dict[str, Any]:
-    """Receive an inbound WhatsApp message via webhook.
-
-    Args:
-        message: Incoming WhatsApp message.
-
-    Returns:
-        Dict with response status and optional reply.
-    """
-    gateway = _get_gateway()
-    try:
-        reply = await gateway.handle_inbound(message)
-        result: Dict[str, Any] = {"status": "received"}
-        if reply:
-            result["reply"] = reply.model_dump()
-        return result
-    except Exception as exc:
-        logger.error("WhatsApp webhook error: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
-
-
-# DEPRECATED (v8.1.0 triage): no dashboard callers — see docs/DEAD_API.md
-@router.post("/notify")
-async def send_notification(notification: NotificationMessage) -> Dict[str, Any]:
-    """Send a notification to subscribed WhatsApp chats.
-
-    Args:
-        notification: Notification message to push.
-
-    Returns:
-        Dict with delivery status.
-    """
-    gateway = _get_gateway()
-    try:
-        recipients = await gateway.push_notification(notification)
-        return {
-            "status": "sent",
-            "recipients": recipients,
-            "count": len(recipients),
-        }
-    except Exception as exc:
-        logger.error("WhatsApp notification error: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
-
-
-# DEPRECATED (v8.1.0 triage): no dashboard callers — see docs/DEAD_API.md
-@router.post("/trade-alert")
-async def send_trade_alert(
-    symbol: str,
-    direction: str,
-    price: float,
-    reason: str = "",
-    confidence: float = 0.0,
-) -> Dict[str, Any]:
-    """Send a trade alert notification.
-
-    Args:
-        symbol: Trading symbol.
-        direction: Trade direction (BUY/SELL).
-        price: Trade price.
-        reason: Alert reason.
-        confidence: Signal confidence (0-1).
-
-    Returns:
-        Dict with delivery status.
-    """
-    gateway = _get_gateway()
-    try:
-        recipients = await gateway.send_trade_alert(
-            symbol, direction, price, reason, confidence,
-        )
-        return {"status": "sent", "recipients": recipients}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
-
-
-# DEPRECATED (v8.1.0 triage): no dashboard callers — see docs/DEAD_API.md
-@router.post("/risk-warning")
-async def send_risk_warning(
-    warning_type: str,
-    message: str,
-    severity: str = "HIGH",
-) -> Dict[str, Any]:
-    """Send a risk warning notification.
-
-    Args:
-        warning_type: Type of risk warning.
-        message: Warning message.
-        severity: Warning severity.
-
-    Returns:
-        Dict with delivery status.
-    """
-    gateway = _get_gateway()
-    try:
-        recipients = await gateway.send_risk_warning(warning_type, message, severity)
-        return {"status": "sent", "recipients": recipients}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
-
-
-# DEPRECATED (v8.1.0 triage): no dashboard callers — see docs/DEAD_API.md
-@router.get("/status")
-async def whatsapp_status() -> Dict[str, Any]:
-    """Get WhatsApp gateway status.
-
-    Returns:
-        Dict with gateway status and subscription count.
-    """
-    gateway = _get_gateway()
-    return {
-        "status": "active",
-        "subscriptions": len(gateway._subscriptions),
-        "message_count": len(gateway._message_history),
-    }
+# Removed 2026-09-30: the five HTTP routes (webhook, notify, trade-alert,
+# risk-warning, status) had zero callers and the module is not mounted in
+# app.py, so none of them could be reached. The module stays because
+# channels.py:91 imports _send_whatsapp from it, and channels has real callers.
 
 
 __all__ = [

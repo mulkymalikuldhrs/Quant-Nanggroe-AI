@@ -192,7 +192,7 @@ class SkillTool:
                 source=SkillSource.BUILTIN,
                 status=SkillStatus.ACTIVE,
                 version="1.0.0",
-                author="Quant Nanggroe AI",
+                author="Quant Nanggroe Algorithmics",
                 tags=["valuation", "fundamental", "dcf"],
             ),
             instructions=(

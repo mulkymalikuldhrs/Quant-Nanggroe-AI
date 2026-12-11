@@ -10,6 +10,7 @@ interface CardProps {
   hover?: boolean;
   padding?: "none" | "sm" | "md" | "lg";
   onClick?: () => void;
+  onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
 }
 
 const paddingMap = {
@@ -26,18 +27,38 @@ export function Card({
   hover = false,
   padding = "md",
   onClick,
+  onKeyDown,
 }: CardProps) {
+  // A card that responds to onClick has to be reachable and operable by
+  // keyboard, otherwise the handler is mouse-only. role="button" + tabIndex +
+  // Enter/Space gives it a real accessible name and activation semantics.
+  // Do NOT pass onClick to a Card that wraps its own interactive children —
+  // those nested controls remain individually tabbable on their own.
+  const interactive = typeof onClick === "function";
+
+  const handleKeyDown: React.KeyboardEventHandler<HTMLDivElement> = (e) => {
+    onKeyDown?.(e);
+    if (e.defaultPrevented) return;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onClick?.();
+    }
+  };
+
   return (
     <div
       className={cn(
         "double-bezel",
         glass && "glass-light",
-        hover && "hover:bg-white/[0.05] hover:border-white/[0.10] cursor-pointer transition-all duration-300",
-        onClick && "cursor-pointer",
+        hover && "hover:bg-white/[0.05] hover:border-white/[0.10] transition-[color,background-color,border-color,opacity] duration-300",
+        interactive && "cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white/20",
         paddingMap[padding],
         className,
       )}
+      role={interactive ? "button" : undefined}
+      tabIndex={interactive ? 0 : undefined}
       onClick={onClick}
+      onKeyDown={interactive ? handleKeyDown : onKeyDown}
     >
       {children}
     </div>

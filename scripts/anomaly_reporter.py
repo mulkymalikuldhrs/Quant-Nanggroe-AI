@@ -283,20 +283,32 @@ def compute_sharpe_from_pnl(pnl: pd.DataFrame) -> float:
     return float(daily_returns.mean() / std * np.sqrt(365))
 
 
-def compute_slippage_p90(symbols: list[str] | None = None) -> float:
-    """Read slippage from trades or synthetic."""
+def compute_slippage_p90(symbols: list[str] | None = None) -> float | None:
+    """Real slippage P90 in bps, or None when it cannot be measured.
+
+    This used to fall back to `_synthetic_slippage_trades()` — a seeded
+    `rng.uniform(3.0, 15.0)` — whenever `paper_state/trades.csv` was absent.
+    That fabricated number was then compared against the real 10 bps baseline
+    and DID raise a live alert: "Slippage P90=13.0bps (baseline=10.0bps)".
+    A monitoring system that invents its own input will happily alert on the
+    invention and call it a market problem.
+
+    None means UNMEASURED. The caller must skip the check rather than compare.
+    The `symbols` argument is retained for call compatibility and unused: there
+    is no honest way to synthesise another account's slippage.
+    """
     trades_path = os.path.join(PAPER_STATE, "trades.csv")
-    if os.path.isfile(trades_path):
-        try:
-            trades = pd.read_csv(trades_path)
-            slip = pd.to_numeric(trades.get("slippage_bps", pd.NA), errors="coerce").dropna()
-            if len(slip) > 0:
-                return float(slip.quantile(0.90))
-        except Exception:
-            pass
-    # synthetic fallback
-    trades = _synthetic_slippage_trades(symbols)
-    return float(trades["slippage_bps"].quantile(0.90))
+    if not os.path.isfile(trades_path):
+        return None
+    try:
+        trades = pd.read_csv(trades_path)
+        slip = pd.to_numeric(trades.get("slippage_bps", pd.NA), errors="coerce").dropna()
+        if len(slip) == 0:
+            return None
+        return float(slip.quantile(0.90))
+    except Exception as exc:
+        logger.warning("Slippage P90 unreadable from %s: %s", trades_path, exc)
+        return None
 
 
 def compute_avg_pairwise_correlation() -> float:
@@ -351,57 +363,82 @@ def _alert_level(z_score: float) -> str:
 def run_checks(state: dict[str, Any]) -> list[dict[str, Any]]:
     baselines = state.get("baselines", dict(DEFAULT_BASELINES))
     alerts: list[dict[str, Any]] = []
+    # Metrics that could not be measured. A monitoring system that silently
+    # substitutes a plausible number for a missing one is worse than one that
+    # reports the gap, so every skip is recorded and surfaced.
+    unmeasured: list[str] = []
     now = datetime.now(timezone.utc).isoformat()
 
     # 1. P&L daily return
     pnl_df = load_pnl()
+    # `using_synthetic_pnl` was set here and never read: the synthetic series
+    # fed the baseline, the z-score and the Sharpe alert, and every one of them
+    # was reported as a real measurement of this account.
     using_synthetic_pnl = False
     if pnl_df is None or len(pnl_df) < 5:
-        pnl_df = _generate_synthetic_pnl()
+        logger.warning(
+            "No usable pnl.csv (%s rows) — P&L, baseline and Sharpe metrics are "
+            "UNMEASURED this run and will not be reported.",
+            0 if pnl_df is None else len(pnl_df),
+        )
+        unmeasured.append("pnl_daily_return / sharpe_30d: no usable pnl.csv")
+        pnl_df = None
         using_synthetic_pnl = True
-        logger.info("Using synthetic P&L data (no real pnl.csv)")
-    pnl_mean, pnl_std = compute_pnl_baseline(pnl_df)
-    baselines["pnl_daily_mean"] = pnl_mean
-    baselines["pnl_daily_std"] = pnl_std
+    if pnl_df is not None:
+        pnl_mean, pnl_std = compute_pnl_baseline(pnl_df)
+        baselines["pnl_daily_mean"] = pnl_mean
+        baselines["pnl_daily_std"] = pnl_std
 
-    vals = pd.to_numeric(pnl_df.get("total_value", pnl_df.get("total_pnl", pd.Series(dtype=float))), errors="coerce").dropna()
-    if len(vals) >= 5:
-        daily_returns = vals.diff().dropna() / vals.shift(1).dropna().clip(lower=1e-8)
-        daily_returns = daily_returns.replace([np.inf, -np.inf], np.nan).dropna()
-        if len(daily_returns) > 0:
-            last_return = float(daily_returns.iloc[-1])
-            if pnl_std > 1e-10:
-                z = (last_return - pnl_mean) / pnl_std
-                level = _alert_level(z)
-                if level != "INFO":
-                    alerts.append({
-                        "timestamp": now,
-                        "level": level,
-                        "metric": "pnl_daily_return",
-                        "value": round(last_return, 6),
-                        "threshold": round(pnl_mean + SIGMA_WARNING * pnl_std, 6),
-                        "message": (
-                            f"P&L daily return {last_return:.4f} "
-                            f"(baseline: {pnl_mean:.4f} ± {pnl_std:.4f}, z={z:.2f})"
-                        ),
-                    })
+    if pnl_df is not None:
+        vals = pd.to_numeric(
+            pnl_df.get("total_value", pnl_df.get("total_pnl", pd.Series(dtype=float))),
+            errors="coerce",
+        ).dropna()
+        if len(vals) >= 5:
+            daily_returns = vals.diff().dropna() / vals.shift(1).dropna().clip(lower=1e-8)
+            daily_returns = daily_returns.replace([np.inf, -np.inf], np.nan).dropna()
+            if len(daily_returns) > 0:
+                last_return = float(daily_returns.iloc[-1])
+                if pnl_std > 1e-10:
+                    z = (last_return - pnl_mean) / pnl_std
+                    level = _alert_level(z)
+                    if level != "INFO":
+                        alerts.append({
+                            "timestamp": now,
+                            "level": level,
+                            "metric": "pnl_daily_return",
+                            "value": round(last_return, 6),
+                            "threshold": round(pnl_mean + SIGMA_WARNING * pnl_std, 6),
+                            "message": (
+                                f"P&L daily return {last_return:.4f} "
+                                f"(baseline: {pnl_mean:.4f} ± {pnl_std:.4f}, z={z:.2f})"
+                            ),
+                        })
 
-    # 2. Sharpe ratio trailing 30d
-    sharpe = compute_sharpe_from_pnl(pnl_df)
-    if sharpe < SHARPE_BASELINE_THRESHOLD:
-        alerts.append({
-            "timestamp": now,
-            "level": "WARNING",
-            "metric": "sharpe_30d",
-            "value": round(sharpe, 4),
-            "threshold": SHARPE_BASELINE_THRESHOLD,
-            "message": f"Sharpe ratio {sharpe:.3f} below 0.0 threshold",
-        })
+        # 2. Sharpe ratio trailing 30d
+        sharpe = compute_sharpe_from_pnl(pnl_df)
+        if sharpe < SHARPE_BASELINE_THRESHOLD:
+            alerts.append({
+                "timestamp": now,
+                "level": "WARNING",
+                "metric": "sharpe_30d",
+                "value": round(sharpe, 4),
+                "threshold": SHARPE_BASELINE_THRESHOLD,
+                "message": f"Sharpe ratio {sharpe:.3f} below 0.0 threshold",
+            })
 
     # 3. Slippage P90
     slippage_p90 = compute_slippage_p90()
     baseline_slip = baselines.get("slippage_p90_baseline", DEFAULT_BASELINES["slippage_p90_baseline"])
-    if slippage_p90 > baseline_slip * (1 + SLIPPAGE_PCT_ABOVE_BASELINE):
+    # None means the metric could not be MEASURED. Comparing it would treat
+    # "no data" as a number; skipping it is the honest report. The absence is
+    # surfaced separately below rather than silently dropped.
+    if slippage_p90 is None:
+        unmeasured.append(
+            "slippage_p90: no real trade data in "
+            f"{os.path.join(PAPER_STATE, 'trades.csv')}"
+        )
+    elif slippage_p90 > baseline_slip * (1 + SLIPPAGE_PCT_ABOVE_BASELINE):
         level = "WARNING"
         if slippage_p90 > baseline_slip * (1 + 2 * SLIPPAGE_PCT_ABOVE_BASELINE):
             level = "CRITICAL"
@@ -463,6 +500,19 @@ def run_checks(state: dict[str, Any]) -> list[dict[str, Any]]:
             "message": f"Disabled strategies: {disabled_ratio:.1%} > {DISABLED_RATIO_THRESHOLD:.0%}",
         })
 
+    # Every metric that could not be measured is reported as such. An alert
+    # list that silently omits a broken check reads as "everything checked out",
+    # which is the false all-clear this reporter must never give.
+    for metric in unmeasured:
+        alerts.append({
+            "timestamp": now,
+            "level": "UNMEASURED",
+            "metric": metric.split(":", 1)[0],
+            "value": None,
+            "threshold": None,
+            "message": f"NOT MEASURED — {metric}",
+        })
+
     return alerts
 
 
@@ -473,6 +523,9 @@ def format_report(alerts: list[dict[str, Any]]) -> str:
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     critical_count = sum(1 for a in alerts if a["level"] == "CRITICAL")
     warning_count = sum(1 for a in alerts if a["level"] == "WARNING")
+    # A run where nothing fired because the data was missing is NOT clean. It
+    # is unchecked, which is a different and more dangerous thing.
+    unmeasured_count = sum(1 for a in alerts if a["level"] == "UNMEASURED")
 
     lines: list[str] = []
     lines.append("╔═══ Anomaly Report ═══╗")
@@ -482,8 +535,10 @@ def format_report(alerts: list[dict[str, Any]]) -> str:
         status_parts.append(f"{warning_count} WARNING")
     if critical_count:
         status_parts.append(f"{critical_count} CRITICAL")
+    if unmeasured_count:
+        status_parts.append(f"{unmeasured_count} NOT MEASURED")
     if not status_parts:
-        status_parts.append("CLEAN")
+        status_parts.append("CLEAN — all metrics measured")
     lines.append(f"Status: {' | '.join(status_parts)}")
     lines.append("")
 
@@ -497,6 +552,15 @@ def format_report(alerts: list[dict[str, Any]]) -> str:
             lines.append(f"[{level}] Kill switch activated")
             lines.append(f"  Kill switch level: {ks_trigger}")
             lines.append(f"  Trigger: {msg.split('trigger=')[-1] if 'trigger=' in msg else 'N/A'}")
+        elif level == "UNMEASURED":
+            # MUST be checked before the per-metric branches below: a metric
+            # name like "slippage_p90" would otherwise render through its
+            # value-bearing branch and announce "High slippage" for a metric
+            # that was never measured. That is the exact false all-clear.
+            # Never render a value here — `value` is None by construction.
+            reason = msg.split("—", 1)[-1].strip()
+            lines.append(f"[NOT MEASURED] {reason}")
+            lines.append("  (this metric was skipped, not checked and found healthy)")
         elif metric == "slippage_p90":
             lines.append(f"[{level}] High slippage: {msg}")
         elif metric == "pnl_daily_return":
@@ -523,10 +587,18 @@ def report_status() -> None:
         return
     critical_count = sum(1 for a in alerts if a["level"] == "CRITICAL")
     warning_count = sum(1 for a in alerts if a["level"] == "WARNING")
+    unmeasured_count = sum(1 for a in alerts if a["level"] == "UNMEASURED")
     last = alerts[-1]
     print(f"Last report: {alerts[-1]['timestamp']}")
-    print(f"Alerts: {len(alerts)} total ({warning_count} WARNING, {critical_count} CRITICAL)")
+    print(f"Alerts: {len(alerts)} total ({warning_count} WARNING, "
+          f"{critical_count} CRITICAL, {unmeasured_count} NOT MEASURED)")
     print(f"Latest: [{last['level']}] {last['message']}")
+    if unmeasured_count:
+        # `len(alerts)` counting these as alerts would dress a missing
+        # measurement up as a detected problem.
+        print(f"NOTE: {unmeasured_count} metric(s) could not be measured and "
+              "were skipped. They are neither healthy nor unhealthy — check "
+              "the underlying data before trusting this report.")
 
 
 def main() -> None:
@@ -597,6 +669,15 @@ Examples:
 
     if not alerts:
         logger.info("No anomalies detected — system healthy")
+    elif max_level == "INFO":
+        # `alerts` is non-empty only because some metric could not be measured.
+        # No metric tripped a threshold — which is not the same as the system
+        # having been checked end to end.
+        logger.warning(
+            "No threshold breached, but %d metric(s) were NOT MEASURED. "
+            "This is an incomplete check, not a clean bill of health.",
+            sum(1 for a in alerts if a["level"] == "UNMEASURED"),
+        )
 
 
 if __name__ == "__main__":

@@ -338,6 +338,11 @@ class CCXTBroker(ExchangeInterface):
         """Fetch account balances, returning only non-zero balances."""
         ex = self._require_exchange()
         try:
+            # NOTE: a trading-permission gate does NOT belong here. This is a
+            # balance READ, not an order, and `strategy_name` is not a
+            # parameter of `get_balance` -- placing one here raised NameError
+            # on every balance fetch. The gate lives in `place_order`,
+            # immediately before `ex.create_order`.
             raw = await self._with_retry(ex.fetch_balance)
             # CCXT returns {'free': {...}, 'used': {...}, 'total': {...}}
             free = raw.get("free", {})
@@ -434,6 +439,32 @@ class CCXTBroker(ExchangeInterface):
             if client_order_id is not None:
                 params["clientOrderId"] = client_order_id
 
+            # Trading-permission gate, immediately before the terminal
+            # submission -- the same placement as alpaca_broker.py:574 and
+            # mt5_broker.py:544. This file had NO gate, so a config selecting a
+            # ccxt exchange had a complete order path with no permission check
+            # at all, and ExchangeManager would even fail over to it. The
+            # trading-permission file happens to validate no strategy today,
+            # but that is the emptiness of the file, not the presence of a
+            # gate, and only the gate is what keeps it that way.
+            #
+            # This signature carries NO reduce-only signal: OrderType has no
+            # REDUCE_ONLY member (MARKET/LIMIT/STOP/STOP_LIMIT/
+            # TRAILING_STOP/TAKE_PROFIT/TAKE_PROFIT_LIMIT), and there is no
+            # Order object whose metadata could carry one, so a close cannot
+            # be told from an open here.
+            #
+            # risk_reducing is therefore False, the CONSERVATIVE direction:
+            # the gate is enforced on every order through this path. Guessing
+            # True would let an unclassifiable order skip the gate, which is
+            # the direction that costs money. If a reduce-only close ever needs
+            # to route here, the signal must be added to this signature first
+            # -- it cannot be inferred.
+            from quant_nanggroe.engine.risk.trading_permission import (
+                enforce_trading_permission,
+            )
+
+            enforce_trading_permission(strategy_name, risk_reducing=False, symbol=symbol)
             raw = await self._with_retry(
                 ex.create_order,
                 symbol,

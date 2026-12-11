@@ -124,7 +124,11 @@ def test_auth():
 @suite("Risk Engine")
 def test_risk_engine():
     from quant_nanggroe.engine.risk.checks import ConstitutionalRiskGuard, RiskCheckGate
-    from quant_nanggroe.engine.risk.kill_switch import RESET_CONFIRMATION, KillSwitch
+    from quant_nanggroe.engine.risk.kill_switch import (
+        RESET_CONFIRMATION,
+        KillSwitch,
+        KillSwitchLevel,
+    )
 
     def test_alias():
         assert RiskCheckGate is ConstitutionalRiskGuard
@@ -140,7 +144,7 @@ def test_risk_engine():
 
     def test_killswitch_activate():
         ks = KillSwitch()
-        ks.activate("test_trigger")
+        ks.activate(level=KillSwitchLevel.LEVEL_1, reason="test_trigger")
         assert ks.is_active is True
 
     def test_evaluate():
@@ -271,7 +275,7 @@ def test_survivorship():
 
 @suite("Strategy Registry")
 def test_strategies():
-    from quant_nanggroe.engine.strategy.strategies import create_strategy, list_strategies
+    from quant_nanggroe.engine.strategies import create_strategy, list_strategies
 
     def test_list():
         names = list_strategies()

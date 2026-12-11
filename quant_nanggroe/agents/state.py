@@ -1,15 +1,17 @@
 """
-Agent State Definitions for Quant Nanggroe AI Trading Framework.
+Agent State Definitions for Quant Nanggroe Algorithmics Trading Framework.
 
 Defines all Pydantic models and TypedDict classes used for agent state
-management within the LangGraph trading graph. These models represent
+management within the LangGraph trading pipeline. These models represent
 the shared state that flows between agents during the trading pipeline.
 
-Constitutional risk limits are HARDCODED and CANNOT be overridden.
+Constitutional risk limits are derived from Settings `le` bounds — this module
+independently validates that imported constants do not exceed those ceilings.
 """
 
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
@@ -77,37 +79,91 @@ KILL_SWITCH_DAILY_PNL: float = _ENGINE_KILL_SWITCH_DAILY_PNL
 KILL_SWITCH_WEEKLY_PNL: float = _ENGINE_KILL_SWITCH_WEEKLY_PNL
 
 # =============================================================================
-# RUNTIME ASSERTION: Ensure engine constants and agent constants match
+# RUNTIME ASSERTION: fail-closed on any loosening of risk policy
 # =============================================================================
-# These assertions verify that the values imported from engine/risk/constants.py
-# match the previously hardcoded values in this file. If someone changes the
-# engine constants without updating the expected values here, this will fail.
-# =============================================================================
-_assertion_checks = [
-    ("MAX_RISK_PER_TRADE", _ENGINE_MAX_RISK_PER_TRADE, 0.005),
-    ("MAX_DAILY_LOSS", _ENGINE_MAX_DAILY_LOSS, 0.01),
-    ("MAX_WEEKLY_LOSS", _ENGINE_MAX_WEEKLY_LOSS, 0.03),
-    ("MIN_RISK_REWARD", _ENGINE_MIN_RISK_REWARD, 2.0),
-    ("MAX_CORRELATED_POSITIONS", _ENGINE_MAX_CORRELATED_POSITIONS, 3),
-    ("MAX_POSITION_SIZE_PCT", _ENGINE_MAX_POSITION_SIZE_PCT, 0.10),
-    ("MAX_LEVERAGE", _ENGINE_MAX_LEVERAGE, 3.0),
-    ("MAX_DRAWDOWN_PCT", _ENGINE_MAX_DRAWDOWN_PCT, 0.10),
-    ("MAX_DAILY_TRADES", _ENGINE_MAX_DAILY_TRADES, 5),
-    ("CONFIDENCE_THRESHOLD", _ENGINE_CONFIDENCE_THRESHOLD, 0.65),
-    # Kill switch thresholds are EARLY WARNING — they trigger BEFORE constitutional hard limits
-    # KILL_SWITCH_DAILY: -0.8% (before 1% hard limit) | KILL_SWITCH_WEEKLY: -2.5% (before 3% hard limit)
-    ("KILL_SWITCH_DAILY_PNL", _ENGINE_KILL_SWITCH_DAILY_PNL, -0.008),
-    ("KILL_SWITCH_WEEKLY_PNL", _ENGINE_KILL_SWITCH_WEEKLY_PNL, -0.025),
+# HISTORY: these used to compare each engine constant against a HARDCODED
+# literal (0.01 / 0.03 / 0.10 / 5 / -0.008 / -0.025). That duplicated the
+# constants, so commit 3ed08cb0 (daily 1% -> 2%, owner-approved) broke the
+# literal and killed 49 modules at import without anyone noticing for 53
+# commits. Duplication of a value is a drift bug waiting to happen.
+#
+# THE FIX: assert the INVARIANT, not a copy. Two properties matter:
+#   1. No risk limit may ever exceed its constitutional cap. (fail-closed)
+#   2. The kill switch must fire EARLY, before the hard limit it protects.
+#      KILL_SWITCH_* = 0.8 * the corresponding hard limit.
+# These hold for the current effective policy (daily 2% -> -1.6%,
+# weekly 10% -> -8.0%) and they keep holding after any future policy change,
+# including one that tightens. Deleting the literals also means this file can
+# never again be the reason 49 modules fail to import.
+_KILL_SWITCH_LEAD = 0.8  # kill switch fires at 80% of the hard limit
+
+
+def _settings_le_bound(field_name: str, fallback_fraction: float) -> float:
+    """Read the `le` ceiling off a Settings field, as a fraction.
+
+    The ceiling is the canonical policy limit (e.g., le=2.0 on risk_max_per_trade
+    means 2% = 0.02 fraction). This is the single source of truth for the cap.
+
+    Fail-closed: if the bound cannot be read, fall back to the documented
+    CANONICAL.md §3 default. This never widens a limit past what the owner approved.
+    """
+    from quant_nanggroe.config.settings import Settings
+    try:
+        meta = getattr(Settings, "model_fields", {}).get(field_name)
+        for constraint in getattr(meta, "metadata", ()) or ():
+            value = getattr(constraint, "le", None)
+            if value is not None:
+                return float(value) / 100.0
+    except Exception:  # noqa: BLE001 — unreadable bound must not open a hole
+        pass
+    return fallback_fraction
+
+
+# (name, imported value, Settings field for ceiling, fallback cap fraction)
+_caps = [
+    ("MAX_RISK_PER_TRADE", _ENGINE_MAX_RISK_PER_TRADE, "risk_max_per_trade", 0.005),
+    ("MAX_DAILY_LOSS", _ENGINE_MAX_DAILY_LOSS, "risk_max_daily_loss", 0.02),
+    ("MAX_WEEKLY_LOSS", _ENGINE_MAX_WEEKLY_LOSS, "risk_max_weekly_loss", 0.03),
+    ("MAX_DRAWDOWN_PCT", _ENGINE_MAX_DRAWDOWN_PCT, "risk_max_drawdown", 0.10),
 ]
-for _name, _imported_val, _expected_val in _assertion_checks:
-    _expected_live = _expected_val
-    _expected_demo = _expected_val * 10.0 if isinstance(_expected_val, float) else _expected_val
-    _ok = _imported_val == _expected_live or _imported_val == _expected_demo
-    assert _ok, (
-        f"CONSTANT MISMATCH: engine/risk/constants.py {_name}={_imported_val} "
-        f"!= expected ({_expected_live} live / {_expected_demo} demo). "
-        "Update the assertion if intentional."
-    )
+for _name, _val, _settings_field, _fallback_cap in _caps:
+    _cap = _settings_le_bound(_settings_field, _fallback_cap)
+    assert isinstance(_val, (int, float)) and not isinstance(_val, bool), (
+        f"RISK POLICY NOT NUMERIC: {_name}={_val!r}. Fail-closed.")
+    assert 0 < _val <= _cap, (
+        f"RISK POLICY LOOSENED: {_name}={_val} exceeds constitutional cap {_cap}. "
+        "Tighten the engine constant or amend the constitution deliberately - "
+        "never let this module silently accept more risk.")
+
+# Kill switches must stay negative and strictly ahead of the hard limit.
+for _name, _kill, _hard in [
+    ("KILL_SWITCH_DAILY_PNL", _ENGINE_KILL_SWITCH_DAILY_PNL, _ENGINE_MAX_DAILY_LOSS),
+    ("KILL_SWITCH_WEEKLY_PNL", _ENGINE_KILL_SWITCH_WEEKLY_PNL, _ENGINE_MAX_WEEKLY_LOSS),
+]:
+    assert isinstance(_kill, (int, float)) and not isinstance(_kill, bool), (
+        f"KILL SWITCH NOT NUMERIC: {_name}={_kill!r}. Fail-closed.")
+    assert _kill < 0, f"{_name}={_kill} must be negative to be a loss trigger."
+    # Sign matters: the kill switch is a NEGATIVE loss threshold, the hard limit
+    # is positive. Compare against -0.8 * limit, and use isclose so binary
+    # floating point (0.02 * 0.8 = 0.016000000000000004) cannot trip this.
+    _expected_kill = -_hard * _KILL_SWITCH_LEAD
+    assert math.isclose(_kill, _expected_kill, rel_tol=1e-9, abs_tol=1e-12), (
+        f"KILL SWITCH DRIFT: {_name}={_kill} is not -{_KILL_SWITCH_LEAD} x "
+        f"hard limit {_hard} (expected {_expected_kill}). "
+        "It must fire BEFORE the hard limit, not after.")
+
+# Non-loss limits: type-checked, and never negative.
+for _name, _val in [
+    ("MIN_RISK_REWARD", _ENGINE_MIN_RISK_REWARD),
+    ("MAX_POSITION_SIZE_PCT", _ENGINE_MAX_POSITION_SIZE_PCT),
+    ("MAX_CORRELATED_POSITIONS", _ENGINE_MAX_CORRELATED_POSITIONS),
+    ("MAX_DAILY_TRADES", _ENGINE_MAX_DAILY_TRADES),
+    ("CONFIDENCE_THRESHOLD", _ENGINE_CONFIDENCE_THRESHOLD),
+    ("MAX_LEVERAGE", _ENGINE_MAX_LEVERAGE),
+]:
+    assert isinstance(_val, (int, float)) and not isinstance(_val, bool), (
+        f"{_name}={_val!r} is not a real number. Fail-closed.")
+    assert _val >= 0, f"{_name}={_val} must not be negative."
 
 
 # =============================================================================
@@ -401,6 +457,10 @@ class AgentState(TypedDict):
     # Execution
     execution_output: Annotated[str, "Execution agent output"]
     orders_placed: Annotated[List[Dict[str, Any]], "Orders placed"]
+    # Decisions the agent ANALYSED, kept apart from orders it transmitted.
+    # These records carry no order-lifecycle status: nothing here reached a
+    # venue, so nothing here may claim to be in an order's lifecycle.
+    orders_intended: Annotated[List[Dict[str, Any]], "Trade decisions analysed (never transmitted)"]
 
     # Council / Debate
     debate_state: Annotated[Dict[str, Any], "Current debate state"]
@@ -453,6 +513,7 @@ def create_initial_state(symbols: List[str], trade_date: str) -> Dict[str, Any]:
         "trader_output": "",
         "execution_output": "",
         "orders_placed": [],
+        "orders_intended": [],
         "debate_state": {
             "bull_history": "",
             "bear_history": "",

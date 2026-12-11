@@ -33,13 +33,14 @@ Usage::
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import time
 from collections import defaultdict
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, AsyncIterator, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -152,11 +153,14 @@ class NIMResponse(BaseModel):
         content: Generated text content.
         model: Model used for generation.
         task_type: Task type that triggered the call.
-        usage: Token usage dict.
-        latency_ms: Request latency in milliseconds.
-        cost_usd: Estimated cost in USD.
         source: Source of the response (nim/ollama/mock).
         is_mock: Whether this is a mock response.
+        tool_calls: Tool calls the model requested, in OpenAI shape
+            (``{"id", "name", "args"}``). Empty both when the model asked for
+            no tools and when tools were never offered — the caller cannot
+            distinguish those from this field alone, which is precisely why
+            only a request that actually carried a ``tools`` payload may
+            read it as "the model chose not to call anything".
     """
 
     model_config = ConfigDict(frozen=False)
@@ -173,6 +177,7 @@ class NIMResponse(BaseModel):
     cost_usd: float = 0.0
     source: str = "mock"
     is_mock: bool = True
+    tool_calls: List[Dict[str, Any]] = Field(default_factory=list)
 
     def to_api_dict(self) -> Dict[str, Any]:
         """Convert to API-safe dictionary."""
@@ -185,6 +190,7 @@ class NIMResponse(BaseModel):
             "cost_usd": round(self.cost_usd, 6),
             "source": self.source,
             "is_mock": self.is_mock,
+            "tool_calls": self.tool_calls,
         }
 
 
@@ -268,6 +274,70 @@ class CircuitBreaker:
         return False
 
 
+# ── SSE Chunk Parsing ──────────────────────────────────────────────────
+
+# Sentinel returned by _parse_sse_line for the terminal "data: [DONE]"
+# frame, so callers can break out without re-parsing the marker text.
+_SSE_DONE = object()
+
+
+def _parse_sse_line(line: str) -> Optional[Any]:
+    """Parse one line of a Server-Sent Events stream.
+
+    Args:
+        line: A single raw line (newline already stripped).
+
+    Returns:
+        The ``_SSE_DONE`` sentinel for the terminal ``data: [DONE]``
+        frame, the decoded dict for a JSON ``data:`` frame, or ``None``
+        for blank lines, comments, and non-data frames to skip.
+    """
+    if not line:
+        return None
+    if line.startswith(":"):  # SSE comment / keep-alive
+        return None
+    if not line.startswith("data:"):
+        return None
+
+    data = line[len("data:"):].strip()
+    if not data:
+        return None
+    if data == "[DONE]":
+        return _SSE_DONE
+
+    try:
+        chunk = json.loads(data)
+    except (ValueError, TypeError):
+        return None
+
+    return chunk if isinstance(chunk, dict) else None
+
+
+def _parse_ndjson_line(line: str) -> Optional[Dict[str, Any]]:
+    """Parse one line of an Ollama NDJSON stream.
+
+    Ollama's ``/api/chat`` streaming endpoint does NOT use the SSE
+    ``data:`` prefix — each line is a bare JSON object terminated by a
+    newline, and the stream simply ends (there is no ``[DONE]`` sentinel).
+
+    Args:
+        line: A single raw line (newline already stripped).
+
+    Returns:
+        The decoded dict, or ``None`` for blank lines and undecodable
+        frames, which the caller skips.
+    """
+    if not line:
+        return None
+
+    try:
+        chunk = json.loads(line)
+    except (ValueError, TypeError):
+        return None
+
+    return chunk if isinstance(chunk, dict) else None
+
+
 # ── NIM Provider ────────────────────────────────────────────────────────
 
 
@@ -334,10 +404,21 @@ class NIMProvider:
         model: Optional[str] = None,
         temperature: float = 0.1,
         max_tokens: int = 4096,
+        tools: Optional[List[Dict[str, Any]]] = None,
     ) -> NIMResponse:
         """Send a chat completion request via the NIM API.
 
-        Follows the fallback chain: NIM → Ollama → Mock.
+        Follows the fallback chain: NIM → Ollama.
+
+        ``tools`` is an OpenAI-compatible list of ``{"type": "function",
+        "function": {...}}`` schemas. When it is ``None`` (the default) the
+        request payload is byte-identical to what this method has always
+        sent: the ``tools`` and ``tool_choice`` keys are omitted entirely
+        rather than sent empty, because a backend that sees ``tools: []``
+        may legitimately answer 400 and every existing caller would then
+        break on an unrelated change. Callers that pass ``None`` cannot
+        distinguish "no tools offered" from "model declined to call", and
+        must not read ``NIMResponse.tool_calls`` as a decision.
 
         Args:
             prompt: User message content.
@@ -347,9 +428,10 @@ class NIMProvider:
             model: Override model selection.
             temperature: Sampling temperature.
             max_tokens: Maximum output tokens.
+            tools: Optional OpenAI-compatible tool schemas to offer.
 
         Returns:
-            NIMResponse with generated content.
+            NIMResponse with generated content and any requested tool calls.
         """
         task_type = TaskType(task)
 
@@ -370,6 +452,7 @@ class NIMProvider:
                 temperature=temperature,
                 max_tokens=max_tokens,
                 task_type=task_type,
+                tools=tools,
             )
             if response is not None:
                 return response
@@ -380,6 +463,7 @@ class NIMProvider:
             model=selected_model,
             temperature=temperature,
             task_type=task_type,
+            tools=tools,
         )
         if ollama_response is not None:
             return ollama_response
@@ -390,6 +474,388 @@ class NIMProvider:
             f"task={task_type}. Set NVIDIA_API_KEY or start local Ollama."
         )
 
+    # ── Streaming Chat ──────────────────────────────────────────────
+
+    async def stream_chat(
+        self,
+        prompt: str,
+        system: Optional[str] = None,
+        task: str = "general",
+        model: Optional[str] = None,
+        temperature: float = 0.1,
+        max_tokens: int = 4096,
+    ) -> AsyncIterator[str]:
+        """Stream a chat completion, yielding text deltas as they arrive.
+
+        Follows the same fallback chain as :meth:`chat` (NIM → Ollama) but
+        reads the response body as a live stream instead of buffering it
+        into a single JSON body.  Each yielded string is one provider
+        delta, in arrival order.
+
+        This method FAILS CLOSED.  If neither backend can be reached it
+        raises :class:`RuntimeError`; it never yields a canned,
+        placeholder, or mock response.  An empty stream that renders as
+        a healthy agent is exactly the failure mode this path exists to
+        prevent.
+
+        Args:
+            prompt: User message content.
+            system: Optional system message.
+            task: Task type for model selection ("reasoning", "analysis",
+                "quick", "vision", "general").
+            model: Override model selection.
+            temperature: Sampling temperature.
+            max_tokens: Maximum output tokens.
+
+        Yields:
+            Successive non-empty text deltas.
+
+        Raises:
+            RuntimeError: If no backend could stream any content.
+        """
+        task_type = TaskType(task)
+
+        # Build messages — identical construction to chat().
+        messages: List[Dict[str, str]] = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": prompt})
+
+        selected_model = model or self._select_model(task_type)
+
+        # Try streaming NIM first.
+        if self._circuit.is_available and self.api_key:
+            streamed = False
+            async for delta in self._stream_nim(
+                messages=messages,
+                model=selected_model,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                task_type=task_type,
+            ):
+                streamed = True
+                yield delta
+            if streamed:
+                return
+
+        # Try streaming Ollama fallback.
+        streamed = False
+        async for delta in self._stream_ollama(
+            messages=messages,
+            model=selected_model,
+            temperature=temperature,
+        ):
+            streamed = True
+            yield delta
+        if streamed:
+            return
+
+        # All providers failed — raise, do not fabricate output.
+        raise RuntimeError(
+            f"NIM provider: all streaming backends failed for "
+            f"model={selected_model} task={task_type}. "
+            f"Set NVIDIA_API_KEY or start local Ollama."
+        )
+
+    @staticmethod
+    def _extract_delta(chunk: Dict[str, Any]) -> Optional[str]:
+        """Extract the text delta from one streamed chunk.
+
+        Supports both the OpenAI-compatible NIM shape
+        (``choices[0].delta.content``) and Ollama's NDJSON shape
+        (``message.content``).  Chunks with no text delta (role-only
+        preambles, tool-call fragments, keep-alives) return ``None`` so
+        the caller skips them instead of emitting a bogus value.
+
+        Args:
+            chunk: Decoded JSON chunk from the stream.
+
+        Returns:
+            The delta text, or ``None`` if this chunk carries no text.
+        """
+        choices = chunk.get("choices")
+        if isinstance(choices, list) and choices:
+            first = choices[0]
+            if isinstance(first, dict):
+                delta = first.get("delta")
+                if isinstance(delta, dict):
+                    content = delta.get("content")
+                    if isinstance(content, str):
+                        return content
+
+        # Ollama /api/chat streaming frames.
+        message = chunk.get("message")
+        if isinstance(message, dict):
+            content = message.get("content")
+            if isinstance(content, str):
+                return content
+
+        return None
+
+    @staticmethod
+    def _parse_tool_calls(message: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Normalise a backend's tool_calls into ``{"id","name","args"}``.
+
+        Both supported backends return ``arguments`` as a JSON *string*, but
+        neither guarantees it parses, and a caller that received the raw
+        string would hand a model's argument blob to a tool expecting a
+        dict. An unparsable blob is therefore surfaced as an entry with
+        ``args`` empty and the raw text kept under ``raw_arguments`` — the
+        model asked for something we could not understand, and dropping it
+        silently would turn a broken request into "no tool call".
+
+        Args:
+            message: One decoded ``message`` object from a chat response.
+
+        Returns:
+            Normalised tool calls; empty when the model requested none.
+        """
+        raw_calls = message.get("tool_calls")
+        if not isinstance(raw_calls, list):
+            return []
+
+        parsed: List[Dict[str, Any]] = []
+        for index, call in enumerate(raw_calls):
+            if not isinstance(call, dict):
+                continue
+            fn = call.get("function")
+            fn = fn if isinstance(fn, dict) else {}
+            name = fn.get("name") or call.get("name") or ""
+            arguments = fn.get("arguments", call.get("arguments"))
+
+            args: Dict[str, Any] = {}
+            unparsed_arguments: Optional[str] = None
+            if isinstance(arguments, dict):
+                args = arguments
+            elif isinstance(arguments, str) and arguments.strip():
+                try:
+                    decoded = json.loads(arguments)
+                except (TypeError, ValueError):
+                    decoded = None
+                # An empty dict is a legitimate parse of "{}"; only a decode
+                # that did not yield an object counts as unparsed. Testing
+                # `not args` instead would mislabel every no-argument call
+                # as broken.
+                if isinstance(decoded, dict):
+                    args = decoded
+                else:
+                    unparsed_arguments = arguments
+
+            entry: Dict[str, Any] = {
+                # A missing id must not become a shared empty string that
+                # collides across parallel calls, so synthesise a stable
+                # positional one.
+                "id": call.get("id") or f"call_{index}",
+                "name": name,
+                "args": args,
+            }
+            if unparsed_arguments is not None:
+                entry["raw_arguments"] = unparsed_arguments
+            parsed.append(entry)
+        return parsed
+
+    async def _stream_nim(
+        self,
+        messages: List[Dict[str, str]],
+        model: str,
+        temperature: float,
+        max_tokens: int,
+        task_type: TaskType,
+    ) -> AsyncIterator[str]:
+        """Stream from the NVIDIA NIM API, yielding text deltas.
+
+        Mirrors :meth:`_call_nim` bookkeeping (retry loop, circuit
+        breaker, usage tracking) but reads the body incrementally.
+
+        Yields:
+            Successive text deltas, or nothing if the call failed.
+        """
+        if not _AIOHTTP_AVAILABLE:
+            logger.warning("aiohttp_not_available")
+            return
+
+        url = f"{self.base_url}/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+        payload = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "stream": True,
+        }
+
+        for attempt in range(self.max_retries):
+            produced = False
+            try:
+                start_time = time.time()
+                session = await self._get_session()
+                async with session.post(
+                    url, json=payload, headers=headers
+                ) as resp:
+                    if resp.status != 200:
+                        error_text = await resp.text()
+                        logger.warning(
+                            "nim_stream_api_error",
+                            extra={
+                                "status": resp.status,
+                                "error": error_text[:200],
+                                "attempt": attempt,
+                            },
+                        )
+                        self._circuit.record_failure()
+                        if attempt < self.max_retries - 1:
+                            await asyncio.sleep(2 ** attempt)
+                            continue
+                        return
+
+                    # Stream chunk-by-chunk.  Once any delta has been
+                    # yielded we must not retry — the caller has
+                    # already seen partial output.
+                    async for line in self._iter_lines(resp):
+                        chunk = _parse_sse_line(line)
+                        if chunk is _SSE_DONE:
+                            break
+                        if chunk is None:
+                            continue
+                        delta = self._extract_delta(chunk)
+                        if not delta:
+                            continue
+                        produced = True
+                        yield delta
+
+                    if produced:
+                        latency_ms = (time.time() - start_time) * 1000
+                        self._track_usage(
+                            model=model,
+                            prompt_tokens=0,
+                            completion_tokens=0,
+                            latency_ms=latency_ms,
+                        )
+                        self._circuit.record_success()
+                        return
+
+                    # 200 with no usable deltas — treat as a failure.
+                    logger.warning(
+                        "nim_stream_empty",
+                        extra={"model": model, "attempt": attempt},
+                    )
+                    self._circuit.record_failure()
+                    if attempt < self.max_retries - 1:
+                        await asyncio.sleep(2 ** attempt)
+                        continue
+                    return
+
+            except asyncio.TimeoutError:
+                logger.warning("nim_stream_timeout", extra={"attempt": attempt})
+                self._circuit.record_failure()
+
+            except Exception as exc:
+                if produced:
+                    # Partial output already delivered; surface the
+                    # error rather than silently truncating.
+                    raise RuntimeError(
+                        f"NIM provider: stream interrupted mid-response: {exc}"
+                    ) from exc
+                logger.warning(
+                    "nim_stream_failed",
+                    extra={"error": str(exc), "attempt": attempt},
+                )
+                self._circuit.record_failure()
+
+            if attempt < self.max_retries - 1 and not produced:
+                await asyncio.sleep(2 ** attempt)
+                continue
+            return
+
+    async def _stream_ollama(
+        self,
+        messages: List[Dict[str, str]],
+        model: str,
+        temperature: float,
+    ) -> AsyncIterator[str]:
+        """Stream from local Ollama, yielding text deltas.
+
+        Ollama's ``/api/chat`` streams NDJSON frames when ``"stream": True``
+        is set.  Failures are swallowed (debug-logged) so the caller can
+        fail closed with a clear error rather than a stack trace.
+
+        Yields:
+            Successive text deltas, or nothing if Ollama is unreachable.
+        """
+        if not _AIOHTTP_AVAILABLE:
+            return
+
+        ollama_model = self._map_to_ollama_model(model)
+        url = f"{self.ollama_url}/api/chat"
+        payload = {
+            "model": ollama_model,
+            "messages": messages,
+            "temperature": temperature,
+            "stream": True,
+        }
+
+        produced = False
+        try:
+            start_time = time.time()
+            session = await self._get_session()
+            async with session.post(
+                url,
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=self.timeout),
+            ) as resp:
+                if resp.status == 200:
+                    async for line in self._iter_lines(resp):
+                        chunk = _parse_ndjson_line(line)
+                        if chunk is None:
+                            continue
+                        delta = self._extract_delta(chunk)
+                        if not delta:
+                            continue
+                        produced = True
+                        yield delta
+
+                    if produced:
+                        self._track_usage(
+                            model=f"ollama/{ollama_model}",
+                            prompt_tokens=0,
+                            completion_tokens=0,
+                            latency_ms=(time.time() - start_time) * 1000,
+                        )
+
+        except Exception as exc:
+            logger.debug(
+                "ollama_stream_fallback_failed",
+                extra={"error": str(exc)},
+            )
+
+    @staticmethod
+    async def _iter_lines(resp: Any) -> AsyncIterator[str]:
+        """Yield raw lines from a streaming HTTP response body.
+
+        Iterates ``resp.content`` chunk-by-chunk, splitting on newlines and
+        carrying a partial trailing line over to the next chunk, so that
+        both multi-frame chunks and frames split across chunks decode
+        correctly.  The output is protocol-agnostic text lines; the caller
+        decides whether they are SSE frames or NDJSON frames.
+
+        Yields:
+            Decoded text lines with the trailing newline stripped.
+        """
+        buffer = ""
+        async for chunk in resp.content:
+            if not chunk:
+                continue
+            buffer += chunk.decode("utf-8", errors="replace")
+            while "\n" in buffer:
+                line, buffer = buffer.split("\n", 1)
+                yield line.strip()
+        tail = buffer.strip()
+        if tail:
+            yield tail
+
     # ── NIM API Call ─────────────────────────────────────────────────
 
     async def _call_nim(
@@ -399,6 +865,7 @@ class NIMProvider:
         temperature: float,
         max_tokens: int,
         task_type: TaskType,
+        tools: Optional[List[Dict[str, Any]]] = None,
     ) -> Optional[NIMResponse]:
         """Call the NVIDIA NIM API.
 
@@ -408,6 +875,8 @@ class NIMProvider:
             temperature: Sampling temperature.
             max_tokens: Maximum output tokens.
             task_type: Task type for the request.
+            tools: Optional OpenAI-compatible tool schemas. Omitted from the
+                wire payload entirely when None.
 
         Returns:
             NIMResponse or None if call fails.
@@ -421,12 +890,19 @@ class NIMProvider:
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-        payload = {
+        payload: Dict[str, Any] = {
             "model": model,
             "messages": messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
+        # Only advertise capability that was actually asked for. Sending
+        # `tools: []` is not the same as sending no `tools` key at all: some
+        # backends reject an empty array, and every pre-existing caller
+        # depends on this payload being exactly what it was.
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
 
         for attempt in range(self.max_retries):
             try:
@@ -441,10 +917,13 @@ class NIMProvider:
                     if resp.status == 200:
                         data = await resp.json()
 
-                        content = ""
-                        if data.get("choices"):
-                            content = data["choices"][0].get("message", {}).get("content", "")
-
+                        message = (
+                            data["choices"][0].get("message", {})
+                            if data.get("choices")
+                            else {}
+                        )
+                        content = message.get("content") or ""
+                        tool_calls = self._parse_tool_calls(message)
                         usage = data.get("usage", {})
                         prompt_tokens = usage.get("prompt_tokens", 0)
                         completion_tokens = usage.get("completion_tokens", 0)
@@ -473,6 +952,7 @@ class NIMProvider:
                             cost_usd=0.0,  # Free tier
                             source="nim",
                             is_mock=False,
+                            tool_calls=tool_calls,
                         )
 
                     elif resp.status == 429:
@@ -526,14 +1006,21 @@ class NIMProvider:
         model: str,
         temperature: float,
         task_type: TaskType,
+        tools: Optional[List[Dict[str, Any]]] = None,
     ) -> Optional[NIMResponse]:
         """Try local Ollama as fallback.
+
+        ``stream`` stays hardcoded False: this path buffers one JSON body and
+        the streaming variant lives in :meth:`_stream_ollama`. Adding tool
+        support did not change that.
 
         Args:
             messages: Chat messages.
             model: Model identifier (mapped to Ollama model).
             temperature: Sampling temperature.
             task_type: Task type.
+            tools: Optional OpenAI-compatible tool schemas. Omitted from the
+                wire payload entirely when None.
 
         Returns:
             NIMResponse or None if Ollama unavailable.
@@ -545,12 +1032,14 @@ class NIMProvider:
         ollama_model = self._map_to_ollama_model(model)
         url = f"{self.ollama_url}/api/chat"
 
-        payload = {
+        payload: Dict[str, Any] = {
             "model": ollama_model,
             "messages": messages,
             "temperature": temperature,
             "stream": False,
         }
+        if tools:
+            payload["tools"] = tools
 
         try:
             start_time = time.time()
@@ -562,7 +1051,9 @@ class NIMProvider:
 
                 if resp.status == 200:
                     data = await resp.json()
-                    content = data.get("message", {}).get("content", "")
+                    message = data.get("message", {}) or {}
+                    content = message.get("content") or ""
+                    tool_calls = self._parse_tool_calls(message)
 
                     self._track_usage(
                         model=f"ollama/{ollama_model}",
@@ -584,6 +1075,7 @@ class NIMProvider:
                         cost_usd=0.0,
                         source="ollama",
                         is_mock=False,
+                        tool_calls=tool_calls,
                     )
 
         except Exception as exc:
@@ -746,35 +1238,3 @@ class NIMProvider:
 # ═══════════════════════════════════════════════════════════════════════
 # Demo
 # ═══════════════════════════════════════════════════════════════════════
-
-if __name__ == "__main__":
-    import asyncio
-
-    async def demo():
-        # Create provider (no API key -> chat() raises REAL-ONLY; no mock)
-        provider = NIMProvider()
-
-        print(f"Available models: {provider.available_models}")
-        print(f"Circuit state: {provider.circuit_state.value}")
-        print(f"Stats: {provider.stats}")
-
-        # Test each task type
-        for task in ["reasoning", "analysis", "quick", "vision", "general"]:
-            response = await provider.chat(
-                f"Perform {task} analysis of AAPL stock",
-                task=task,
-            )
-            print(f"\n--- Task: {task} ---")
-            print(f"Model: {response.model}")
-            print(f"Source: {response.source}")
-            print(f"Is mock: {response.is_mock}")
-            print(f"Content: {response.content[:150]}...")
-
-        # Health check
-        health = await provider.health_check()
-        print(f"\nHealth check: {health}")
-
-        # Cleanup
-        await provider.close()
-
-    asyncio.run(demo())

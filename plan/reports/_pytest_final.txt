@@ -1,0 +1,174 @@
+C:\qna_main\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  7%]
+........................................................................ [  9%]
+........................................................................ [ 12%]
+........................................................................ [ 14%]
+........................................................................ [ 17%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+.........................................................s.............. [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 29%]
+........................................................................ [ 31%]
+........................................................................ [ 34%]
+........................................................................ [ 36%]
+........................................................................ [ 39%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+.......................................................s................ [ 46%]
+.................F.....ss............................ss................. [ 48%]
+........................................................................ [ 51%]
+........................................................................ [ 53%]
+........................................................................ [ 56%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+...............................s........................................ [ 65%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+..................................................................s..... [ 78%]
+............................................................s........... [ 80%]
+...........................s............................................ [ 83%]
+........................................................................ [ 85%]
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+..................................................................... [ 95%]
+........................................................................ [ 97%]
+.......................................................................  [100%]
+================================== FAILURES ===================================
+____________________________ test_sync_idempotent _____________________________
+
+    def test_sync_idempotent():
+        with tempfile.TemporaryDirectory() as td:
+            vault = Path(td) / "vault"
+            r1 = sync(vault)
+            assert r1["errors"] == []
+            created_first = r1["created"]
+            # snapshot hashes
+            hashes_before = {
+                p: hashlib.sha256(p.read_bytes()).hexdigest() for p in vault.rglob("*.md")
+            }
+            r2 = sync(vault)
+            assert r2["errors"] == []
+            assert r2["created"] == 0, "second run created new notes"
+            hashes_after = {
+                p: hashlib.sha256(p.read_bytes()).hexdigest() for p in vault.rglob("*.md")
+            }
+>           assert hashes_before == hashes_after, "content changed on second run"
+E           AssertionError: content changed on second run
+E           assert {WindowsPath(...a5833b0', ...} == {WindowsPath(...a5833b0', ...}
+E             
+E             Omitting 4 identical items, use -vv to show
+E             Differing items:
+E             {WindowsPath('C:/qna_main/.tmp_pytest/tmpyzbp48s0/vault/Evidence/TRUTH.md'): 'a8dc62237014503e1a396badd7031a203c4dc378c25962f017ab0afc6c7eb5b0'} != {WindowsPath('C:/qna_main/.tmp_pytest/tmpyzbp48s0/vault/Evidence/TRUTH.md'): '542d827e60f07ce736f8c59ca17f8c11f0666c2bda8e3fc5e90356a9bdb920ea'}
+E             
+E             Full diff: (-: missing in left side, +: extra in left side)
+E               {
+E                   WindowsPath('C:/qna_main/.tmp_pytest/tmpyzbp48s0/vault/Decisions/CHANGELOG.md'): '840edc900f480e067bca3dbc0cacb79b8f893d93f194afa71cc7e7d7d3fba122',
+E                   WindowsPath('C:/qna_main/.tmp_pytest/tmpyzbp48s0/vault/Evidence/STATUS_INDEX.md'): '241a21fac79f02444f18f996b0ab18d90dbfe300fc4b43e3f7c86e91c4e43145',
+E             -     WindowsPath('C:/qna_main/.tmp_pytest/tmpyzbp48s0/vault/Evidence/TRUTH.md'): '542d827e60f07ce736f8c59ca17f8c11f0666c2bda8e3fc5e90356a9bdb920ea',
+E             +     WindowsPath('C:/qna_main/.tmp_pytest/tmpyzbp48s0/vault/Evidence/TRUTH.md'): 'a8dc62237014503e1a396badd7031a203c4dc378c25962f017ab0afc6c7eb5b0',
+E                   WindowsPath('C:/qna_main/.tmp_pytest/tmpyzbp48s0/vault/Research/AGENTS.md'): 'afd020dc15988c98f3d490ea9fc4089e6c084512a9bfc7561cb527620a5833b0',
+E                   WindowsPath('C:/qna_main/.tmp_pytest/tmpyzbp48s0/vault/Research/CANONICAL.md'): 'ed8b77a097bee72eaa764737cf35eb64ad02a1b24526763742c26eb37de22d89',
+E               }
+
+tests\test_obsidian_vault_sync.py:51: AssertionError
+============================== warnings summary ===============================
+tests/test_doctor_endpoint.py::test_a_registered_fix_reports_its_own_outcome
+  C:\qna_main\quant_nanggroe\database\models.py:15: MovedIn20Warning: The ``declarative_base()`` function is now available as sqlalchemy.orm.declarative_base(). (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    Base = declarative_base()
+
+tests/test_hedge_fund_bridge_honesty.py::test_get_signal_returns_a_result_and_never_raises
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+  C:\qna_main\.venv\Lib\site-packages\yfinance\utils.py:568: Pandas4Warning: The inplace keyword in DataFrame.sort_index is deprecated and will be removed in a future version (PDEP-8).
+  See https://pandas.pydata.org/docs/dev/whatsnew/v3.1.0.html#deprecation-inplace for more details.
+    quotes.sort_index(inplace=True)
+
+tests/test_hedge_fund_bridge_honesty.py::test_get_signal_returns_a_result_and_never_raises
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+  C:\qna_main\.venv\Lib\site-packages\yfinance\utils.py:514: Pandas4Warning: The inplace keyword in DataFrame.drop is deprecated and will be removed in a future version (PDEP-8).
+  See https://pandas.pydata.org/docs/dev/whatsnew/v3.1.0.html#deprecation-inplace for more details.
+    df.drop(
+
+tests/test_hedge_fund_bridge_honesty.py::test_get_signal_returns_a_result_and_never_raises
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+  C:\qna_main\.venv\Lib\site-packages\yfinance\utils.py:518: Pandas4Warning: The inplace keyword in DataFrame.rename is deprecated and will be removed in a future version (PDEP-8).
+  See https://pandas.pydata.org/docs/dev/whatsnew/v3.1.0.html#deprecation-inplace for more details.
+    df.rename(columns={
+
+tests/test_hedge_fund_bridge_honesty.py::test_get_signal_returns_a_result_and_never_raises
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+  C:\qna_main\.venv\Lib\site-packages\yfinance\multi.py:220: Pandas4Warning: The inplace keyword in DataFrame.rename is deprecated and will be removed in a future version (PDEP-8).
+  See https://pandas.pydata.org/docs/dev/whatsnew/v3.1.0.html#deprecation-inplace for more details.
+    data.rename(columns=ctx.isins, inplace=True)
+
+tests/test_hedge_fund_bridge_honesty.py::test_get_signal_returns_a_result_and_never_raises
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+  C:\qna_main\.venv\Lib\site-packages\yfinance\multi.py:224: Pandas4Warning: The inplace keyword in DataFrame.sort_index is deprecated and will be removed in a future version (PDEP-8).
+  See https://pandas.pydata.org/docs/dev/whatsnew/v3.1.0.html#deprecation-inplace for more details.
+    data.sort_index(level=0, axis=1, inplace=True)
+
+tests/test_ohlcv_authenticity.py: 10 warnings
+  C:\qna_main\tests\test_ohlcv_authenticity.py:84: Pandas4Warning: Series.dt.dayofweek is deprecated and will be removed in a future version. Use Series.dt.day_of_week instead.
+    df = df[df['date'].dt.dayofweek < 5].reset_index(drop=True)
+
+tests/test_ohlcv_authenticity.py: 43 warnings
+tests/test_wf_regime_anchors.py: 10 warnings
+  C:\qna_main\quant_nanggroe\engine\data\authenticity.py:335: Pandas4Warning: DatetimeIndex.dayofweek is deprecated and will be removed in a future version. Use DatetimeIndex.day_of_week instead.
+    return 'continuous_247' if len(set(ts.dayofweek)) == 7 else 'session'
+
+tests/test_wf_per_fold_fit.py::test_cpcv_folds_refit_on_their_own_in_sample_window
+tests/test_wf_per_fold_fit.py::test_rolling_fold_fit_equals_the_engine_train_window
+  C:\qna_main\quant_nanggroe\engine\backtest\walk_forward.py:1043: ConstantInputWarning: An input array is constant; the correlation coefficient is not defined.
+    corr, _ = sp_stats.spearmanr(is_sharpes, oos_sharpes)
+
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchFitEdgeCases::test_constant_returns_single_asset
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchFitEdgeCases::test_single_asset
+  C:\qna_main\.venv\Lib\site-packages\numpy\_core\fromnumeric.py:3824: RuntimeWarning: Mean of empty slice
+    return _methods._mean(a, axis=axis, dtype=dtype,
+
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchFitEdgeCases::test_constant_returns_single_asset
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchFitEdgeCases::test_single_asset
+  C:\qna_main\.venv\Lib\site-packages\numpy\_core\_methods.py:142: RuntimeWarning: invalid value encountered in scalar divide
+    ret = ret.dtype.type(ret / rcount)
+
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchFitEdgeCases::test_inf_in_returns
+  C:\qna_main\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:2882: RuntimeWarning: invalid value encountered in subtract
+    X -= avg[:, None]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_obsidian_vault_sync.py::test_sync_idempotent - AssertionError: content changed on second run
+assert {WindowsPath(...a5833b0', ...} == {WindowsPath(...a5833b0', ...}
+  
+  Omitting 4 identical items, use -vv to show
+  Differing items:
+  {WindowsPath('C:/qna_main/.tmp_pytest/tmpyzbp48s0/vault/Evidence/TRUTH.md'): 'a8dc62237014503e1a396badd7031a203c4dc378c25962f017ab0afc6c7eb5b0'} != {WindowsPath('C:/qna_main/.tmp_pytest/tmpyzbp48s0/vault/Evidence/TRUTH.md'): '542d827e60f07ce736f8c59ca17f8c11f0666c2bda8e3fc5e90356a9bdb920ea'}
+  
+  Full diff: (-: missing in left side, +: extra in left side)
+    {
+        WindowsPath('C:/qna_main/.tmp_pytest/tmpyzbp48s0/vault/Decisions/CHANGELOG.md'): '840edc900f480e067bca3dbc0cacb79b8f893d93f194afa71cc7e7d7d3fba122',
+        WindowsPath('C:/qna_main/.tmp_pytest/tmpyzbp48s0/vault/Evidence/STATUS_INDEX.md'): '241a21fac79f02444f18f996b0ab18d90dbfe300fc4b43e3f7c86e91c4e43145',
+  -     WindowsPath('C:/qna_main/.tmp_pytest/tmpyzbp48s0/vault/Evidence/TRUTH.md'): '542d827e60f07ce736f8c59ca17f8c11f0666c2bda8e3fc5e90356a9bdb920ea',
+  +     WindowsPath('C:/qna_main/.tmp_pytest/tmpyzbp48s0/vault/Evidence/TRUTH.md'): 'a8dc62237014503e1a396badd7031a203c4dc378c25962f017ab0afc6c7eb5b0',
+        WindowsPath('C:/qna_main/.tmp_pytest/tmpyzbp48s0/vault/Research/AGENTS.md'): 'afd020dc15988c98f3d490ea9fc4089e6c084512a9bfc7561cb527620a5833b0',
+        WindowsPath('C:/qna_main/.tmp_pytest/tmpyzbp48s0/vault/Research/CANONICAL.md'): 'ed8b77a097bee72eaa764737cf35eb64ad02a1b24526763742c26eb37de22d89',
+    }
+1 failed, 2937 passed, 10 skipped, 90 warnings, 3 subtests passed in 473.81s (0:07:53)

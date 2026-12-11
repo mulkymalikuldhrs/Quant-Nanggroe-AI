@@ -457,6 +457,26 @@ class IBKRBroker(ExchangeInterface):
             if notes:
                 ib_order.orderRef = notes
 
+            # Trading-permission gate, immediately before the terminal
+            # submission -- the same placement as alpaca_broker.py:574 and
+            # mt5_broker.py:544. This file had NO gate, so `create('ibkr')`
+            # produced a complete order path with no permission check at all.
+            # It was doubly invisible: `placeOrder` is not in the perimeter
+            # guard's discovery vocabulary, so the file was neither gated nor
+            # classified.
+            from quant_nanggroe.engine.risk.trading_permission import (
+                enforce_trading_permission,
+            )
+            # This signature carries NO reduce-only signal: OrderType has no
+            # REDUCE_ONLY member, and there is no Order object whose metadata
+            # could carry one, so a close cannot be told from an open here.
+            #
+            # risk_reducing is therefore False, the CONSERVATIVE direction:
+            # the gate is enforced on every order through this path. Guessing
+            # True would let an unclassifiable order skip the gate, which is
+            # the direction that costs money.
+            enforce_trading_permission(strategy_name, risk_reducing=False, symbol=symbol)
+
             # Submit order
             trade = self._ib.placeOrder(contract, ib_order)
 

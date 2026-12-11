@@ -343,8 +343,3 @@ def get_migration_status(database_url: str = None) -> dict:
     """Get migration status"""
     manager = MigrationManager(database_url)
     return manager.get_migration_status()
-
-if __name__ == "__main__":
-    # Run migrations when executed directly
-    run_migrations()
-

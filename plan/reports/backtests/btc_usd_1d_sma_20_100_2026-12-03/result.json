@@ -1,0 +1,264 @@
+{
+  "meta": {
+    "generated_at": "2026-12-03T10:14:41+00:00",
+    "branch": "reconstruct_rust",
+    "head": "dcc7f60ba430a53abc6c87a54ed1e475142f92e0",
+    "dirty": true,
+    "data": "data/cached_ohlcv/BTC-USD_1d.tradeable.csv",
+    "sha256": "999d7b2bfb6a7e7acd43f53fdf26d11d21995d706b0057fd69d1154ef3206d00",
+    "rows": 730,
+    "first": "2024-11-25",
+    "last": "2026-11-24",
+    "python": "3.11.15",
+    "pandas": "3.1.1",
+    "out": "plan/reports/backtests/btc_usd_1d_sma_20_100_2026-12-03"
+  },
+  "audit": {
+    "verdict": "CLEAN",
+    "rows": 730,
+    "class": "daily_or_longer/continuous_247",
+    "timeframe_seconds": 86400.0,
+    "skipped": [],
+    "failures": [],
+    "checks": [
+      {
+        "name": "time_axis",
+        "status": "PASS",
+        "detail": "strictly increasing, no duplicates",
+        "severity": "SUSPECT",
+        "measurements": {
+          "duplicates": 0,
+          "monotonic_increasing": true,
+          "first": "2024-11-25 00:00:00",
+          "last": "2026-11-24 00:00:00"
+        }
+      },
+      {
+        "name": "interval_structure",
+        "status": "PASS",
+        "detail": "continuous market, spacing uniform at 86400s",
+        "severity": "SUSPECT",
+        "measurements": {
+          "median_interval_s": 86400.0,
+          "max_interval_s": 86400.0,
+          "min_interval_s": 86400.0,
+          "checked": true,
+          "irregular_gap_count": 0
+        }
+      },
+      {
+        "name": "gap_continuity",
+        "status": "PASS",
+        "detail": "rho=0.00469758 within [0.0005, 1e+09] for daily_or_longer/continuous_247",
+        "severity": "SUSPECT",
+        "measurements": {
+          "within_mean": 1404.871323844178,
+          "across_mean": 6.599488811728395,
+          "rho": 0.004697575286589294,
+          "zero_gap_rate": 0.07681755829903979,
+          "zero_body_rate": 0.0,
+          "median_within": 1018.6015625,
+          "median_across": 2.2734375,
+          "min_nonzero_across": 0.00390625,
+          "min_nonzero_within": 0.6484375,
+          "baseline": {
+            "timeframe_bucket": "daily_or_longer",
+            "market_structure": "continuous_247",
+            "timeframe_seconds": 86400.0,
+            "rho_floor": 0.0005,
+            "rho_ceiling": 1000000000.0,
+            "zero_gap_low": 0.0,
+            "zero_gap_high": 0.15,
+            "calibrated": true,
+            "basis": "genuine Yahoo BTC-USD 1d (730 bars) rho=0.005137 zero_gap=1.37%. Floor 10x below the genuine value; the flattened BTC-USD_1d.csv sits at rho=8.7e-06, which is 57x below this floor and 590x below the genuine measurement."
+          }
+        }
+      },
+      {
+        "name": "zero_gap_rate",
+        "status": "PASS",
+        "detail": "P(open==prior_close)=7.682% within [0.0%, 15.0%]",
+        "severity": "SUSPECT",
+        "measurements": {
+          "zero_gap_rate": 0.07681755829903979,
+          "band": [
+            0.0,
+            0.15
+          ]
+        }
+      },
+      {
+        "name": "ohlc_invariants",
+        "status": "PASS",
+        "detail": "all bars satisfy high>=max(o,c), low<=min(o,c), high>=low",
+        "severity": "SUSPECT",
+        "measurements": {
+          "high_below_max_oc": 0,
+          "low_above_min_oc": 0,
+          "high_below_low": 0,
+          "nonpositive_price": 0,
+          "violations": 0,
+          "rows": 730,
+          "violation_rate": 0.0
+        }
+      },
+      {
+        "name": "non_degenerate_levels",
+        "status": "PASS",
+        "detail": "2854 distinct levels, span=71048.5",
+        "severity": "SUSPECT",
+        "measurements": {
+          "distinct_ohlc_values": 2854,
+          "price_span": 71048.50390625,
+          "distinct_ratio": 0.9773972602739726
+        }
+      },
+      {
+        "name": "price_grid",
+        "status": "PASS",
+        "detail": "max 1e-5-grid residual 5.000e-01 (76.130% off-grid) - recorded, not a defect: float64 rounding gives the same residual on genuine MT5 text",
+        "severity": "SUSPECT",
+        "measurements": {
+          "max_grid_residual": 0.5,
+          "frac_off_grid": 0.7613013698630137
+        }
+      },
+      {
+        "name": "volume",
+        "status": "PASS",
+        "detail": "'volume' varies (730 distinct values)",
+        "severity": "SUSPECT",
+        "measurements": {
+          "column": "volume",
+          "count": 730,
+          "distinct": 730,
+          "min": 9078986635.0,
+          "median": 40900582146.5,
+          "max": 181746419401.0,
+          "mean": 45142510559.58219,
+          "usable": true
+        }
+      }
+    ],
+    "rho": 0.004697575286589294
+  },
+  "spec": {
+    "symbol": "BTC-USD",
+    "fast": 20,
+    "slow": 100,
+    "initial_capital": 1000000.0,
+    "commission_rate": 0.001,
+    "slippage_bps": 5.0,
+    "bars_per_year": 365,
+    "splits": [
+      [
+        "in_sample",
+        0.0,
+        0.6
+      ],
+      [
+        "validation",
+        0.6,
+        0.8
+      ],
+      [
+        "out_of_sample",
+        0.8,
+        1.0
+      ]
+    ],
+    "execution": "next_bar_close_target_weight",
+    "direction": "long_or_flat"
+  },
+  "periods": [
+    {
+      "start": "2024-11-25",
+      "end": "2026-02-05",
+      "bars": 438,
+      "total_return": 0.01165,
+      "cagr": 0.009699,
+      "sharpe_ratio": 0.4253,
+      "sortino_ratio": 0.3866,
+      "max_drawdown": -0.021062,
+      "win_rate": 0.25,
+      "profit_factor": 2.7017,
+      "total_trades": 4,
+      "final_equity": 1011649.8185546928,
+      "buy_hold_return": -0.32652469637312587,
+      "excess_vs_buy_hold": 0.33817469637312586,
+      "period": "in_sample"
+    },
+    {
+      "start": "2026-02-06",
+      "end": "2026-07-01",
+      "bars": 146,
+      "total_return": -0.019063,
+      "cagr": -0.046978,
+      "sharpe_ratio": -2.5394,
+      "sortino_ratio": -1.7885,
+      "max_drawdown": -0.027257,
+      "win_rate": 0.0,
+      "profit_factor": 0.0,
+      "total_trades": 2,
+      "final_equity": 980937.1276791771,
+      "buy_hold_return": -0.14955105086982856,
+      "excess_vs_buy_hold": 0.13048805086982856,
+      "period": "validation"
+    },
+    {
+      "start": "2026-07-02",
+      "end": "2026-11-24",
+      "bars": 146,
+      "total_return": -0.014129,
+      "cagr": -0.034949,
+      "sharpe_ratio": -1.2407,
+      "sortino_ratio": -1.3452,
+      "max_drawdown": -0.023284,
+      "win_rate": 0.0,
+      "profit_factor": 0.0,
+      "total_trades": 2,
+      "final_equity": 985871.0232458739,
+      "buy_hold_return": -0.034256981009879284,
+      "excess_vs_buy_hold": 0.020127981009879285,
+      "period": "out_of_sample"
+    }
+  ],
+  "leakage_check": {
+    "probes": [
+      0,
+      66,
+      133,
+      199,
+      265,
+      331,
+      398,
+      464,
+      530,
+      596,
+      663,
+      729
+    ],
+    "causal_mismatches": 0,
+    "negative_control_mismatches": 3,
+    "negative_control_examples": [
+      {
+        "bar": 199,
+        "truncated": 0.0,
+        "full": 1.0
+      },
+      {
+        "bar": 331,
+        "truncated": 0.0,
+        "full": 1.0
+      },
+      {
+        "bar": 530,
+        "truncated": 0.0,
+        "full": 1.0
+      }
+    ],
+    "verdict": "PASS"
+  },
+  "trial_count": 1,
+  "trial_note": "single pre-registered configuration; no parameter sweep"
+}

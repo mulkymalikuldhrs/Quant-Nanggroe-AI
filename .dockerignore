@@ -19,3 +19,13 @@ logs/
 download/
 repos/
 repos-cluster2/
+rust/
+qna_rust/
+target/
+dashboard/
+electron-app/
+tests/
+graphify-out/
+external/
+data/
+results/

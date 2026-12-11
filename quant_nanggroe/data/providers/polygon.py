@@ -17,7 +17,7 @@ Polygon provides:
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
 from quant_nanggroe.data.providers.base import DataProvider
@@ -140,8 +140,8 @@ class PolygonProvider(DataProvider):
             multiplier = _MULTIPLIER_MAP.get(timeframe, 1)
             timespan = _TIMESPAN_MAP.get(timeframe, "day")
 
-            start_str = (start or datetime.now() - timedelta(days=365)).strftime("%Y-%m-%d")
-            end_str = (end or datetime.now()).strftime("%Y-%m-%d")
+            start_str = (start or datetime.now(timezone.utc) - timedelta(days=365)).strftime("%Y-%m-%d")
+            end_str = (end or datetime.now(timezone.utc)).strftime("%Y-%m-%d")
 
             bars = client.list_aggs(
                 ticker=symbol,
@@ -158,7 +158,7 @@ class PolygonProvider(DataProvider):
 
             result = []
             for bar in bars:
-                ts = datetime.fromtimestamp(bar.timestamp / 1000).isoformat() if bar.timestamp else ""
+                ts = datetime.fromtimestamp(bar.timestamp / 1000, tz=timezone.utc).isoformat() if bar.timestamp else ""
                 result.append(
                     OHLCV(
                         timestamp=ts,
@@ -220,7 +220,7 @@ class PolygonProvider(DataProvider):
                 ask=ask,
                 last=last_price,
                 volume=volume,
-                timestamp=datetime.now().isoformat(),
+                timestamp=datetime.now(timezone.utc).isoformat(),
             )
 
         except Exception as e:

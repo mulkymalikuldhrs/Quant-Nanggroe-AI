@@ -12,6 +12,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class InvertedHammerStrategy(Strategy):
     """Inverted Hammer — potential bullish reversal after downtrend."""
+    required_indicators = ["close", "high", "low", "open"]
 
     name = "inverted_hammer"
     description = "Inverted hammer: bullish reversal after downtrend"

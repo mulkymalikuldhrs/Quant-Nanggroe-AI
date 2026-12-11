@@ -1,12 +1,16 @@
 """Trade history API routes — closed trades with filtering.
 
-Reads from MT5 history (``mt5.history_deals_get()``) with file-based
-journal fallback.  Supports symbol, date range, strategy, and limit filters.
+Reads from MT5 history (``mt5.history_deals_get()``) with the canonical
+journal database (``engine/journal_sync.read_trades``) as fallback. That
+journal is the single P&L source of truth; it previously had two rival copies
+and a third JSON store, so this screen could disagree with the risk engine.
+Supports symbol, date range, strategy, and limit filters.
 """
 
 from __future__ import annotations
 
 import logging
+import math
 from datetime import date, datetime, timedelta, timezone
 from enum import Enum
 from typing import Any
@@ -32,18 +36,28 @@ class TradeDetail(BaseModel):
     ticket: int | None = None
     symbol: str
     side: DealSide
-    volume: float
+    # The canonical journal does not record lot size, so this is genuinely
+    # unknown for journal-sourced rows and renders as an em dash. 0.0 would
+    # read as a real zero-size trade.
+    volume: float | None = None
     entry_price: float
-    exit_price: float
+    # NULL when the exit was never observed -- distinct from a measured 0.0.
+    exit_price: float | None = None
     entry_time: datetime
     exit_time: datetime
-    pnl: float
+    # None means the exit was never observed by the broker. It is NOT the
+    # same as 0.0 (a genuinely flat measured exit), and the two must render
+    # differently, so this is nullable rather than defaulted.
+    pnl: float | None = None
     pnl_pct: float | None = None
     commission: float = 0.0
     swap: float = 0.0
     strategy: str | None = None
     broker: str | None = None
     comment: str | None = None
+    # 'unresolved' tells the UI the broker never reported this exit, so it
+    # can render "unknown" instead of a flat-looking row.
+    outcome: str | None = None
 
 
 class TradeHistoryResponse(BaseModel):
@@ -128,77 +142,84 @@ def _try_journal(
     strategy: str | None = None,
     limit: int = 50,
 ) -> list[TradeDetail]:
-    """Read closed trades from file-based journal (``paper_state/trades.json``)."""
-    import json
-    import os
+    """Read closed trades from the canonical journal database.
 
-    journal_path = os.path.abspath(
-        os.path.join(os.path.dirname(__file__), "..", "..", "..", "paper_state", "trades.json")
-    )
-    if not os.path.isfile(journal_path):
-        return []
+    This used to read ``paper_state/trades.json``, a third P&L store that
+    disagreed with the journal database by hundreds of rows, so the dashboard
+    and the risk engine could show different trade histories at the same time.
+    Every P&L surface must read the same rows; this is that surface.
+    """
+    from quant_nanggroe.engine.journal_sync import read_trades
 
     try:
-        with open(journal_path, encoding="utf-8") as f:
-            raw = json.load(f)
+        rows = read_trades(
+            limit=limit, symbol=symbol, strategy=strategy, closed_only=True
+        )
     except Exception:
-        return []
-
-    if isinstance(raw, dict):
-        raw = raw.get("trades", raw.get("history", []))
+        # An unreadable journal is an error, not an empty history. Returning []
+        # here is what let a broken journal render as "0 trades".
+        logger.exception("canonical trade journal unreadable")
+        raise HTTPException(status_code=503, detail="trade journal unavailable")
 
     result: list[TradeDetail] = []
-    for entry in raw:
-        sym = entry.get("symbol", entry.get("ticker", ""))
-        if symbol and sym.upper() != symbol.upper():
-            continue
-        strat = entry.get("strategy", entry.get("agent", ""))
-        if strategy and strat.lower() != strategy.lower():
-            continue
-        entry_time = entry.get("entry_time", entry.get("time", ""))
-        exit_time = entry.get("exit_time", entry.get("close_time", entry_time))
+    for row in rows:
+        close_ts = row.get("close_time")
         if date_from or date_to:
-            try:
-                et = datetime.fromisoformat(exit_time) if isinstance(exit_time, str) else datetime.fromtimestamp(exit_time, tz=timezone.utc)
-                if date_from and et.date() < date_from:
-                    continue
-                if date_to and et.date() > date_to:
-                    continue
-            except Exception:
-                pass
+            et = datetime.fromtimestamp(close_ts, tz=timezone.utc) if close_ts else None
+            if et is None:
+                continue
+            if date_from and et.date() < date_from:
+                continue
+            if date_to and et.date() > date_to:
+                continue
 
-        entry_price = float(entry.get("entry_price", entry.get("price", 0)))
-        exit_price = float(entry.get("exit_price", entry.get("close_price", entry_price)))
-        pnl = float(entry.get("pnl", entry.get("profit", 0)))
-        volume = float(entry.get("volume", entry.get("amount", entry.get("quantity", 0))))
-        side_str = str(entry.get("side", "buy")).lower()
-        d_side = DealSide.BUY if side_str in ("buy", "long") else DealSide.SELL
-
-        pnl_pct = None
-        if entry_price and volume:
-            pnl_pct = round((pnl / (entry_price * volume)) * 100, 2)
-
+        entry_price = float(row.get("entry") or 0.0)
+        # The journal records no lot size, so a percentage return is genuinely
+        # unknown. None renders as an em dash; 0.0 would read as "flat".
+        strat = row.get("strategy") or None
         result.append(TradeDetail(
-            id=entry.get("id", str(uuid4())[:8]),
-            ticket=entry.get("ticket"),
-            symbol=sym,
-            side=d_side,
-            volume=volume,
+            id=str(row.get("id") or uuid4()),
+            ticket=row.get("ticket"),
+            symbol=row.get("symbol") or "",
+            side=DealSide.SELL if str(row.get("side", "buy")).lower().startswith("s") else DealSide.BUY,
+            volume=None,
             entry_price=entry_price,
-            exit_price=exit_price,
-            entry_time=_parse_dt(entry.get("entry_time", entry.get("time", ""))),
-            exit_time=_parse_dt(exit_time),
-            pnl=pnl,
-            pnl_pct=pnl_pct,
-            commission=float(entry.get("commission", 0)),
-            swap=float(entry.get("swap", 0)),
-            strategy=strat or None,
-            broker=entry.get("broker", "journal"),
-            comment=entry.get("comment"),
+            exit_price=_float_or_none(row.get("exit_price")),
+            entry_time=_parse_dt(row.get("open_time")),
+            exit_time=_parse_dt(close_ts),
+            # Was `float(row.get("pnl") or 0.0)`, which rendered an exit the
+            # broker never reported as a measured break-even. `pnl` is None
+            # for those rows and is propagated as None here; a measured 0.0
+            # stays 0.0.
+            pnl=_float_or_none(row.get("pnl")),
+            pnl_pct=None,
+            commission=0.0,
+            swap=0.0,
+            strategy=strat,
+            broker="journal",
+            comment=row.get("comment") or None,
+            outcome=row.get("outcome") or None,
         ))
 
     result.sort(key=lambda t: t.exit_time, reverse=True)
     return result[:limit]
+
+
+def _float_or_none(value: Any) -> float | None:
+    """Coerce to float, preserving the None / measured-0.0 distinction.
+
+    `float(x or 0)` collapses None, 0.0 and NaN into the same 0.0, which is
+    the exact defect this replaces: an unobserved exit rendered as a flat
+    measured result.
+
+    NaN maps to None as well. A NaN is not a measurement, and serialising it
+    into the API emits bare `NaN`, which is not valid JSON and which a client
+    renders as a number.
+    """
+    if value is None:
+        return None
+    val = float(value)
+    return None if math.isnan(val) else val
 
 
 def _parse_dt(val: Any) -> datetime:

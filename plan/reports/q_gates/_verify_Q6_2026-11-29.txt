@@ -1,0 +1,5 @@
+Q6 GATE: FAIL
+  - Q6.2: status=blocked is not done/deferred
+  - Q6.2: no done_evidence file contains '## Gate evidence' / '- Gate: Q6' or '- Gate: GQ6' / '- Result: PASS'
+  - Q6.3: status=blocked is not done/deferred
+  - Q6.3: no done_evidence

@@ -161,7 +161,7 @@ class Portfolio:
         commission: float = 0.0,
         stop_loss: Optional[float] = None,
         take_profit: Optional[float] = None,
-    ) -> Optional[TradeRecord]:
+    ) -> None:
         """Open a new position.
 
         Args:
@@ -174,8 +174,10 @@ class Portfolio:
             stop_loss: Optional stop-loss price level.
             take_profit: Optional take-profit price level.
 
-        Returns:
-            TradeRecord for the opening (or None if failed).
+        An opening is not a trade. A `TradeRecord` describes a completed
+        round-trip, and returning one here made every round-trip count twice
+        (entry + exit) and charged the entry commission twice in trade
+        analytics.
         """
         if symbol in self.positions:
             logger.warning("Position already exists for %s, closing first", symbol)
@@ -208,20 +210,7 @@ class Portfolio:
         )
         self.positions[symbol] = pos
         self._entry_bar[symbol] = self._bar_count
-        return TradeRecord(
-            symbol=symbol,
-            direction=direction,
-            entry_price=price,
-            exit_price=price,
-            entry_time=timestamp,
-            exit_time=timestamp,
-            size=size,
-            pnl=-commission,
-            pnl_pct=-commission / (abs(size * price) + 1e-10) * 100.0,
-            exit_reason="open",
-            commission=commission,
-            holding_bars=0,
-        )
+        return None
 
     def close_position(
         self,
@@ -229,6 +218,7 @@ class Portfolio:
         price: float,
         timestamp: pd.Timestamp,
         reason: str,
+        exit_commission: float = 0.0,
     ) -> Optional[TradeRecord]:
         """Close an existing position.
 
@@ -237,6 +227,7 @@ class Portfolio:
             price: Exit price.
             timestamp: Exit timestamp.
             reason: Reason for closing.
+            exit_commission: Exit-side commission to add to position commission.
 
         Returns:
             TradeRecord for the closed position, or None if no position exists.
@@ -257,6 +248,13 @@ class Portfolio:
             # Short: buy back shares → cash decreases by cost to close
             self.cash -= abs(pos.size * price)
 
+        # Exit commission is part of closing, so closing owns the cash effect.
+        # Callers used to re-derive it and call `_apply_commission()` a second
+        # time, which kept per-bar closes correct only by duplication and left
+        # the forced end-of-backtest close with no cash deduction at all.
+        if exit_commission:
+            self.cash -= exit_commission
+
         holding_bars = self._bar_count - self._entry_bar.get(symbol, self._bar_count)
 
         return TradeRecord(
@@ -270,7 +268,7 @@ class Portfolio:
             pnl=pnl,
             pnl_pct=pnl_pct,
             exit_reason=reason,
-            commission=pos.commission,
+            commission=pos.commission + exit_commission,
             holding_bars=holding_bars,
         )
 

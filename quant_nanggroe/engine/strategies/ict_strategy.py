@@ -14,16 +14,18 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
 
 @StrategyRegistry.register
-class ICTStrategy(Strategy):
+class ICTStructureStrategy(Strategy):
     """ICT — Inner Circle Trader: FVG, order block, displacement.
 
     Supports modes: fvg, order_block, displacement, all.
     """
+    required_indicators = ["close", "high", "low", "open", "volume"]
 
     name = "ict_strategy"
     description = "ICT: FVG, order block, displacement, all"
@@ -168,4 +170,4 @@ class ICTStrategy(Strategy):
         )
 
 
-__all__ = ["ICTStrategy"]
+__all__ = ["ICTStructureStrategy"]

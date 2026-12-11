@@ -1,17 +1,10 @@
-import { NextResponse } from "next/server";
-import { readFileSync, existsSync } from "node:fs";
+import { NextRequest, NextResponse } from "next/server";
+import { readFileSync, existsSync } from "fs";
+import { join } from "path";
+
+import { readProvenance } from "@/lib/provenance";
 
 export const dynamic = "force-dynamic";
-
-const WORKTREE = process.cwd();
-
-function read(path: string): string | null {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    return null;
-  }
-}
 
 interface CandleEvent {
   symbol: string;
@@ -25,118 +18,127 @@ interface CandleEvent {
   duration_ms: number;
 }
 
-function getCandleEvents(): CandleEvent[] {
-  // Try reading from the candle scheduler state file
-  const stateFile = `${WORKTREE}/data/candle_scheduler_state.json`;
-  const raw = read(stateFile);
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : parsed.events || [];
-    } catch {
-      return [];
-    }
-  }
-  return [];
+interface SymbolPerf {
+  total: number;
+  traded: number;
+  signals: { buy: number; sell: number; hold: number };
+  avg_confidence: number;
 }
 
-function getSchedulerStatus() {
-  const stateFile = `${WORKTREE}/data/candle_scheduler_state.json`;
-  const raw = read(stateFile);
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw);
-      return {
-        running: parsed.running ?? false,
-        symbols: parsed.symbols ?? [],
-        timeframes: parsed.timeframes ?? ["M15", "H1", "H4", "D1"],
-        total_events: parsed.total_events ?? 0,
-        last_event: parsed.last_event ?? null,
-        uptime_seconds: parsed.uptime_seconds ?? 0,
-      };
-    } catch {
-      return { running: false, symbols: [], timeframes: [], total_events: 0, last_event: null, uptime_seconds: 0 };
-    }
-  }
-  return { running: false, symbols: [], timeframes: [], total_events: 0, last_event: null, uptime_seconds: 0 };
+interface TfPerf {
+  total: number;
+  traded: number;
+  avg_confidence: number;
+  signals: { buy: number; sell: number; hold: number };
 }
 
-function getTfPerformance(events: CandleEvent[]) {
-  const perf: Record<string, { total: number; traded: number; avg_confidence: number; signals: Record<string, number> }> = {};
-
-  for (const ev of events) {
-    const tf = ev.timeframe;
-    if (!perf[tf]) {
-      perf[tf] = { total: 0, traded: 0, avg_confidence: 0, signals: { buy: 0, sell: 0, hold: 0 } };
-    }
-    perf[tf].total++;
-    if (ev.traded) perf[tf].traded++;
-    perf[tf].avg_confidence += ev.confidence;
-    if (ev.signal in perf[tf].signals) {
-      const sig = ev.signal as "buy" | "sell" | "hold";
-      perf[tf].signals[sig]++;
-    }
-  }
-
-  // Average confidence
-  for (const tf of Object.keys(perf)) {
-    if (perf[tf].total > 0) {
-      perf[tf].avg_confidence = perf[tf].avg_confidence / perf[tf].total;
-    }
-  }
-
-  return perf;
+interface SchedulerState {
+  running: boolean;
+  symbols: string[];
+  timeframes: string[];
+  total_events: number;
+  last_event: string | null;
+  uptime_seconds: number;
+  events: CandleEvent[];
 }
 
-function getSymbolPerformance(events: CandleEvent[]) {
-  const perf: Record<string, { total: number; traded: number; signals: Record<string, number>; avg_confidence: number }> = {};
+export async function GET(request: NextRequest) {
+  const sp = request.nextUrl.searchParams;
+  const page = parseInt(sp.get("page") || "1", 10);
+  const limit = Math.min(parseInt(sp.get("limit") || "50", 10), 200);
+  const filterSymbol = (sp.get("symbol") || "").trim();
+  const filterTf = (sp.get("timeframe") || "").trim();
 
-  for (const ev of events) {
-    const sym = ev.symbol;
-    if (!perf[sym]) {
-      perf[sym] = { total: 0, traded: 0, signals: { buy: 0, sell: 0, hold: 0 }, avg_confidence: 0 };
-    }
-    perf[sym].total++;
-    if (ev.traded) perf[sym].traded++;
-    perf[sym].avg_confidence += ev.confidence;
-    if (ev.signal in perf[sym].signals) {
-      const sig = ev.signal as "buy" | "sell" | "hold";
-      perf[sym].signals[sig]++;
-    }
+  const statePath = join(process.cwd(), "..", "data", "candle_scheduler_state.json");
+  const empty = {
+    status: {
+      running: false,
+      symbols: [],
+      timeframes: [],
+      total_events: 0,
+      last_event: null,
+      uptime_seconds: 0,
+    },
+    events: [] as CandleEvent[],
+    tf_performance: {} as Record<string, TfPerf>,
+    symbol_performance: {} as Record<string, SymbolPerf>,
+    pagination: { page, limit, total: 0, pages: 0 },
+  };
+
+  // Every response below reports `provenance`, including the empty ones. A
+  // missing or unreadable state file previously returned a well-formed payload
+  // with total_events 0 and running false — indistinguishable from a scheduler
+  // that had never run. `provenance.stale` is what separates "no events yet"
+  // from "we cannot see the scheduler at all".
+  const provenance = readProvenance(statePath);
+
+  if (!existsSync(statePath)) {
+    return NextResponse.json({ ...empty, provenance });
   }
 
-  for (const sym of Object.keys(perf)) {
-    if (perf[sym].total > 0) {
-      perf[sym].avg_confidence = perf[sym].avg_confidence / perf[sym].total;
-    }
+  let raw: SchedulerState;
+  try {
+    raw = JSON.parse(readFileSync(statePath, "utf-8"));
+  } catch {
+    return NextResponse.json({ ...empty, provenance });
   }
 
-  return perf;
-}
+  let events = raw.events || [];
+  if (filterSymbol) events = events.filter((e) => e.symbol === filterSymbol);
+  if (filterTf) events = events.filter((e) => e.timeframe === filterTf);
 
-export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const page = parseInt(searchParams.get("page") || "1", 10);
-  const limit = parseInt(searchParams.get("limit") || "100", 10);
-  const symbol = searchParams.get("symbol") || undefined;
-  const timeframe = searchParams.get("timeframe") || undefined;
-
-  let events = getCandleEvents();
-
-  // Filter
-  if (symbol) events = events.filter((e) => e.symbol === symbol);
-  if (timeframe) events = events.filter((e) => e.timeframe === timeframe);
-
-  // Paginate (newest first)
   const total = events.length;
-  const offset = (page - 1) * limit;
-  const paged = events.slice().reverse().slice(offset, offset + limit);
+  const start = (page - 1) * limit;
+  const paged = events.slice(start, start + limit);
+
+  const tfPerf: Record<string, TfPerf> = {};
+  const symPerf: Record<string, SymbolPerf> = {};
+  for (const ev of events) {
+    if (!tfPerf[ev.timeframe]) {
+      tfPerf[ev.timeframe] = { total: 0, traded: 0, avg_confidence: 0, signals: { buy: 0, sell: 0, hold: 0 } };
+    }
+    if (!symPerf[ev.symbol]) {
+      symPerf[ev.symbol] = { total: 0, traded: 0, signals: { buy: 0, sell: 0, hold: 0 }, avg_confidence: 0 };
+    }
+    const tf = tfPerf[ev.timeframe];
+    const sy = symPerf[ev.symbol];
+    tf.total++;
+    sy.total++;
+    if (ev.traded) { tf.traded++; sy.traded++; }
+    if (ev.signal === "buy") { tf.signals.buy++; sy.signals.buy++; }
+    else if (ev.signal === "sell") { tf.signals.sell++; sy.signals.sell++; }
+    else { tf.signals.hold++; sy.signals.hold++; }
+  }
+  const tfConfSums: Record<string, { sum: number; n: number }> = {};
+  const symConfSums: Record<string, { sum: number; n: number }> = {};
+  for (const ev of events) {
+    tfConfSums[ev.timeframe] = tfConfSums[ev.timeframe] || { sum: 0, n: 0 };
+    symConfSums[ev.symbol] = symConfSums[ev.symbol] || { sum: 0, n: 0 };
+    tfConfSums[ev.timeframe].sum += ev.confidence;
+    tfConfSums[ev.timeframe].n++;
+    symConfSums[ev.symbol].sum += ev.confidence;
+    symConfSums[ev.symbol].n++;
+  }
+  for (const [k, v] of Object.entries(tfConfSums)) {
+    if (tfPerf[k]) tfPerf[k].avg_confidence = v.n > 0 ? v.sum / v.n : 0;
+  }
+  for (const [k, v] of Object.entries(symConfSums)) {
+    if (symPerf[k]) symPerf[k].avg_confidence = v.n > 0 ? v.sum / v.n : 0;
+  }
 
   return NextResponse.json({
-    status: getSchedulerStatus(),
+    status: {
+      running: raw.running,
+      symbols: raw.symbols,
+      timeframes: raw.timeframes,
+      total_events: raw.total_events,
+      last_event: raw.last_event,
+      uptime_seconds: raw.uptime_seconds,
+    },
     events: paged,
-    tf_performance: getTfPerformance(events),
-    symbol_performance: getSymbolPerformance(events),
-    pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+    tf_performance: tfPerf,
+    symbol_performance: symPerf,
+    pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
+    provenance,
   });
 }

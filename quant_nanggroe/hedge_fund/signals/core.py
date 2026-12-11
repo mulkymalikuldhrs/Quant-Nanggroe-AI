@@ -20,6 +20,24 @@ from quant_nanggroe.engine.causal.models import CausalContext
 from quant_nanggroe.hedge_fund.utils.config import SRC, log
 from quant_nanggroe.hedge_fund.utils.data import get_historical_mt5
 
+
+def _ext_checkout(name: str, subdir: str) -> str:
+    """Resolve an optional external checkout, or "" when it is absent.
+
+    ``QNA_EXT_<NAME>`` names one checkout directly. ``QNA_EXT_ROOT`` is a
+    pathsep-separated list of parent directories that hold clones under their
+    canonical upstream names. Nothing here pins a drive letter: an
+    unconfigured provider stays disabled instead of probing a guessed path.
+    """
+    explicit = os.environ.get(f"QNA_EXT_{name.upper()}")
+    if explicit:
+        return explicit
+    for root in filter(None, os.environ.get("QNA_EXT_ROOT", "").split(os.pathsep)):
+        candidate = os.path.join(root, subdir)
+        if os.path.isdir(candidate):
+            return candidate
+    return ""
+
 # ──────────────────────────────────────────────────────────────────────
 #  Causal bias lookup — symbol → CME futures → env var
 # ──────────────────────────────────────────────────────────────────────
@@ -192,7 +210,12 @@ def signal_wyckoff(symbol="EURUSD", ctx=None):
 
 def signal_aihf(symbol="EURUSD", ctx=None):
     try:
-        _path = os.environ.get("QNA_EXT_AI_HEDGE_FUND", "E:/ai-hedge-fund")
+        _path = _ext_checkout("ai_hedge_fund", "ai-hedge-fund")
+        if not _path:
+            log.warning(
+                "AIHF skipped: no ai-hedge-fund checkout "
+                "(set QNA_EXT_AI_HEDGE_FUND or QNA_EXT_ROOT)")
+            return {"bias": "neutral", "confidence": 0, "source": "aihf"}
         sys.path.insert(0, _path)
         from src.main import run_hedge_fund
         res = run_hedge_fund({"symbol": symbol})
@@ -206,7 +229,12 @@ def signal_aihf(symbol="EURUSD", ctx=None):
 
 def signal_hidden(symbol="EURUSD", ctx=None):
     try:
-        _path = os.environ.get("QNA_EXT_HIDDEN_REGIME", "E:/hidden-regime")
+        _path = _ext_checkout("hidden_regime", "hidden-regime")
+        if not _path:
+            log.warning(
+                "Hidden Regime skipped: no hidden-regime checkout "
+                "(set QNA_EXT_HIDDEN_REGIME or QNA_EXT_ROOT)")
+            return {"bias": "neutral", "confidence": 0, "source": "hidden"}
         sys.path.insert(0, _path)
         import yfinance as yf
         from hidden_regime import create_financial_pipeline
@@ -235,7 +263,12 @@ def signal_hidden(symbol="EURUSD", ctx=None):
 
 def signal_tradingagents(symbol="EURUSD", ctx=None):
     try:
-        _path = os.environ.get("QNA_EXT_TRADING_AGENTS", "E:/tradingagents")
+        _path = _ext_checkout("trading_agents", "tradingagents")
+        if not _path:
+            log.warning(
+                "TradingAgents skipped: no tradingagents checkout "
+                "(set QNA_EXT_TRADING_AGENTS or QNA_EXT_ROOT)")
+            return {"bias": "neutral", "confidence": 0, "source": "tradingagents"}
         sys.path.insert(0, _path)
         from tradingagents.default_config import DEFAULT_CONFIG
         from tradingagents.graph.trading_graph import TradingAgentsGraph
@@ -263,7 +296,12 @@ def signal_tradingagents(symbol="EURUSD", ctx=None):
 
 def signal_aitrader(symbol="EURUSD", ctx=None):
     try:
-        _cwd = os.environ.get("QNA_EXT_AI_TRADER", "E:/AI-Trader")
+        _cwd = _ext_checkout("ai_trader", "AI-Trader")
+        if not _cwd:
+            log.warning(
+                "AI-Trader skipped: no AI-Trader checkout "
+                "(set QNA_EXT_AI_TRADER or QNA_EXT_ROOT)")
+            return {"bias": "neutral", "confidence": 0, "source": "aitrader"}
         r = subprocess.run(["node", "src/index.js", f"--symbol={symbol}"],
                            cwd=_cwd, capture_output=True, text=True, timeout=15)
         out = r.stdout.lower()
@@ -278,7 +316,12 @@ def signal_aitrader(symbol="EURUSD", ctx=None):
 
 def signal_langalpha(symbol="EURUSD", ctx=None):
     try:
-        _path = os.environ.get("QNA_EXT_LANG_ALPHA", "E:/LangAlpha")
+        _path = _ext_checkout("lang_alpha", "LangAlpha")
+        if not _path:
+            log.warning(
+                "LangAlpha skipped: no LangAlpha checkout "
+                "(set QNA_EXT_LANG_ALPHA or QNA_EXT_ROOT)")
+            return {"bias": "neutral", "confidence": 0, "source": "langalpha"}
         sys.path.insert(0, _path)
         from ptc_cli.main import research
         res = research(symbol)
@@ -295,7 +338,12 @@ def signal_langalpha(symbol="EURUSD", ctx=None):
 
 def signal_aimarketmaker(symbol="EURUSD", ctx=None):
     try:
-        _path = os.environ.get("QNA_EXT_AI_MARKET_MAKER", "E:/ai-market-maker")
+        _path = _ext_checkout("ai_market_maker", "ai-market-maker")
+        if not _path:
+            log.warning(
+                "AIMM skipped: no ai-market-maker checkout "
+                "(set QNA_EXT_AI_MARKET_MAKER or QNA_EXT_ROOT)")
+            return {"bias": "neutral", "confidence": 0, "source": "aimm"}
         sys.path.insert(0, _path)
         from aimm.execution.executor import execute_strategy as aimm_execute
         res = aimm_execute(symbol, mode="signal")
@@ -345,7 +393,12 @@ def signal_kronos(symbol="EURUSD", ctx=None):
 
 def signal_pyportfolioopt(symbol="EURUSD", ctx=None):
     try:
-        _path = os.environ.get("QNA_EXT_PYPORTFOLIO_OPT", "E:/PyPortfolioOpt")
+        _path = _ext_checkout("pyportfolio_opt", "PyPortfolioOpt")
+        if not _path:
+            log.warning(
+                "PyPortfolioOpt skipped: no PyPortfolioOpt checkout "
+                "(set QNA_EXT_PYPORTFOLIO_OPT or QNA_EXT_ROOT)")
+            return {"bias": "neutral", "confidence": 0, "source": "ppo"}
         sys.path.insert(0, _path)
         from pypfopt.efficient_frontier import EfficientFrontier
         from pypfopt.expected_returns import mean_historical_return

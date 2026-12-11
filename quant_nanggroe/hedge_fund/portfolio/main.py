@@ -10,12 +10,22 @@ Fixed gaps:
 
 import asyncio
 import json
+import logging
 import os
 import time
 import uuid
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from typing import Optional
+
+import numpy as np
+
+# Defined here, used at :76 and :95. These two warning calls sit on the
+# unmeasured-value path (an env var set to a non-number, and a declared
+# GEOPOLITICAL_SUPPLY_SHOCK with no delta). That path raises NameError
+# without this line -- an honesty path that crashes before it can report
+# that the value is unmeasured.
+logger = logging.getLogger(__name__)
 
 from quant_nanggroe.core.advisory import LLMAdvisor
 from quant_nanggroe.core.scoring.evolver import WeightEvolver
@@ -24,6 +34,7 @@ from quant_nanggroe.engine.causal import MasterQuantNanggroeEngine
 from quant_nanggroe.engine.causal.models import CausalContext
 from quant_nanggroe.engine.execution.base import Order, OrderSide, OrderStatus, OrderType
 from quant_nanggroe.engine.execution.builder import build_execution_manager
+from quant_nanggroe.engine.execution.order_gateway import send_order_request
 from quant_nanggroe.engine.risk.kelly import KellyCriterion
 from quant_nanggroe.engine.risk.kill_switch import (
     KillSwitch,
@@ -50,9 +61,84 @@ from quant_nanggroe.hedge_fund.utils.indicators import calc_atr
 _signal_tracker = SignalTracker()
 _lifecycle_manager: Optional[StrategyLifecycleManager] = None
 _kelly_sizer = KellyCriterion()
-_execution_manager = build_execution_manager()
+_execution_manager: Optional[object] = None
 _weight_evolver: Optional[WeightEvolver] = None
 _advisor = LLMAdvisor()
+
+
+def _env_optional_float(name: str) -> Optional[float]:
+    """Read an env var as a float, or None when it is unset/unparseable.
+
+    Absence must reach the scorers as None, not as a stand-in number. The
+    scorers gate their confidence on `is not None`
+    (see core/scoring/geo_scorer.py:29), so substituting 0.0 there silently
+    converted "no geopolitical data" into "risk delta is exactly zero, 30%
+    confident". A default is only honest where a default is a real fact;
+    these are measurements, and no live feed supplies them.
+    """
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return None
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        logger.warning("%s=%r is not a number — treated as unmeasured", name, raw)
+        return None
+
+
+
+def _geo_risk_delta_for_bias() -> float:
+    """Causal-bias path variant of _env_optional_float.
+
+    evaluate_causal_bias() does arithmetic on this value (master_engine.py:92
+    `geopolitical_risk_delta / 100.0`), so it cannot accept None. It only reads
+    the value when event_type is GEOPOLITICAL_SUPPLY_SHOCK; for every other
+    event type the argument is unused and 0.0 is genuinely neutral, not a
+    stand-in. When a shock IS declared and the delta is unmeasured, say so
+    loudly and contribute no magnitude rather than inventing one.
+    """
+    if os.environ.get("QNA_MACRO_EVENT", "") != "GEOPOLITICAL_SUPPLY_SHOCK":
+        return 0.0
+    measured = _env_optional_float("QNA_GEOPOLITICAL_RISK_DELTA")
+    if measured is None:
+        logger.warning(
+            "GEOPOLITICAL_SUPPLY_SHOCK declared but QNA_GEOPOLITICAL_RISK_DELTA "
+            "is unset — contributing zero magnitude, not a measured zero"
+        )
+        return 0.0
+    return measured
+
+
+def _get_execution_manager():
+    """Build the ExecutionManager on first use, not at import time.
+
+    build_execution_manager() raises RuntimeError when no MT5 account is
+    connected (REAL-ONLY mode). At module scope that made importing this file
+    explode on any host without a broker — and hedge_fund/__init__.py swallowed
+    it with `except: pass`, silently deleting run_once from the package. An
+    import must not depend on a live broker connection.
+    """
+    global _execution_manager
+    if _execution_manager is None:
+        _execution_manager = build_execution_manager()
+    return _execution_manager
+
+
+def _current_equity_drawdown() -> Optional[float]:
+    """Account equity drawdown for the evolution gate, or None if unmeasured.
+
+    The evolution scheduler must never substitute a P&L-curve ratio for an
+    account drawdown. If the execution manager or its RiskManager is not
+    available, the gate reports unmeasured rather than a fabricated zero.
+    """
+    try:
+        manager = _get_execution_manager()
+        risk_manager = manager.get_risk_manager()
+        if risk_manager is None:
+            return None
+        return float(risk_manager.drawdown_monitor.current_drawdown)
+    except Exception:
+        return None
 
 
 def _execute_order_sync(signal: dict, symbol: str) -> Optional[str]:
@@ -63,6 +149,7 @@ def _execute_order_sync(signal: dict, symbol: str) -> Optional[str]:
     veto, kill switch, constitutional risk manager). Returns the order ID
     on success, None on rejection.
     """
+    manager = _get_execution_manager()
     side = OrderSide.BUY if signal.get("bias") == "buy" else OrderSide.SELL
     order = Order(
         id=str(uuid.uuid4()),
@@ -80,12 +167,12 @@ def _execute_order_sync(signal: dict, symbol: str) -> Optional[str]:
     try:
         loop = asyncio.get_event_loop()
         if loop.is_running():
-            future = asyncio.ensure_future(_execution_manager.execute_order(order))
+            future = asyncio.ensure_future(manager.execute_order(order))
             fill = loop.run_until_complete(future)
         else:
-            fill = loop.run_until_complete(_execution_manager.execute_order(order))
+            fill = loop.run_until_complete(manager.execute_order(order))
     except RuntimeError:
-        fill = asyncio.run(_execution_manager.execute_order(order))
+        fill = asyncio.run(manager.execute_order(order))
     if fill is None:
         return None
     return fill.order_id
@@ -215,7 +302,7 @@ def _build_causal_context(dxy_pct: float = 0.0, zb_pct: float = 0.0) -> Optional
 
         biases = engine.evaluate_causal_bias(
             event_type=os.environ.get("QNA_MACRO_EVENT", ""),
-            geopolitical_risk_delta=float(os.environ.get("QNA_GEOPOLITICAL_RISK_DELTA", "0")),
+            geopolitical_risk_delta=_geo_risk_delta_for_bias(),
         )
 
         weather_raw = engine.detect_macro_weather(
@@ -236,37 +323,66 @@ def _build_causal_context(dxy_pct: float = 0.0, zb_pct: float = 0.0) -> Optional
 # ── Pipeline Stage 1: MT5 Connection + Gate Check ────────────────────
 
 def _pipeline_connect(result: dict) -> dict:
-    """Connect MT5 (or paper fallback), check walkforward gate."""
+    """Connect MT5 (or paper fallback), check walkforward gate.
+
+    The walk-forward gate produces one of three DISTINCT outcomes, and they
+    must never collapse into a boolean:
+
+      "passed"            — a strategy cleared walk-forward evidence.
+      "bypassed_paper"    — paper mode, gate NOT run. Never evidence.
+      "failed"            — the gate ran and refused.
+
+    The historical bug: `gate_pass = True` was assigned when paper mode had
+    no gate evidence, so the result reported a *passed evidence gate* while
+    having done nothing. A dashboard reading `gate == "passed"` would then
+    show a green light for a strategy that had never been tested. A failure
+    that renders as good news is worse than an absent check, so the bypass
+    gets its own name and a WARNING.
+    """
     if not _config.PAPER_TRADE:
         if not connect() and not ensure_terminal():
-            log.warning("MT5 unavailable — falling back to paper trading")
-            _config.PAPER_TRADE = True
+            log.error(
+                "MT5 unreachable and PAPER_TRADE is not set — refusing to fall back to "
+                "paper trading (an unreachable broker is not permission to simulate). "
+                "Set PAPER_TRADE=true to run the paper pipeline EXPLICITLY."
+            )
+            result["status"] = "broker_unavailable"
+            result["reason"] = "mt5_unavailable_paper_not_explicit"
+            result["gate"] = "not_evaluated"
+            return result
     else:
         log.info("PAPER TRADE MODE — No MT5 connection needed")
 
     gate_cache = GATE_FILE
     gate_pass = False
 
-    if _config.PAPER_TRADE:
-        if gate_cache.exists():
-            try:
-                age = time.time() - gate_cache.stat().st_mtime
-                if age < 86400:
-                    gate_pass = json.loads(gate_cache.read_text()).get("pass", False)
-            except Exception:
-                pass
-        if not gate_pass:
-            log.info("Paper mode: skipping gate (will run backtest in background)")
-            gate_pass = True
-    else:
-        if gate_cache.exists():
-            try:
-                age = time.time() - gate_cache.stat().st_mtime
-                if age < 86400:
-                    gate_pass = json.loads(gate_cache.read_text()).get("pass", False)
-            except Exception:
-                pass
+    if gate_cache.exists():
+        try:
+            age = time.time() - gate_cache.stat().st_mtime
+            if age < 86400:
+                _gate_doc = json.loads(gate_cache.read_text())
+                # Producer writes "pass" at top level; files written before
+                # that field existed carry only n_pass. Derive the same
+                # boolean from n_pass so a pre-existing gate file is read
+                # with the producer's semantics, not as a permanent False.
+                gate_pass = _gate_doc.get(
+                    "pass", (_gate_doc.get("n_pass") or 0) > 0
+                )
+        except Exception:
+            pass
 
+    if _config.PAPER_TRADE:
+        # Paper mode cannot place a real order, so it proceeds — but it is
+        # LABELLED as a bypass, never as a pass. Simulation is not evidence.
+        if gate_pass:
+            result["gate"] = "passed"
+        else:
+            log.warning(
+                "Paper mode: walk-forward gate NOT RUN — proceeding WITHOUT gate "
+                "evidence. This run is a simulation, not a validated strategy."
+            )
+            result["gate"] = "bypassed_paper"
+    else:
         if not gate_pass:
             log.info("Checking WalkForwardRegistry for viable strategies...")
             try:
@@ -278,11 +394,18 @@ def _pipeline_connect(result: dict) -> dict:
                     log.warning("No viable strategies found in WalkForwardRegistry")
             except Exception as e:
                 log.warning(f"WalkForwardRegistry check failed: {e}")
+        result["gate"] = "passed" if gate_pass else "failed"
 
     if not gate_pass:
-        log.warning("GATE TERTUTUP — Strategi gagal backtest/walk-forward")
-        result["status"] = "gate_failed"
-        result["reason"] = "backtest_gate_blocked"
+        if _config.PAPER_TRADE:
+            # Do NOT stop the paper pipeline — but the result must not read
+            # as a refusal either, so status stays untouched and `gate`
+            # carries the truth.
+            result["reason"] = "paper_gate_bypassed"
+        else:
+            log.warning("GATE TERTUTUP — Strategi gagal backtest/walk-forward")
+            result["status"] = "gate_failed"
+            result["reason"] = "backtest_gate_blocked"
     return result
 
 
@@ -292,14 +415,13 @@ def _pipeline_discover(result: dict) -> dict:
     """Resolve target symbol, fetch account info and open positions."""
     symbol: str | None = result.get("symbol") or None
     if not symbol:
-        try:
-            from quant_nanggroe.hedge_fund.tools.multi_pair_scanner import get_valid_pairs
-            pairs = get_valid_pairs()
-            if pairs:
-                symbol = pairs[0]
-                log.info(f"Best pair: {symbol}")
-        except Exception as e:
-            log.debug(f"Pair scanner unavailable: {e}")
+        # multi_pair_scanner exposes live_scan/scan_all_pairs/format_pair_table
+        # -- there is no get_valid_pairs, so this import raised every time and
+        # the handler logged at debug where nobody looks. The module also hits
+        # MT5 for live spreads, which is not something a symbol default may do.
+        # Falling through to the EURUSD default below is the correct outcome:
+        # a caller that supplies no symbol gets an explicit, predictable pair.
+        log.debug("No symbol supplied; defaulting to EURUSD")
     if not symbol:
         symbol = result.get("symbol") or "EURUSD"
     result["symbol"] = symbol
@@ -330,23 +452,61 @@ def _pipeline_trail(result: dict) -> dict:
         log.info(f"OPEN: {p.symbol} {'BUY' if p.type==0 else 'SELL'} PnL=${p.profit:.2f}")
         ns = trail_sl(p)
         if ns and (p.sl is None or abs(ns - p.sl) > 0.00001):
+            # Fail-closed money-path gates BEFORE the SLTP order_send block,
+            # mirroring hedge_fund/execution/orders.py:169-196. Never relocate
+            # a stop loss via TRADE_ACTION_SLTP when the kill switch is engaged
+            # or the constitutional risk gate vetoes the modification.
+            if _config.PAPER_TRADE:
+                log.warning("Paper trade — SLTP trail blocked (no real order_send)")
+                continue
+            configure_kill_switch_file()
+            try:
+                if not KillSwitch().can_trade():
+                    log.error(f"KillSwitch ACTIVE — SLTP blocked for {p.symbol}")
+                    continue
+            except Exception as ks_exc:
+                log.error(f"KillSwitch check failed ({ks_exc}) — failing closed, SLTP blocked for {p.symbol}")
+                continue
+            try:
+                from quant_nanggroe.engine.risk.manager import RiskManager
+                _direction = "BUY" if p.type == 0 else "SELL"
+                _sl_verdict = RiskManager().can_modify_position(
+                    symbol=p.symbol,
+                    ticket=getattr(p, "ticket", None),
+                    new_stop=ns,
+                    direction=_direction,
+                )
+                if _sl_verdict.get("verdict") != "APPROVED":
+                    log.error(f"RiskManager VETOED SLTP for {p.symbol}: {_sl_verdict.get('reason')}")
+                    continue
+            except Exception as rm_exc:
+                log.error(f"RiskManager check failed ({rm_exc}) — failing closed, SLTP blocked for {p.symbol}")
+                continue
             try:
                 if p.type == 0 and ns > (p.sl or 0):
-                    r = mt5.order_send({
-                        "action": mt5.TRADE_ACTION_SLTP,
-                        "position": p.ticket,
-                        "sl": ns,
-                        "tp": p.tp,
-                    })
+                    r = send_order_request(
+                        mt5,
+                        {
+                            "action": mt5.TRADE_ACTION_SLTP,
+                            "position": p.ticket,
+                            "sl": ns,
+                            "tp": p.tp,
+                        },
+                        risk_reducing=True,
+                    )
                     if r and r.retcode == 10009:
                         log.info(f"  Trail->{ns:.5f}")
                 elif p.type == 1 and ns < (p.sl or 999):
-                    r = mt5.order_send({
-                        "action": mt5.TRADE_ACTION_SLTP,
-                        "position": p.ticket,
-                        "sl": ns,
-                        "tp": p.tp,
-                    })
+                    r = send_order_request(
+                        mt5,
+                        {
+                            "action": mt5.TRADE_ACTION_SLTP,
+                            "position": p.ticket,
+                            "sl": ns,
+                            "tp": p.tp,
+                        },
+                        risk_reducing=True,
+                    )
                     if r and r.retcode == 10009:
                         log.info(f"  Trail->{ns:.5f}")
             except Exception as e:
@@ -460,7 +620,7 @@ def _pipeline_vote(result: dict) -> dict:
             "volatility": getattr(causal_ctx, "volatility", signal.get("volatility", 0.0)),
             "trend": signal.get("score", 0.0),
             "dxy_change_pct": dxy_pct,
-            "vix": float(os.environ.get("VIX_LEVEL", "20")),
+            "vix": _env_optional_float("VIX_LEVEL"),
             "bond_zb_change_pct": zb_pct,
         })
         _fusion_ctx = {
@@ -471,8 +631,9 @@ def _pipeline_vote(result: dict) -> dict:
             "dxy_change_pct": dxy_pct,
             "bond_zb_change_pct": zb_pct,
             "fred_api_key": os.environ.get("FRED_API_KEY", ""),
-            "geopolitical_risk_delta": float(os.environ.get("QNA_GEOPOLITICAL_RISK_DELTA", "0")),
-            "active_conflicts": [],
+            "geopolitical_risk_delta": _env_optional_float(
+                "QNA_GEOPOLITICAL_RISK_DELTA"
+            ),
             "cot_data": _cot_data,
         }
         result["_fusion_ctx"] = _fusion_ctx
@@ -591,7 +752,23 @@ def _pipeline_risk_check(result: dict) -> dict:
                 real_daily_pnl = sum(float(d.profit) + float(d.commission or 0) for d in deals)
         except Exception as _e:
             log.debug(f"daily pnl read failed: {_e}")
-    real_open = len(mt5.positions_get() or []) if (MT5_AVAILABLE and not _config.PAPER_TRADE) else 0
+    _live_positions = mt5.positions_get() or [] if (
+        MT5_AVAILABLE and not _config.PAPER_TRADE) else []
+    real_open = len(_live_positions)
+    # Epoch seconds each position was opened, straight from the broker. This
+    # is the only input MIN_HOLD has: without it the EXIT-stage prop rule can
+    # never be evaluated, and a sub-floor close -- which voids a funded
+    # account -- would sail through. `position.time` is the broker's own open
+    # timestamp; an unparseable entry is skipped rather than guessed.
+    _open_times = {}
+    for _p in _live_positions:
+        _sym = getattr(_p, "symbol", None)
+        _t = getattr(_p, "time", None)
+        if _sym and _t:
+            try:
+                _open_times[str(_sym)] = float(_t)
+            except (TypeError, ValueError):
+                continue
 
     market_atr = calc_atr(symbol) or 0.001
     sizing = calculate_position_size(signal, real_balance, atr=market_atr)
@@ -624,6 +801,9 @@ def _pipeline_risk_check(result: dict) -> dict:
         "daily_pnl": real_daily_pnl,
         "weekly_pnl": _weekly_pnl(),
         "open_positions": real_open,
+        "position_open_times": _open_times,
+        "contract_size": signal.get("contract_size") or 1.0,
+        "take_profit_pct": signal.get("take_profit_pct") or 0.0,
         "market_volatility": market_atr / 1.0,
     }
 
@@ -661,7 +841,14 @@ def _pipeline_risk_check(result: dict) -> dict:
 # ── Pipeline Stage 6: Execute Order + Post-Trade ─────────────────────
 
 def _pipeline_execute(result: dict) -> dict:
-    """Execute order, then run post-trade tasks (evolver, stress VaR, pattern recording)."""
+    """Execute order, then run post-trade tasks (evolver, stress VaR).
+
+    Matrix-profile pattern recording was removed from this stage: it imported
+    `engine.pattern_recorder.matrix_profile`, which has never existed, and the
+    result it wrote (`result["patterns"]`) had no reader anywhere in the tree.
+    The stage ran, silently logged "PatternRecorder skipped", and could never
+    do anything.
+    """
     signal = result["_signal"]
     symbol = result["symbol"]
     _fusion_result = result.get("_fusion_result")
@@ -724,22 +911,6 @@ def _pipeline_execute(result: dict) -> dict:
     except Exception as _var_e:
         log.debug("StressVaR skipped: %s", _var_e)
 
-    try:
-        from quant_nanggroe.engine.pattern_recorder.matrix_profile import MatrixProfileDetector
-        _mpd = MatrixProfileDetector()
-        _price_series = result.get("_price_series")
-        if _price_series is not None:
-            _mp_result = _mpd.compute(_price_series, window_size=min(20, len(_price_series) // 4))
-            if _mp_result:
-                _motif_count = len(_mp_result.get("motifs", [])) if isinstance(_mp_result, dict) else 0
-                log.info("PatternRecorder: %d motifs found", _motif_count)
-                result["patterns"] = {
-                    "motif_count": _motif_count,
-                    "discord_count": len(_mp_result.get("discords", [])) if isinstance(_mp_result, dict) else 0,
-                }
-    except Exception as _mp_e:
-        log.debug("PatternRecorder skipped: %s", _mp_e)
-
     return result
 
 
@@ -754,10 +925,88 @@ def _pipeline_cleanup() -> None:
             pass
 
 
+def _strategy_for_deal(deal) -> str:
+    """Resolve the strategy a broker deal actually came from.
+
+    This wrote `result["_signal"]["bias"]` — "buy"/"sell"/"hold" — into the
+    `strategy` column of every evolution trade. `bias` is direction, never an
+    identity: `PerformanceScanner.scan_all` then built one bucket per
+    direction and `StrategyDisabler` was handed those bucket names to disable.
+    A direction is not a strategy and disabling one is not a decision.
+
+    Attribution now goes through the single ranked resolver that `journal_sync`
+    already uses, so this path and the canonical journal cannot disagree. Its
+    evidence order matters: a comment that names a strategy outranks the magic,
+    because magic 888888 is the legacy untagged default carried by 706 of 723
+    journal rows and supplies no identity at all. An origin that still cannot
+    be recovered stays `"unknown"`.
+    """
+    from quant_nanggroe.engine.journal_sync import _attribute_strategy
+
+    try:
+        name = _attribute_strategy(
+            getattr(deal, "magic", None),
+            getattr(deal, "comment", "") or "",
+            getattr(deal, "symbol", "") or "",
+        )
+    except Exception as exc:  # noqa: BLE001 - never block the cycle on this
+        log.debug("Deal attribution failed: %s", exc)
+        return "unknown"
+    return name or "unknown"
+
+
+
+
+def _record_closed_trades_for_evolution(journal) -> None:
+    """Copy the last 5 broker deals into the evolution journal.
+
+    Extracted from `run_once` so the attribution decision is reachable from a
+    test. The decision it makes — which `strategy` a deal belongs to — is the
+    one that used to be made wrong, in a block too deeply nested to assert on.
+    """
+    from quant_nanggroe.engine.evolution.closed_trade_handler import ClosedTradeHandler
+
+    handler = ClosedTradeHandler(journal)
+    now = datetime.now()
+    start_30d = now.replace(day=1) if now.day > 1 else now
+    deals = mt5.history_deals_get(start_30d, now) or []
+    for d in deals[-5:]:
+        if d.profit == 0 and d.commission == 0:
+            continue
+        handler.record_trade({
+            "timestamp": d.time, "symbol": d.symbol,
+            "strategy": _strategy_for_deal(d),
+            "timeframe": "H1",
+            "direction": "buy" if d.profit > 0 else "sell",
+            "entry_price": d.price, "exit_price": d.price,
+            "pnl": round(d.profit + (d.commission or 0), 2),
+            "pnl_pct": 0.0, "hold_hours": 0, "spread": 0.0,
+            "entry_reason": "pipeline", "sl_type": "atr",
+        })
+        # orphan fix: feed Bayesian tracker so _bayesian_weight evolves
+        try:
+            pnl = round(
+                float(d.profit) + float(d.commission or 0)
+                + float(getattr(d, "swap", 0) or 0), 2
+            )
+            _signal_tracker.record_outcome("aggregate", d.symbol, pnl)
+            # fan-out to per-provider weights (same pnl) — ponytail: coarse,
+            # refines when per-provider P&L available
+            for prov in ALL_PROVIDERS:
+                try:
+                    _signal_tracker.record_outcome(
+                        getattr(prov, "__name__", str(prov)), d.symbol, pnl
+                    )
+                except Exception:
+                    pass
+        except Exception as _tr_e:
+            log.debug("SignalTracker record_outcome skipped: %s", _tr_e)
+    log.info("Evolution: recorded %d closed trades", min(len(deals or []), 5))
+
 # ── Main entry point ──────────────────────────────────────────────────
 
 def run_once(target_symbol=None) -> dict:
-    """Run one hedge fund cycle via 6-stage pipeline.
+    """Run one hedge fund cycle via 7-stage pipeline.
 
     Stages:
       1. _pipeline_connect    — MT5 + walkforward gate
@@ -768,8 +1017,7 @@ def run_once(target_symbol=None) -> dict:
       6. _pipeline_execute    — order placement + post-trade (evolver, var, pattern)
       7. _pipeline_cleanup    — MT5 shutdown
     """
-    log.info("Hedge Fund v5 — Pipeline: Connect → Discover → Trail/Vote → Risk → Execute → Cleanup")
-    result: dict = {"status": "gate_failed", "symbol": target_symbol or "EURUSD"}
+    result: dict = {"status": "initialized", "symbol": target_symbol or "EURUSD"}
 
     try:
         _pipeline_connect(result)
@@ -787,8 +1035,8 @@ def run_once(target_symbol=None) -> dict:
         signal = result.get("_signal", {})
         if signal.get("bias") in ("buy", "sell"):
             _pipeline_risk_check(result)
-            if not result.get("_early_exit"):
-                _pipeline_execute(result)
+        if not result.get("_early_exit"):
+            _pipeline_execute(result)
         else:
             result["status"] = "no_trade"
 
@@ -808,49 +1056,43 @@ def run_once(target_symbol=None) -> dict:
         except Exception as _adv_e:
             log.debug("LLMAdvisory final skipped: %s", _adv_e)
 
-    # ── Evolution loop: record closed trades ──────────────
+        # ── Evolution loop: record closed trades ──────────────
         try:
             from quant_nanggroe.engine.evolution.closed_trade_handler import ClosedTradeHandler
             from quant_nanggroe.engine.evolution.evolution_journal import EvolutionJournal
             _journal = EvolutionJournal()
-            _handler = ClosedTradeHandler(_journal)
             if MT5_AVAILABLE and not _config.PAPER_TRADE:
                 try:
-                    _now = datetime.now()
-                    _start_30d = _now.replace(day=1) if _now.day > 1 else _now
-                    _deals = mt5.history_deals_get(_start_30d, _now) or []
-                    for _d in _deals[-5:]:
-                        if _d.profit == 0 and _d.commission == 0:
-                            continue
-                        _handler.record_trade({
-                            "timestamp": _d.time, "symbol": _d.symbol,
-                            "strategy": result.get("_signal", {}).get("bias", "unknown"),
-                            "timeframe": "H1",
-                            "direction": "buy" if _d.profit > 0 else "sell",
-                            "entry_price": _d.price, "exit_price": _d.price,
-                            "pnl": round(_d.profit + (_d.commission or 0), 2),
-                            "pnl_pct": 0.0, "hold_hours": 0, "spread": 0.0,
-                            "entry_reason": "pipeline", "sl_type": "atr",
-                        })
-                    log.info("Evolution: recorded %d closed trades", min(len(_deals or []), 5))
+                    _record_closed_trades_for_evolution(_journal)
                 except Exception as _evo_e:
                     log.debug("Evolution: trade recording skipped: %s", _evo_e)
-            from quant_nanggroe.engine.evolution.evolution_scheduler import EvolutionScheduler
-            _evo_sched = EvolutionScheduler()
-            if _evo_sched.should_run(_journal):
-                from quant_nanggroe.engine.evolution.performance_scanner import PerformanceScanner
-                from quant_nanggroe.engine.evolution.strategy_disabler import StrategyDisabler
-                from quant_nanggroe.engine.evolution.weight_updater import WeightUpdater
-                _scanner = PerformanceScanner(_journal)
-                _results = _scanner.scan_strategy("all", "H1")
-                _disabler = StrategyDisabler()
-                _to_disable = _disabler.evaluate({"all": _results}) if _results else []
-                for _s in _to_disable:
-                    _disabler.disable(_s)
-                if _results:
-                    _updater = WeightUpdater()
-                    _updater.update_weights({"all": _results})
-                log.info("Evolution cycle: checked=%s disabled=%d", "all", len(_to_disable))
+                from quant_nanggroe.engine.evolution.evolution_scheduler import EvolutionScheduler
+                _evo_sched = EvolutionScheduler(drawdown_provider=_current_equity_drawdown)
+                if _evo_sched.should_run(_journal):
+                    from quant_nanggroe.engine.evolution.performance_scanner import PerformanceScanner
+                    from quant_nanggroe.engine.evolution.strategy_disabler import StrategyDisabler
+                    from quant_nanggroe.engine.evolution.weight_updater import WeightUpdater
+                    _scanner = PerformanceScanner(_journal)
+                    # `scan_strategy("all")` looked for a strategy literally
+                    # named "all", which no trade ever carries: it returned
+                    # trade_count 0, `evaluate` skipped it on min_trades, and
+                    # `disable()` was handed a dict where it expects a name.
+                    # Scan the real buckets instead, newest evidence first.
+                    _buckets = _journal.strategy_buckets()
+                    _results = _scanner.scan_all(
+                        [n for n in _buckets if n != "unknown"]
+                    )
+                    _disabler = StrategyDisabler()
+                    _to_disable = _disabler.evaluate(_results)
+                    for _s in _to_disable:
+                        _disabler.disable(_s["strategy_name"])
+                    if _results:
+                        _updater = WeightUpdater()
+                        _updater.update_weights(_results)
+                    log.info(
+                        "Evolution cycle: source=%s buckets=%s disabled=%d",
+                        _journal.trade_source, sorted(_buckets), len(_to_disable),
+                    )
         except Exception as _evo_e:
             log.debug("Evolution loop skipped: %s", _evo_e)
 

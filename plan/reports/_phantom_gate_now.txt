@@ -1,0 +1,8 @@
+PHANTOM GATE: 104 phantom module name(s) across 1346 file(s); 302 orphan(s)
+  baseline = 101  |  new = 3  |  resolved since baseline = 0
+  first-party symbol scan: 0 phantom symbol import(s), 9 unevaluable (dynamic re-export)
+  first-party MODULE scan: 0 phantom first-party module name(s), 0 not accepted in the baseline
+  NEW phantom import(s) - these reference modules that do not exist:
+    + PyQt6.QtCore
+    + PyQt6.QtGui
+    + PyQt6.QtWidgets

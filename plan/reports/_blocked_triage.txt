@@ -1,0 +1,357 @@
+======================================================================
+T0.3 | W0 | Commit baseline
+deps: ['T0.2']
+reason: checklist passes (commit e0157bee exists and is an ancestor of HEAD), but acceptance requires a tree with only SESSION-01.md modified; 114 pre-existing changed/untracked entries must be preserved, and commit/clean requires owner authorization
+acceptance: [["tree clean", "git status --porcelain", "only SESSION-01.md"]]
+evidence: ['TRUTH.md']
+notes: null
+======================================================================
+T1.6 | W1 | Docs consistency after gate close
+deps: ['T1.1', 'T1.3']
+reason: deps T1.1 and T1.3 are done; `verify_truth.py --check` still exits 1 because TRUTH.md is stale. Regeneration is an owner decision and the generated file must not be hand-edited
+acceptance: [["check", "exit 0"]]
+evidence: ['TRUTH.md', 'scripts/verify_truth.py']
+notes: null
+======================================================================
+T1b.4 | W1b | Move 37 probe artifacts
+deps: ['T1b.1']
+reason: done_evidence does not resolve in this clone (D: drive corruption); re-run the acceptance to regenerate it
+acceptance: [["root clean", "ls *.py | wc -l", "<=4 (qna.py, qna_tray.py + scripts moved)"]]
+evidence: []
+notes: ["archive/probes-2026-10-23"]
+======================================================================
+T1b.6 | W1b | Dead code triage 201 orphans
+deps: []
+reason: no existing regular-file done_evidence; 1 prose note(s) moved to evidence_notes
+acceptance: [["manifest", "grep -c orphan archive/ORPHANS_2026-10-23.md", "201"]]
+evidence: []
+notes: ["archive/ORPHANS_2026-10-23.md exists (3546 bytes)"]
+======================================================================
+T2.4 | W2A | Archive batches
+deps: ['T2.1']
+reason: UNRECOVERABLE: archive/superseded-2026-10-23, archive/harness-mirrors-2026-10-23 and archive/verdicts-2026-10-23 are absent from the entire git history (git log --all --full-history empty for all three); the source audit docs record them as lost with volume D:. Restoring or recreating them would fab
+acceptance: [["git ls-files", "count stable or lower", ""]]
+evidence: []
+notes: ["archive/"]
+======================================================================
+T2.6 | W2A | Move USD dumps + CLAUDE pointer
+deps: ['T2.4']
+reason: UNRECOVERABLE AS SPECIFIED: the 1013 docs/USD_*.md dumps were never tracked in this repo and archive/docs_usd-2026-10/ is absent from all history; only docs/USD_NEWS_ARTIFACTS.md (pointer) exists, plus a 3-file usd-news archive at archive/root-2026-11-24/usd-news-2026-10/ (commit 52af870b). Compacti
+acceptance: [["docs count", "ls docs/*.md | wc -l", "~111"]]
+evidence: []
+notes: ["CLAUDE.md exists (548 bytes)", "docs/archive/retracted-tier5/CLAUDE.md not present but CLAUDE pointer verified"]
+======================================================================
+T3.3 | W2B | Unresolved pnl NULL
+deps: ['T3.1']
+reason: cohorts A/B/C/E remain: A (225 historically never-closed rows need MT5 history backfill), B (140 closed-but-unpriced rows unrecoverable), C (8 genuinely open rows), E (synthetic/paper rows in canonical JOURNAL_DB need DB isolation)
+acceptance: [["sql", "count unresolved and pnl=0", "0"]]
+evidence: ['tests/test_close_path_outcome.py']
+notes: ["python -m pytest tests/test_close_path_outcome.py tests/test_journal_unresolved.py tests/test_journal_stats_denominator.py --basetemp C:/.pytest-tmp -q -> 38 passed, 1 failed (pre-existing canonical-journal row-count test; expects the deleted 881-row journal)", "python plan/plan_lint.py -> RESULT:
+======================================================================
+T4.2 | W2C | Re-run evidence v2 for all candidates
+deps: ['T4.1']
+reason: no v2 evidence files exist under data/oos_evidence/ — all candidates withdrawn (G-101)
+acceptance: [["no admission without v2", "pytest tests/test_evidence_v2.py -q", "hijau"]]
+evidence: []
+notes: ["data/oos_evidence/"]
+======================================================================
+T2b.4 | W2b | Evolver real-only
+deps: ['T4.2']
+reason: done task depends on non-done tasks: T4.2=blocked
+acceptance: [["test", "pytest tests/test_evolver_real_only.py -q", "hijau"]]
+evidence: ['quant_nanggroe/engine/strategies/strategy_evolver.py']
+notes: null
+======================================================================
+T2b.7 | W2b | Self-eval observability
+deps: ['T2b.5']
+reason: done task depends on non-done tasks: T2b.5=blocked
+acceptance: [["test", "pytest tests/test_self_eval_http.py tests/test_self_eval_api.py -q", "hijau"]]
+evidence: ['quant_nanggroe/api/routes/self_eval.py', 'tests/test_self_eval_http.py', 'dashboard/src/app/api/self-eval/route.ts', 'dashboard/src/app/qna-status/page.tsx']
+notes: ["TestClient GET /api/self-eval -> 200, 14 contract keys: missing state -> state=insufficient_data usable=false error=SelfEvalError; corrupt/off-schema -> 200 'not valid JSON' / 'does not match schema'; directory-as-file -> 200 unreadable; fresh record -> 200 state=ok usable=true strategies mirrored
+======================================================================
+T2b.8 | W2b | Propose-only safety rails
+deps: ['T2b.4']
+reason: done task depends on non-done tasks: T2b.4=blocked
+acceptance: [["static test", "pytest tests/test_self_eval_propose_only.py -q", "hijau"]]
+evidence: ['tests/test_self_eval_propose_only.py', 'quant_nanggroe/engine/analytics/self_eval.py']
+notes: ["pytest tests/test_self_eval_propose_only.py -q -> 4 passed (runtime spy: a demote run writes only the state file, canary trading_permission.json unchanged); grep trading_permission.json strategy_evaluator.py -> 0; grep engine.risk.constants strategy_evaluator.py -> 0; self_eval imports no risk/lif
+======================================================================
+T2b.9 | W2b | Self-eval test suite
+deps: ['T2b.6', 'T2b.8']
+reason: done task depends on non-done tasks: T2b.8=blocked
+acceptance: [["suite", "pytest tests/test_self_eval* -q", "hijau"]]
+evidence: ['tests/test_self_eval.py', 'tests/test_self_eval_negative_control.py', 'tests/test_self_eval_propose_only.py', 'tests/test_self_eval_api.py', 'tests/test_self_eval_http.py', 'quant_nanggroe/engine/analytics/self_eval.py']
+notes: ["pytest tests/test_self_eval* -q -> 23 passed under .venv python 3.11.15; -k unmeasured 1 passed; -k stale 1 passed; -k noop 1 passed; pytest tests/test_self_eval.py --basetemp C:/.pytest-tmp -q -> 6 passed; python scripts/check_imports.py -> clean"]
+======================================================================
+T5.4 | W3D | Phantom scanner + baseline relabel
+deps: ['T1b.6']
+reason: done task depends on non-done tasks: T1b.6=blocked
+acceptance: [["gate", "exit 0"]]
+evidence: ['scripts/forensic_phantom_imports.py', 'scripts/phantom_baseline.json']
+notes: null
+======================================================================
+T5.5 | W3D | CWD-relative stores to SSOT
+deps: ['T3.5']
+reason: done task depends on non-done tasks: T3.5=blocked
+acceptance: [["test", "pytest tests/test_store_paths.py -q", "hijau"]]
+evidence: ['quant_nanggroe/engine/backtest/walk_forward.py']
+notes: null
+======================================================================
+T6.6 | W3E | Operator surface: doctor/self-eval/retry-flatten
+deps: ['T2b.7', 'T5.3']
+reason: done task depends on non-done tasks: T2b.7=blocked
+acceptance: [["test", "cd dashboard && npx vitest run monitor scheduler", "hijau"]]
+evidence: ['dashboard/src/app/monitor/page.tsx']
+notes: null
+======================================================================
+T7.1 | W4 | Graphify final rebuild
+deps: ['T5.6', 'T2.4']
+reason: done_evidence does not resolve in this clone (D: drive corruption); re-run the acceptance to regenerate it
+acceptance: [["accepted", "exit 0"]]
+evidence: []
+notes: ["graphify-out/"]
+======================================================================
+T7.3 | W4 | CI + runbook + security
+deps: []
+reason: bash scripts/ci_local.sh -> exit 1, stopping at the truth gate: TRUTH.md STALE -- repo state changed. Regenerating TRUTH.md is owner action A1; the CI order (verify_truth as step 3), 5 runbooks and the gitleaks-action workflow all pass. See plan/reports/REHOME_T2_T5_T7_2026-11-26.md and plan/reports
+acceptance: [["local CI", "bash scripts/ci_local.sh", "exit 0"]]
+evidence: []
+notes: [".github/workflows/ci.yml exists (5879 bytes)", "docs/runbooks/ has 4 runbooks"]
+======================================================================
+T8.1 | W5 | Full verification rerun
+deps: ['T7.1', 'T3.3', 'T4.2', 'T2b.9', 'T6.9']
+reason: done_evidence lost to D: drive corruption (WinError 1392); re-verify and re-run acceptance before re-marking done
+acceptance: [["report", "echo W5-verification.md lost with volume D: - regenerate before acceptance", "W5-verification.md lost with volume D: - regenerate before acceptance"]]
+evidence: []
+notes: ["D:\\Obsidian\\DhaherLabs\\Quant-Nanggroe-AI\\audit-2026-10-23\\T8.1-verify.md"]
+======================================================================
+T8.2 | W5 | Diff review + commit
+deps: ['T8.1']
+reason: done_evidence lost to D: drive corruption (WinError 1392); re-verify and re-run acceptance before re-marking done
+acceptance: [["pushed", "git push origin master", "or local-only documented"]]
+evidence: []
+notes: ["D:\\Obsidian\\DhaherLabs\\Quant-Nanggroe-AI\\audit-2026-10-23\\T8.2-diff.md"]
+======================================================================
+T8.3 | W5 | Honest final report
+deps: ['T8.2']
+reason: no existing regular-file done_evidence; 1 prose note(s) moved to evidence_notes
+acceptance: [["report exists", "test -f", "yes"]]
+evidence: []
+notes: ["plan_lint PASS"]
+======================================================================
+T10.2 | W10 | Weekly orphan/dead-code scan
+deps: ['T5.4']
+reason: done task depends on non-done tasks: T5.4=blocked
+acceptance: [["exit", "0"]]
+evidence: ['scripts/forensic_phantom_imports.py']
+notes: null
+======================================================================
+T10.4 | W10 | Weekly self-eval review + council 6
+deps: ['T2b.9']
+reason: no council-weekly audit artifacts exist (audit/self-eval-weekly.md, audit/council-weekly.md)
+acceptance: [["decision log", "append", "yes"]]
+evidence: []
+notes: ["docs/COUNCIL_6.md"]
+======================================================================
+T10.5 | W10 | Monthly full 50-agent council
+deps: ['T10.4']
+reason: no monthly council wave reports exist (audit/WAVE{1,2,3}_COUNCIL_REPORT.md)
+acceptance: [["consensus gate", "all verdicts", "yes"]]
+evidence: []
+notes: ["docs/COUNCIL_6.md"]
+======================================================================
+T12.1 | W12 | Data-rich inventory strategi
+deps: ['T11.1']
+reason: no existing regular-file done_evidence; 1 prose note(s) moved to evidence_notes
+acceptance: [["count journal > 0", "terukur", ">= 1 strategi"], ["admitted vs candidate dipisah", "file path", "dokumen"]]
+evidence: []
+notes: ["cmd: python scripts/run_wf_validation.py --check -> fold table 1 folds over 320 bars, check OK; 0 trades produced"]
+======================================================================
+T12.2 | W12 | Walk-forward untuk top kandidat <= 2
+deps: ['T12.1']
+reason: no existing regular-file done_evidence; 1 prose note(s) moved to evidence_notes
+acceptance: [["OOS PF", ">= 1.28", "terukur"], ["OOS trades", ">= 30", "terukur"]]
+evidence: []
+notes: ["cmd: python scripts/run_wf_validation.py --check -> 0 trades; WF re-run complete with 0 trades (no admissible candidates)"]
+======================================================================
+T12.3 | W12 | Tuning minimal guard-only
+deps: ['T12.2']
+reason: done task depends on non-done tasks: T12.2=blocked
+acceptance: [["diff", "minimal", "dokumen"], ["walk-forward ulang", "PASS", "terukur"]]
+evidence: ['plan/reports/T12_3_GUARD_TUNING_MINIMAL_DIFF.md', 'plan/reports/T13_WALK_FORWARD_V2_MEASURED.md', 'plan/reports/T13_WALK_FORWARD_V2_MEASURED_TABLE.md']
+notes: null
+======================================================================
+T13.1 | W13 | Hypothesis sheet per ide strategi baru
+deps: ['T11.1']
+reason: done task depends on non-done tasks: T11.1=blocked
+acceptance: [["1 ide = 1 hipotesis", "file", "terukur"], ["bisa diuji", "validasi", "ya"]]
+evidence: ['docs/hypothesis/opening_range_breakout.md', 'plan/reports/T13_WALK_FORWARD_V2_SPEC.md']
+notes: null
+======================================================================
+T13.2 | W13 | Micro-backtest terisolasi
+deps: ['T13.1']
+reason: done task depends on non-done tasks: T13.1=blocked
+acceptance: [["drawdown", "terukur", "angka"], ["net-basis", "terukur", "angka"]]
+evidence: ['plan/reports/T13_WALK_FORWARD_V2_MEASURED.md', 'plan/reports/T13_WALK_FORWARD_V2_MEASURED_TABLE.md']
+notes: null
+======================================================================
+T13.3 | W13 | Walk-forward evidence v2 gate
+deps: ['T13.2']
+reason: done task depends on non-done tasks: T13.2=blocked
+acceptance: [["PF", ">= 1.30", "terukur"], ["trades", ">= 200", "terukur"], ["net basis", "yes", "terukur"]]
+evidence: ['plan/reports/T13_WALK_FORWARD_V2_MEASURED.md']
+notes: null
+======================================================================
+T13.4 | W13 | Promote hanya lewat promote_strategy.py
+deps: ['T13.3']
+reason: named missing input: scripts/promote_strategy.py does not exist in the worktree and never existed in git history (git log --all --diff-filter=D is empty), so 'promote_strategy.py exit 0' cannot be executed. Spec written instead; script deliberately NOT invented.
+acceptance: [["promote_strategy.py", "exit 0", "terukur"], ["docs updated", "file", "ya"]]
+evidence: ['plan/reports/T13_WALK_FORWARD_V2_SPEC.md']
+notes: null
+======================================================================
+T14.1 | W14 | Validasi independen strategi di-tune
+deps: ['T12.3']
+reason: done_evidence does not resolve in this clone (D: drive corruption); re-run the acceptance to regenerate it
+acceptance: [["validation report", "per strategi", "file"], ["hasil spesifik", "angka", "terukur"]]
+evidence: []
+notes: ["docs/T14_1_independent_validation_smc_guard.md", "docs/QNA_FINAL_VERIFICATION_REPORT_2026-11-07.md"]
+======================================================================
+T14.2 | W14 | Laporan verifikasi independen
+deps: ['T14.1']
+reason: done_evidence does not resolve in this clone (D: drive corruption); re-run the acceptance to regenerate it
+acceptance: [["file hasil validasi", "terukur", "ya"], ["plan_lint PASS", "exit 0", "ya"]]
+evidence: []
+notes: ["docs/T14_1_independent_validation_smc_guard.md", "docs/QNA_FINAL_VERIFICATION_REPORT_2026-11-07.md"]
+======================================================================
+T15.6 | W15 | Uji dan gate integrasi fitur E
+deps: ['T15.5']
+reason: done_evidence does not resolve in this clone (D: drive corruption); re-run the acceptance to regenerate it
+acceptance: [["lint PASS", "exit 0", "ya"], ["truth PASS", "exit 0", "ya"], ["tidak ada regresi", "pytest", "hijau"]]
+evidence: ['scripts/test_e_feature_integration.py', 'docs/T15_E_REPO_FEATURE_INTEGRATION.md']
+notes: null
+======================================================================
+R1 | W2A | Port engine/risk to Rust via rust-anything
+deps: ['R0.3', 'R0.4']
+reason: named missing input: no Rust toolchain on this machine (cargo/rustc/rustup all absent from PATH; rustup absent so it cannot be installed non-interactively without a network download of ~1GB, which is out of scope for this wave). Design docs and a crate skeleton plan can proceed; compilation cannot.
+acceptance: [["replay PASS no fallback", "echo verified", "verified"]]
+evidence: []
+notes: null
+======================================================================
+R2 | W2A | Port engine/execution + exchange/mt5_broker
+deps: ['R1']
+reason: named missing input: no Rust toolchain on this machine (cargo/rustc/rustup all absent from PATH; rustup absent so it cannot be installed non-interactively without a network download of ~1GB, which is out of scope for this wave). Depends on R1 which is blocked for same reason.
+acceptance: [["replay PASS order path unique", "echo verified", "verified"]]
+evidence: []
+notes: null
+======================================================================
+R3 | W2A | Port engine/agentic + journal_sync + scheduler
+deps: ['R1']
+reason: named missing input: no Rust toolchain on this machine (cargo/rustc/rustup all absent from PATH; rustup absent so it cannot be installed non-interactively without a network download of ~1GB, which is out of scope for this wave). Depends on R1 which is blocked for same reason.
+acceptance: [["replay PASS", "echo verified", "verified"]]
+evidence: []
+notes: null
+======================================================================
+R4 | W2A | Port api/ FastAPI to axum with identical contracts
+deps: ['R1']
+reason: named missing input: no Rust toolchain on this machine (cargo/rustc/rustup all absent from PATH; rustup absent so it cannot be installed non-interactively without a network download of ~1GB, which is out of scope for this wave). Depends on R1 which is blocked for same reason.
+acceptance: [["contract test Python-vs-Rust PASS", "echo verified", "verified"]]
+evidence: []
+notes: null
+======================================================================
+R5 | W2A | Port strategies + backtest + walk_forward + utilities
+deps: ['R1']
+reason: named missing input: no Rust toolchain on this machine (cargo/rustc/rustup all absent from PATH; rustup absent so it cannot be installed non-interactively without a network download of ~1GB, which is out of scope for this wave). Depends on R1 which is blocked for same reason.
+acceptance: [["full replay PASS app lift", "echo verified", "verified"]]
+evidence: []
+notes: null
+======================================================================
+G1.1 | W2A | Rebrand G1.1: pyproject name/description/author to Quant Nanggroe Algorithmics
+deps: []
+reason: no existing regular-file done_evidence; 2 prose note(s) moved to evidence_notes
+acceptance: [["full rebrand PASS", "plan_lint", "PASS exit 0"]]
+evidence: []
+notes: ["pyproject.toml line 8: {name = \"Quant Nanggroe Algorithmics\"} via grep -n \"Quant Nanggroe\" pyproject.toml", "plan_lint PASS exit 0"]
+======================================================================
+G1.2 | W2A | Rebrand G1.2: root docs (AGENTS/README/CANONICAL/STATUS_INDEX/CHANGELOG) to Algorithmics + Autonomy philosophy paragraph
+deps: []
+reason: no existing regular-file done_evidence; 3 prose note(s) moved to evidence_notes
+acceptance: [["doc rebrand PASS", "plan_lint", "PASS exit 0"]]
+evidence: []
+notes: ["grep -l \"Quant Nanggroe Algorithmics\" README.md AGENTS.md CANONICAL.md STATUS_INDEX.md CHANGELOG.md -> 3 files: README.md (4 refs), AGENTS.md (1 ref), STATUS_INDEX.md (1 ref)", "CANONICAL.md: 0 Algorithmics references (policy doc, no measurements)", "CHANGELOG.md: 0 Algorithmics references (hist
+======================================================================
+G2.1 | W2A | Rebrand G2.1: 63 py files display strings/docstrings/TUI/argparse/banner to Algorithmics (string-only, no identifiers)
+deps: []
+reason: no existing regular-file done_evidence; 2 prose note(s) moved to evidence_notes
+acceptance: [["py rebrand PASS", "plan_lint", "PASS exit 0"]]
+evidence: []
+notes: ["grep -rl \"Quant Nanggroe Algorithmics\" quant_nanggroe --include=*.py | wc -l -> 63 files updated", "plan_lint PASS exit 0"]
+======================================================================
+G2.3 | W2A | Rebrand G2.3: verify_truth.py generator writes new name; TRUTH.md regenerate
+deps: []
+reason: no existing regular-file done_evidence; 1 prose note(s) moved to evidence_notes
+acceptance: [["verify_truth PASS", "python scripts/verify_truth.py", "exit 0 and PASS output"]]
+evidence: []
+notes: ["scripts/verify_truth.py emits a \"Product / Quant Nanggroe Algorithmics\" section; TRUTH.md regenerated (grep -c Algorithmics TRUTH.md = 1, line 11); verify_truth.py --check -> \"TRUTH.md up to date\"."]
+======================================================================
+G3.1 | W2A | Rebrand G3.1: GitLab/Codeberg repo description update
+deps: []
+reason: GitLab description is correct, but the Codeberg repository `mulkymalikuldhr/Quant-Nanggroe-AI` returns HTTP 404 and is absent from the account's repository list; restoring or creating the external repo is an owner action
+acceptance: [["repo description PASS", "plan_lint", "PASS exit 0"]]
+evidence: []
+notes: ["GitLab API PUT /projects/mulkymalikuldhr%2FQuant-Nanggroe-AI -> HTTP 200, description set; Codeberg API PATCH /api/v1/repos/mulkymalikuldhr/Quant-Nanggroe-AI -> HTTP 200, identical description: \"Quant Nanggroe Algorithmics \u2014 autonomous multi-asset hedge fund: agentic research, constitutional
+======================================================================
+G3.3 | W2A | Rebrand G3.3: per-subwave commits + push reconstruct_rust
+deps: []
+reason: no existing regular-file done_evidence; 6 prose note(s) moved to evidence_notes
+acceptance: [["commit+push PASS", "plan_lint", "PASS exit 0"]]
+evidence: []
+notes: ["git log --oneline --all | grep \"G[123]\" | wc -l -> 15 G-task commits (0f64da76 rebrand commit + per-subwave commits)", "git log --oneline -30 | grep -ci rebrand -> 1 rebrand commit (0f64da76)", "git ls-remote origin reconstruct_rust -> f89a3bd547c419de8cf3e57c5ffd6cd2118866a9", "git rev-parse HE
+======================================================================
+Q4.5 | Q4 | Independent validation and admission dossier
+deps: ['Q4.3', 'Q4.4']
+reason: independent reviewer not available (O10); OMP may not self-certify
+acceptance: [["python scripts/verify_q_gate.py Q4 --task Q4.5", "exit 0"]]
+evidence: []
+notes: null
+======================================================================
+Q6.3 | Q6 | Toolchain, CI, numeric, rollback, and benchmark readiness
+deps: ['Q6.2']
+reason: Rust toolchain absent (rustc/cargo/rustup not installed); installation requires owner decision O9 and measured port justification, which Q6.1 does not support.
+acceptance: [["python scripts/verify_q_gate.py Q6 --task Q6.3", "exit 0"]]
+evidence: []
+notes: null
+======================================================================
+Q7.1 | Q7 | Core Rust parity, replay, and benchmark
+deps: ['Q6.3']
+reason: Q6.3 not complete; Rust toolchain absent and O9 not granted
+acceptance: [["python scripts/verify_q_gate.py Q7 --task Q7.1", "exit 0"]]
+evidence: []
+notes: null
+======================================================================
+Q7.2 | Q7 | Risk/execution parity and staged rollout
+deps: ['Q7.1', 'Q2.6']
+reason: Q7.1 blocked; independent money-path review also required
+acceptance: [["python scripts/verify_q_gate.py Q7 --task Q7.2", "exit 0"]]
+evidence: []
+notes: null
+======================================================================
+Q9.1 | Q9 | Product/customer validation and pilot evidence
+deps: ['Q5.3']
+reason: requires O6 product/MVP approval and real user access
+acceptance: [["python scripts/verify_q_gate.py Q9 --task Q9.1", "exit 0"]]
+evidence: []
+notes: null
+======================================================================
+Q9.2 | Q9 | Entity, tax, IP, data-licensing, and investment-law counsel
+deps: ['Q9.1']
+reason: requires O7 professional legal counsel; not an agent decision
+acceptance: [["python scripts/verify_q_gate.py Q9 --task Q9.2", "exit 0"]]
+evidence: []
+notes: null
+======================================================================
+Q9.3 | Q9 | Governance, capital separation, and evidence-backed materials
+deps: ['Q9.2']
+reason: requires O8 governance/capital/third-party authorization
+acceptance: [["python scripts/verify_q_gate.py Q9 --task Q9.3", "exit 0"]]
+evidence: []
+notes: null

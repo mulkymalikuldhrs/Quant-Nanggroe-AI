@@ -32,12 +32,21 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel
 
+from quant_nanggroe.engine.execution.account_type import (
+    AccountType,
+    account_type_from_info,
+)
+from quant_nanggroe.engine.execution.order_gateway import (
+    send_order_request,
+)
+from quant_nanggroe.engine.risk.trading_permission import (
+    enforce_trading_permission,
+)
 from quant_nanggroe.exchange.base import (
     AuthenticationError,
     ConnectionError,
@@ -52,6 +61,7 @@ from quant_nanggroe.exchange.base import (
 from quant_nanggroe.types.market import OHLCV, OrderBook, Ticker, TimeFrame
 from quant_nanggroe.types.orders import Order, OrderSide, OrderStatus, OrderType
 from quant_nanggroe.types.positions import Portfolio, Position, PositionSide
+from quant_nanggroe.utils import tool_paths
 
 logger = logging.getLogger(__name__)
 
@@ -169,9 +179,85 @@ class MT5Broker(ExchangeInterface):
         self._config = config
         self._state: ExchangeState = ExchangeState.DISCONNECTED
         self._mt5 = None
+        # Overwritten by `_resolve_policy_identity` from the live session on
+        # every connect. UNKNOWN until then, so a broker that was never
+        # connected cannot reach the demo relaxation.
+        self.account_type: AccountType = AccountType.UNKNOWN
         self._local_orders: Dict[str, Order] = {}
         self._local_positions: Dict[str, Position] = {}
 
+    def _resolve_policy_identity(self) -> Tuple[Optional[int], str, AccountType]:
+        """The login, server and account type of the session we are attached to.
+
+        The configured credentials are what we ASKED for; `account_info()` is
+        what we are actually trading. Those can differ -- a terminal left
+        logged into another account satisfies `initialize()` with no
+        credentials at all -- so the policy is checked against the live
+        session, and the config is only the fallback when MT5 cannot answer.
+
+        A login that cannot be resolved is reported as ``None`` rather than
+        guessed. `account_policy` treats an unknown identity as a denial, which
+        is the correct direction: an unidentified account must not trade.
+
+        The returned account type is ``AccountType.UNKNOWN`` whenever MT5 could
+        not report it, which every policy treats as live-equivalent. The demo
+        path is reachable only from a positive ``trade_mode=0`` reading.
+        """
+        try:
+            info = self._mt5.account_info() if self._mt5 is not None else None
+        except Exception:  # pragma: no cover - defensive, MT5 raises rarely
+            info = None
+
+        if info is not None:
+            try:
+                live_login = int(getattr(info, "login", 0) or 0)
+                live_server = str(getattr(info, "server", "") or "")
+            except (TypeError, ValueError):
+                live_login, live_server = 0, ""
+            if live_login > 0:
+                # The account type of the session actually being traded, kept
+                # so `place_order`'s edge gate can tell demo from live. Read
+                # from the same live namedtuple the identity comes from — an
+                # unreadable field leaves it UNKNOWN, which is live-equivalent.
+                self.account_type = account_type_from_info(info)
+                return live_login, live_server, self.account_type
+
+        # NO config/env-var fallback (user mandate 2026-10-31): MT5 account
+        # identity is auto-detected from the logged-in terminal session only.
+        # When MT5 cannot report identity, return None/empty so account_policy
+        # treats the account as unknown and denies trading. Guessing from
+        # config would bypass the auto-detect requirement and could trade a
+        # stale/wrong account.
+        self.account_type = AccountType.UNKNOWN
+        return None, "", self.account_type
+
+    def _assert_account_policy_at_send(self) -> AccountType:
+        """Re-read the live account immediately before an order leaves.
+
+        ``connect`` is not the order boundary: the MT5 terminal is a
+        process-global session and can be switched to another login after
+        this broker connected. The cached ``account_type`` is therefore not
+        admission evidence. Unknown identity, a changed identity, or a policy
+        refusal all deny here.
+        """
+        from quant_nanggroe.engine.execution.account_policy import evaluate_account
+
+        login, server, account_type = self._resolve_policy_identity()
+        if login is None or int(login) <= 0:
+            raise OrderError(
+                "ACCOUNT_POLICY_REFUSAL: live MT5 account identity is unknown "
+                "immediately before order_send; order refused",
+                exchange="mt5",
+            )
+        verdict = evaluate_account(login, server, account_type)
+        if not verdict.may_trade:
+            raise OrderError(
+                f"ACCOUNT POLICY REFUSAL: order blocked on login={login} "
+                f"server={server!r} account_type={account_type.value} — "
+                f"{verdict.reason}",
+                exchange="mt5",
+            )
+        return account_type
     # ----- Connection lifecycle -----
 
     async def connect(self) -> bool:
@@ -205,18 +291,7 @@ class MT5Broker(ExchangeInterface):
             server = self._config.options.get("server")
 
             init_params: Dict[str, Any] = {"timeout": 60000}
-            path = self._config.options.get("path")
-            if not path:
-                # detect default MT5 installation path
-                for pfx in [
-                    r"C:\Program Files\MetaTrader 5",
-                    r"C:\Program Files (x86)\MetaTrader 5",
-                ]:
-                    tp = os.path.join(pfx, "terminal64.exe")
-                    if os.path.exists(tp):
-                        logger.info("MT5: detected terminal at %s", tp)
-                        path = tp
-                        break
+            path = self._config.options.get("path") or tool_paths.mt5_terminal_path()
             if path:
                 init_params["path"] = path
 
@@ -246,6 +321,15 @@ class MT5Broker(ExchangeInterface):
             if login and password and server and path:
                 # Already logged in via initialize() — skip duplicate login
                 pass
+            elif not login and not password and not server:
+                # ponytail: no creds = attach to open terminal, verify login.
+                if mt5.account_info() is None:
+                    self._state = ExchangeState.ERROR
+                    raise ConnectionError(
+                        "MT5 terminal has no logged-in account; "
+                        "provide login/password/server",
+                        exchange="mt5",
+                    )
             else:
                 try:
                     login_id = int(login)
@@ -264,6 +348,39 @@ class MT5Broker(ExchangeInterface):
                         exchange="mt5",
                     )
 
+
+            # Account identity, enforced here rather than only at the broker
+            # factory. CANONICAL.md 4a: the check must live at the layer that
+            # opens risk, so a caller that constructs a broker any other way
+            # cannot slip past it. Section 5.10 names this exact failure --
+            # "identity checked at the broker factory is bypassed by the first
+            # caller that constructs a broker another way."
+            #
+            # This class is reachable independently of
+            # `engine/execution/builder.py`, which does enforce the policy:
+            #   services.py:207  ExchangeFactory.create("mt5", ...) from
+            #                     QNAI_MT5_ACCOUNTS, registered role="primary"
+            #   api/routes/market.py:85,341,394
+            # So the funded account (login 214157 / Fundedelite-Server) could
+            # have been wired as a primary broker and reached `order_send` at
+            # :546 with only the OOS permission gate in front of it.
+            #
+            # Resolved from the LIVE session, not the config: the config is
+            # what we asked for, the session is what we are actually trading.
+            _policy_login, _policy_server, _policy_type = self._resolve_policy_identity()
+            from quant_nanggroe.engine.execution.account_policy import (
+                evaluate_account,
+            )
+
+            _verdict = evaluate_account(_policy_login, _policy_server, _policy_type)
+            if not _verdict.may_trade:
+                self._state = ExchangeState.ERROR
+                raise AuthenticationError(
+                    f"ACCOUNT POLICY REFUSAL: refusing to hold an MT5 session "
+                    f"on login={_policy_login} server={_policy_server!r} -- "
+                    f"{_verdict.reason}",
+                    exchange="mt5",
+                )
             self._state = ExchangeState.CONNECTED
             logger.info("MT5Broker: Connected to %s", server or "Local Terminal")
             return True
@@ -318,7 +435,7 @@ class MT5Broker(ExchangeInterface):
         """
         self._require_mt5()
         try:
-            info = self._mt5.account_info()
+            info = await asyncio.to_thread(self._mt5.account_info)
             if info is None:
                 raise ExchangeError("Failed to get MT5 account info", exchange="mt5")
 
@@ -328,7 +445,7 @@ class MT5Broker(ExchangeInterface):
                 leverage=info.leverage,
                 limit_orders=info.limit_orders,
                 margin_so_mode=info.margin_so_mode,
-                margin_currency=info.margin_currency,
+                margin_currency=getattr(info, "margin_currency", None) or info.currency,
                 balance=float(info.balance),
                 credit=float(info.credit),
                 profit=float(info.profit),
@@ -370,7 +487,7 @@ class MT5Broker(ExchangeInterface):
         """
         self._require_mt5()
         try:
-            mt5_positions = self._mt5.positions_get()
+            mt5_positions = await asyncio.to_thread(self._mt5.positions_get)
             if not mt5_positions:
                 return []
 
@@ -425,6 +542,40 @@ class MT5Broker(ExchangeInterface):
         portfolio.recalculate()
         return portfolio
 
+    async def discover_accounts(self) -> List[Dict[str, Any]]:
+        """Discover MT5 accounts from connected terminal.
+
+        Returns:
+            List with single account dict if connected, empty list otherwise.
+        """
+        try:
+            info = await self.get_account_info()
+            if info is None:
+                return []
+            return [{
+                "login": info.login,
+                "server": info.server,
+                "name": info.name,
+                "currency": info.currency,
+                "balance": info.balance,
+                # Discovery never enables trading: the ledger stores an
+                # operator decision and the API ANDs it with account_policy.
+                "tradable": False,
+            }]
+        except Exception:
+            return []
+
+    async def discover_symbols(self) -> List[str]:
+        """Discover tradable symbols from MT5."""
+        self._require_mt5()
+        try:
+            symbols = await asyncio.to_thread(self._mt5.symbols_get)
+            if not symbols:
+                return []
+            return [s.name for s in symbols if s.visible]
+        except Exception:
+            return []
+
     # ----- Trading -----
 
     async def place_order(
@@ -439,6 +590,7 @@ class MT5Broker(ExchangeInterface):
         strategy_name: Optional[str] = None,
         agent_name: Optional[str] = None,
         notes: Optional[str] = None,
+        risk_reducing: bool = False,
     ) -> Order:
         """Place an order on MT5.
 
@@ -463,7 +615,11 @@ class MT5Broker(ExchangeInterface):
         mt5 = self._mt5
 
         try:
-            tick = mt5.symbol_info_tick(symbol)
+            # These reads go through a thread: an MT5 IPC stall on the tick
+            # used to freeze the API event loop for every concurrent request.
+            # The order send itself stays on the caller's thread — the C API's
+            # write path is not documented as thread-safe (see qna.py).
+            tick = await asyncio.to_thread(mt5.symbol_info_tick, symbol)
             if tick is None:
                 raise OrderError(
                     f"Symbol {symbol} not available",
@@ -510,7 +666,53 @@ class MT5Broker(ExchangeInterface):
                 else:
                     raise OrderError(f"Unsupported order type: {order_type}", exchange="mt5")
 
-            # Build request
+# Resolve the filling mode the broker actually supports for this symbol
+            # instead of hard-coding IOC. Some symbols (GBPUSD/USDJPY/USDCAD/
+            # AUDUSD on this broker) reject IOC with TRADE_RETCODE_INVALID_FILL
+            # (10030); their symbol_info.filling_mode only permits FOK (bit 0).
+            # symbol_info.filling_mode is a bitmask: 1=FOK, 2=IOC, 4=RETURN.
+            _filling_mode = mt5.ORDER_FILLING_IOC
+            try:
+                _si = await asyncio.to_thread(mt5.symbol_info, symbol)
+                _fm = getattr(_si, "filling_mode", None) if _si is not None else None
+                if isinstance(_fm, int):
+                    if _fm & 2:
+                        _filling_mode = mt5.ORDER_FILLING_IOC
+                    elif _fm & 1:
+                        _filling_mode = mt5.ORDER_FILLING_FOK
+                    else:
+                        _filling_mode = getattr(mt5, "ORDER_FILLING_RETURN", _filling_mode)
+            except Exception:
+                pass
+
+            # Same attribution rule as connectors/mt5_broker.py: a known
+            # strategy gets its registry magic, a deliberately configured
+            # magic is honored, and anything else is UNKNOWN — never the 9001
+            # legacy default, which would credit unrelated orders to a
+            # phantom strategy book.
+            from quant_nanggroe.engine.magic_registry import (
+                UNKNOWN_MAGIC,
+                magic_for_strategy,
+            )
+
+            _LEGACY_MAGIC = 9001
+            if strategy_name:
+                _magic = magic_for_strategy(strategy_name)
+            else:
+                # _config may be absent on a broker built without __init__
+                # (tests drive place_order via __new__).
+                _cfg_magic = 0
+                _cfg = getattr(self, "_config", None)
+                if _cfg is not None:
+                    try:
+                        _cfg_magic = int(_cfg.options.get("magic") or 0)
+                    except (TypeError, ValueError):
+                        _cfg_magic = 0
+                if _cfg_magic and _cfg_magic != _LEGACY_MAGIC:
+                    _magic = _cfg_magic
+                else:
+                    _magic = UNKNOWN_MAGIC
+
             request: Dict[str, Any] = {
                 "action": action_enum,
                 "symbol": symbol,
@@ -518,13 +720,40 @@ class MT5Broker(ExchangeInterface):
                 "type": type_enum,
                 "price": order_price,
                 "deviation": 10,
-                "magic": 9001,
+                "magic": _magic,
                 "comment": notes or "QNAI",
-                "type_filling": mt5.ORDER_FILLING_IOC,
+                "type_filling": _filling_mode,
                 "type_time": mt5.ORDER_TIME_GTC,
             }
 
-            result = mt5.order_send(request)
+            # Sanctioned path: kill switch + OOS-edge gate + size/exposure gate
+            # are delegated to send_order_request so this adapter cannot drift
+            # from the ExecutionManager policy. The account type comes from the
+            # live session resolved at connect, never from this call's
+            # arguments — UNKNOWN (a test double) is live-equivalent. Balance
+            # is read from the terminal; an unreadable balance fails closed in
+            # the size gate instead of assuming a tradable account.
+            _info = await asyncio.to_thread(mt5.account_info)
+            _gate_login = (
+                int(getattr(_info, "login", 0) or 0) if _info is not None else 0
+            )
+            # Re-prove the account at the order boundary, not just at connect:
+            # a terminal switched after connect must not trade this session.
+            _send_account_type = await asyncio.to_thread(
+                self._assert_account_policy_at_send
+            )
+            result = send_order_request(
+                mt5,
+                request,
+                strategy=strategy_name or None,
+                risk_reducing=risk_reducing,
+                account_type=_send_account_type,
+                direction=side.value,
+                entry=order_price,
+                stop_loss=stop_price,
+                account_balance=float(_info.balance) if _info is not None else None,
+                account_login=_gate_login,
+            )
 
             if result is None:
                 raise OrderError("order_send returned None", exchange="mt5")
@@ -577,8 +806,13 @@ class MT5Broker(ExchangeInterface):
         """
         self._require_mt5()
         try:
+            # Account policy must be evaluated at EVERY send, not just
+            # place_order: a mid-session terminal login switch must refuse
+            # cancel/modify/close too, or a risk-reducing send can land on
+            # an account the policy barred.
+            self._assert_account_policy_at_send()
             ticket = int(order_id)
-            orders = self._mt5.orders_get(ticket=ticket)
+            orders = await asyncio.to_thread(self._mt5.orders_get, ticket=ticket)
             if not orders:
                 raise OrderError(f"Order {order_id} not found", exchange="mt5")
 
@@ -589,7 +823,13 @@ class MT5Broker(ExchangeInterface):
                 "symbol": order_info.symbol,
             }
 
-            result = self._mt5.order_send(request)
+            _policy_login, _, _ = self._resolve_policy_identity()
+            result = send_order_request(
+                self._mt5,
+                request,
+                risk_reducing=True,
+                account_login=int(_policy_login or 0),
+            )
             if result.retcode != self._mt5.TRADE_RETCODE_DONE:
                 raise OrderError(
                     f"Cancel failed: {result.comment}",
@@ -637,7 +877,7 @@ class MT5Broker(ExchangeInterface):
         self._require_mt5()
         try:
             ticket = int(order_id)
-            orders = self._mt5.orders_get(ticket=ticket)
+            orders = await asyncio.to_thread(self._mt5.orders_get, ticket=ticket)
 
             if orders:
                 o = orders[0]
@@ -657,7 +897,9 @@ class MT5Broker(ExchangeInterface):
                 )
 
             # Check in history
-            history_orders = self._mt5.history_orders_get(ticket=ticket)
+            history_orders = await asyncio.to_thread(
+                self._mt5.history_orders_get, ticket=ticket
+            )
             if history_orders:
                 o = history_orders[0]
                 side = OrderSide.BUY if "BUY" in str(o.type) else OrderSide.SELL
@@ -707,11 +949,15 @@ class MT5Broker(ExchangeInterface):
         """
         self._require_mt5()
         try:
-            positions = self._mt5.positions_get(ticket=ticket)
+            positions = await asyncio.to_thread(
+                self._mt5.positions_get, ticket=ticket
+            )
             if not positions:
                 return {"success": False, "error": f"Position {ticket} not found"}
 
             position = positions[0]
+            # See cancel_order: policy is evaluated at every send.
+            self._assert_account_policy_at_send()
             request = {
                 "action": self._mt5.TRADE_ACTION_SLTP,
                 "symbol": position.symbol,
@@ -720,7 +966,13 @@ class MT5Broker(ExchangeInterface):
                 "position": ticket,
             }
 
-            result = self._mt5.order_send(request)
+            _policy_login, _, _ = self._resolve_policy_identity()
+            result = send_order_request(
+                self._mt5,
+                request,
+                risk_reducing=True,
+                account_login=int(_policy_login or 0),
+            )
             if result.retcode != self._mt5.TRADE_RETCODE_DONE:
                 return {"success": False, "error": f"Modify failed: {result.comment}"}
 
@@ -744,12 +996,18 @@ class MT5Broker(ExchangeInterface):
         """
         self._require_mt5()
         try:
-            positions = self._mt5.positions_get(ticket=ticket)
+            # See cancel_order: policy is evaluated at every send.
+            self._assert_account_policy_at_send()
+            positions = await asyncio.to_thread(
+                self._mt5.positions_get, ticket=ticket
+            )
             if not positions:
                 return {"success": False, "error": f"Position {ticket} not found"}
 
             position = positions[0]
-            tick = self._mt5.symbol_info_tick(position.symbol)
+            tick = await asyncio.to_thread(
+                self._mt5.symbol_info_tick, position.symbol
+            )
             if tick is None:
                 return {"success": False, "error": f"Symbol {position.symbol} not available"}
 
@@ -759,6 +1017,25 @@ class MT5Broker(ExchangeInterface):
                 if position.type == self._mt5.POSITION_TYPE_BUY
                 else self._mt5.ORDER_TYPE_BUY
             )
+
+            # Match the filling mode to what the broker supports for this
+            # symbol (see place_order). Hard-coding IOC failed to close
+            # positions on symbols that only accept FOK.
+            _close_filling = self._mt5.ORDER_FILLING_IOC
+            try:
+                _csi = await asyncio.to_thread(
+                    self._mt5.symbol_info, position.symbol
+                )
+                _cfm = getattr(_csi, "filling_mode", None) if _csi is not None else None
+                if isinstance(_cfm, int):
+                    if _cfm & 2:
+                        _close_filling = self._mt5.ORDER_FILLING_IOC
+                    elif _cfm & 1:
+                        _close_filling = self._mt5.ORDER_FILLING_FOK
+                    else:
+                        _close_filling = getattr(self._mt5, "ORDER_FILLING_RETURN", _close_filling)
+            except Exception:
+                pass
 
             request = {
                 "action": self._mt5.TRADE_ACTION_DEAL,
@@ -770,24 +1047,83 @@ class MT5Broker(ExchangeInterface):
                 "deviation": 10,
                 "magic": position.magic,
                 "comment": "QNAI_Close",
-                "type_filling": self._mt5.ORDER_FILLING_IOC,
+                "type_filling": _close_filling,
             }
 
-            result = self._mt5.order_send(request)
-            if result.retcode != self._mt5.TRADE_RETCODE_DONE:
+            _policy_login, _, _ = self._resolve_policy_identity()
+            result = send_order_request(
+                self._mt5,
+                request,
+                risk_reducing=True,
+                account_login=int(_policy_login or 0),
+            )
+            # MT5 distinguishes a completed close from a partial one and from
+            # an order merely PLACED. Treating DONE_PARTIAL as a failure
+            # reported a real partial close as an error and left the caller
+            # believing nothing was closed; treating PLACED as done reported
+            # a close that has not happened. Both are distinct states and are
+            # reported as such.
+            if result.retcode == self._mt5.TRADE_RETCODE_DONE:
+                _status = "closed"
+            elif result.retcode == self._mt5.TRADE_RETCODE_DONE_PARTIAL:
+                _status = "partially_closed"
+            elif result.retcode == self._mt5.TRADE_RETCODE_PLACED:
+                _status = "placed"
+            else:
                 return {"success": False, "error": f"Close failed: {result.comment}"}
 
             return {
-                "success": True,
+                "success": _status == "closed",
+                "status": _status,
                 "order": result.order,
                 "volume": result.volume,
                 "price": result.price,
-                "pnl": result.profit,
+                # MT5's `order_send` result exposes `price` (the fill price)
+                # and `commission`. There is no realised P&L on this struct:
+                # position profit lives on the POSITION, which closes
+                # asynchronously after this call. Publishing `result.profit`
+                # under the key `pnl` asserted a realised figure this call
+                # never measured.
+                "position_ticket": getattr(position, "ticket", None),
             }
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 
     # ----- Market data -----
+
+    async def _resolve(self, symbol: str) -> str:
+        """Resolve a symbol without blocking the event loop."""
+        return await asyncio.to_thread(self._resolve_sync, symbol)
+
+    def _resolve_sync(self, symbol: str) -> str:
+        """Resolve bare symbol to broker-suffixed name (EURUSD -> EURUSD.vxc).
+
+        MT5 semantics: 0=DISABLED, 4=FULL — skip 0, prefer tm>=3
+        (matches connectors/mt5_broker.py). Valetax suffix varies by account.
+        """
+        if "." in symbol:
+            return symbol
+        best_full: str | None = None
+        best_any: str | None = None
+        for cand in (symbol, symbol + ".vx", symbol + ".vxc", symbol + ".m"):
+            try:
+                self._mt5.symbol_select(cand, True)
+            except Exception:
+                pass
+            try:
+                info = self._mt5.symbol_info(cand)
+            except Exception:
+                info = None
+            if info is None:
+                continue
+            tm = getattr(info, "trade_mode", 0) or 0
+            if tm == 0:
+                continue  # DISABLED — never trade this
+            if tm >= 3 and best_full is None:
+                best_full = cand
+            if best_any is None:
+                best_any = cand
+        return best_full or best_any or symbol
 
     async def get_ohlcv(
         self,
@@ -814,7 +1150,11 @@ class MT5Broker(ExchangeInterface):
             if tf_enum is None:
                 raise MarketDataError(f"Invalid timeframe: {timeframe}", exchange="mt5")
 
-            rates = self._mt5.copy_rates_from_pos(symbol, tf_enum, 0, limit)
+            # ponytail: Valetax lists FX suffixed (EURUSD.vx); bare returns None.
+            resolved = await self._resolve(symbol)
+            rates = await asyncio.to_thread(
+                self._mt5.copy_rates_from_pos, resolved, tf_enum, 0, limit
+            )
             if rates is None:
                 return []
 
@@ -822,7 +1162,7 @@ class MT5Broker(ExchangeInterface):
             for r in rates:
                 ts = datetime.fromtimestamp(r["time"], tz=timezone.utc)
                 result.append(OHLCV(
-                    symbol=symbol,
+                    symbol=resolved,
                     timestamp=ts,
                     open=float(r["open"]),
                     high=float(r["high"]),
@@ -852,7 +1192,8 @@ class MT5Broker(ExchangeInterface):
         """
         self._require_mt5()
         try:
-            tick = self._mt5.symbol_info_tick(symbol)
+            symbol = await self._resolve(symbol)
+            tick = await asyncio.to_thread(self._mt5.symbol_info_tick, symbol)
             if tick is None:
                 raise MarketDataError(
                     f"No tick data for {symbol}",
@@ -888,7 +1229,7 @@ class MT5Broker(ExchangeInterface):
         """
         self._require_mt5()
         try:
-            book = self._mt5.market_book_get(symbol)
+            book = await asyncio.to_thread(self._mt5.market_book_get, symbol)
             if book is None:
                 raise MarketDataError(
                     f"No order book data for {symbol}",
@@ -945,7 +1286,9 @@ class MT5Broker(ExchangeInterface):
             )
             to_date = datetime.now()
 
-            deals = self._mt5.history_deals_get(from_date, to_date)
+            deals = await asyncio.to_thread(
+                self._mt5.history_deals_get, from_date, to_date
+            )
             if not deals:
                 return []
 
@@ -985,7 +1328,7 @@ class MT5Broker(ExchangeInterface):
         """
         self._require_mt5()
         try:
-            info = self._mt5.symbol_info(symbol)
+            info = await asyncio.to_thread(self._mt5.symbol_info, symbol)
             if info is None:
                 raise MarketDataError(
                     f"Symbol {symbol} not found",
@@ -1036,7 +1379,7 @@ class MT5Broker(ExchangeInterface):
         self._require_mt5()
         try:
             account = await self.get_account_info()
-            symbol_info = self._mt5.symbol_info(symbol)
+            symbol_info = await asyncio.to_thread(self._mt5.symbol_info, symbol)
             if symbol_info is None:
                 return 0.0
 
@@ -1085,7 +1428,7 @@ class MT5Broker(ExchangeInterface):
         """List available symbols from MT5."""
         self._require_mt5()
         try:
-            symbols = self._mt5.symbols_get()
+            symbols = await asyncio.to_thread(self._mt5.symbols_get)
             if symbols:
                 return [s.name for s in symbols if s.visible]
             return []
@@ -1096,7 +1439,7 @@ class MT5Broker(ExchangeInterface):
         """Check MT5 connection health."""
         try:
             self._require_mt5()
-            info = self._mt5.account_info()
+            info = await asyncio.to_thread(self._mt5.account_info)
             if info:
                 self._state = ExchangeState.CONNECTED
                 return True

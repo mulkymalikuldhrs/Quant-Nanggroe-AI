@@ -1,4 +1,4 @@
-"""Letta-style Memory Paging System for Quant Nanggroe AI.
+"""Letta-style Memory Paging System for Quant Nanggroe Algorithmics.
 
 Implements a three-tier memory architecture inspired by the Letta framework:
 

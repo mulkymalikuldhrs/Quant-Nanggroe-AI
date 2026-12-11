@@ -6,17 +6,40 @@ with CCXT fallback.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from quant_nanggroe.api.routes.market import _mt5_market_fallback_enabled
+
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # Binance depth endpoint (no API key required for public data)
 BINANCE_DEPTH_URL = "https://api.binance.com/api/v3/depth"
+
+
+def _fetch_mt5_depth(symbol: str) -> dict[str, Any] | None:
+    """Read depth from the in-process terminal. Runs in a worker thread."""
+    import MetaTrader5 as mt5
+
+    if not mt5.initialize(timeout=5000):
+        return None
+    try:
+        if not mt5.symbol_select(symbol, True):
+            return None
+        book = mt5.market_book_get(symbol)
+        if not book:
+            return None
+        return {
+            "bids": [[b.price, b.volume] for b in book if b.type == 0],
+            "asks": [[a.price, a.volume] for a in book if a.type == 1],
+        }
+    finally:
+        mt5.shutdown()
 
 
 class OrderBookLevel(BaseModel):
@@ -57,21 +80,26 @@ async def _fetch_binance_depth(symbol: str, limit: int = 20) -> dict[str, Any] |
 
 async def _fetch_ccxt_depth(symbol: str, limit: int = 20) -> dict[str, Any] | None:
     """Fallback using CCXT if installed and Binance API fails."""
+    exchange = None
     try:
         import ccxt.async_support as ccxt
     except ImportError:
         return None
     try:
         exchange = ccxt.binance({"enableRateLimit": True})
-        ob = await exchange.fetch_order_book(symbol, limit=limit)
-        await exchange.close()
-        return ob
+        return await exchange.fetch_order_book(symbol, limit=limit)
     except Exception as exc:
         logger.warning("ccxt_depth_error", extra={"symbol": symbol, "error": str(exc)})
         return None
+    finally:
+        if exchange is not None:
+            try:
+                await exchange.close()
+            except Exception:
+                logger.debug("ccxt_close_error", extra={"symbol": symbol})
 
 
-@router.get("/orderbook/{symbol}", response_model=OrderBookResponse)
+@router.get("/orderbook/{symbol:path}", response_model=OrderBookResponse)
 async def get_orderbook(symbol: str, limit: int = 20) -> OrderBookResponse:
     """Return Level 2 order book data for a given symbol.
 
@@ -86,6 +114,16 @@ async def get_orderbook(symbol: str, limit: int = 20) -> OrderBookResponse:
     if data is None:
         data = await _fetch_ccxt_depth(symbol, limit=limit)
         source = "ccxt_binance"
+
+    # ponytail: MT5 fallback for FX (Binance has no EURUSD.vxc) — opt-in only.
+    if data is None and _mt5_market_fallback_enabled():
+        try:
+            if ".vxc" in symbol or "/" in symbol or symbol.upper().startswith(("EUR","GBP","USD","XAU","XAG")):
+                data = await asyncio.to_thread(_fetch_mt5_depth, symbol)
+                if data is not None:
+                    source = "mt5_book"
+        except Exception as exc:
+            logger.debug("mt5_depth_error", extra={"symbol": symbol, "error": str(exc)})
 
     if data is None:
         raise HTTPException(

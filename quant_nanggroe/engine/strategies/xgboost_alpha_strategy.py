@@ -52,7 +52,7 @@ class XGBoostAlphaStrategy(Strategy):
             if len(closes) < 120:
                 return self._hold("Insufficient data (need 120+ bars)")
 
-            from quant_nanggroe.strategies.xgboost_alpha import XGBoostAlpha
+            from quant_nanggroe.engine.strategies.xgboost_alpha import XGBoostAlpha
 
             xgb = XGBoostAlpha()
 

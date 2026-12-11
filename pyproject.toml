@@ -1,11 +1,11 @@
 [project]
 name = "quant-nanggroe-ai"
-version = "8.1.4"
+version = "8.2.0"
 description = "Agentic Trading Intelligence OS — Multi-agent trading framework with LangGraph orchestration, constitutional risk management, and production-grade execution"
 requires-python = ">=3.11"
 license = {text = "MIT"}
 authors = [
-    {name = "Quant Nanggroe AI Team"},
+    {name = "Quant Nanggroe Algorithmics"},
 ]
 readme = "README.md"
 keywords = ["trading", "ai", "agents", "langgraph", "quant", "crypto", "forex"]
@@ -58,6 +58,7 @@ dependencies = [
     "openpyxl>=3.1",
     "reportlab>=4.0",
     "python-docx>=1.1",
+    "statsmodels>=0.14.6",
 ]
 
 [project.optional-dependencies]
@@ -79,6 +80,9 @@ data = [
 memory = [
     "chromadb>=0.4",
 ]
+portfolio = [
+    "PyPortfolioOpt>=1.5",
+]
 quant = [
     "PyQL>=0.2",
     "vollib>=0.3",
@@ -91,12 +95,15 @@ rl = [
     "torch>=2.0",
     "gymnasium>=0.29",
 ]
+gui = [
+    "PyQt6>=6.6",
+]
 agentic = [
     "openai>=1.3",
     "langgraph>=0.2",
 ]
 all = [
-    "quant-nanggroe-ai[ml,data,memory,quant,rl,agentic]",
+    "quant-nanggroe-ai[ml,data,memory,portfolio,quant,rl,agentic]",
 ]
 dev = [
     "pytest>=7.0",
@@ -105,17 +112,30 @@ dev = [
     "ruff>=0.1",
     "mypy>=1.5",
     "pre-commit>=3.5",
+    "PyQt6>=6.6",
+    "pytest-qt>=4.4",
 ]
 
-# Single source of truth: qna.py (not pip-installable CLI)
-# Use `python qna.py [mode]` for all operations
+# Single source of truth: qna.py. `python qna.py [mode]` and the installed
+# `qna [mode]` console script both call the same `main()`. The previous
+# comment here said "not pip-installable CLI", which left a wheel install
+# with no entry point at all while pyproject still declared a build system.
+
+[project.scripts]
+qna = "qna:main"
 
 [build-system]
 requires = ["setuptools>=68.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
+[tool.setuptools]
+# `qna.py` is a top-level module, not a package member, so `packages.find`
+# alone would leave the `qna` console script pointing at a module that is
+# absent from the wheel. Ship it explicitly.
+py-modules = ["qna"]
+
 [tool.setuptools.packages.find]
-include = ["quant_nanggroe*"]
+include = ["quant_nanggroe*", "gui*"]
 
 [tool.ruff]
 target-version = "py311"
@@ -123,11 +143,39 @@ line-length = 120
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]
-ignore = ["E501"]
+ignore = [
+    "E501",   # line too long — formatter handles
+    "E402",   # module import not at top — scripts need sys.path.insert
+    "E701",   # multiple statements on one line (colon) — compact guards
+    "E702",   # multiple statements on one line (semicolon) — compact guards
+    "E741",   # ambiguous variable name — OHLC domain (o/h/l/c)
+    "F841",   # unused variable — computed for side effects / logging
+    "F401",   # unused import — re-exports in __init__.py
+    "E731",   # lambda assignment — functional patterns
+    "E712",   # true-false comparison — sentinel checks
+    "F402",   # import shadowed by loop var — legacy pattern
+    "F403",   # undefined-local-with-import-star — dynamic dispatch
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Vendored MUE-X generated files — known-broken syntax, never imported (lazy discovery only reads genes/qna_strategies/)
+"quant_nanggroe/external/**" = ["E", "F", "I"]
+# Generated GTJA-191 alphas: single-letter o/h/l/c = OHLC domain convention (62 sites, do not rename)
+"quant_nanggroe/engine/factors/gtja191.py" = ["E741"]
+# Legacy import-guard suite: try/except availability imports are the test pattern
+"tests/test_qna_units.py" = ["F401"]
+# Test scripts: inline imports (import x; x.do()) are the pattern
+"scripts/test_*.py" = ["I001"]
+"scripts/inspect_dhaher.py" = ["I001"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "quant_nanggroe/tests"]
 asyncio_mode = "auto"
+# Documented divergences must stay failing loudly: an XPASS (fixed guard)
+# fails the suite instead of silently flipping to pass.
+xfail_strict = true
+# Hung test = hung runner. Matches CANONICAL --timeout=300 (needs pytest-timeout).
+timeout = 300
 markers = [
     "slow: marks tests as slow",
     "integration: marks integration tests requiring API keys",
@@ -141,8 +189,10 @@ warn_unused_ignores = true
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
 check_untyped_defs = true
+exclude = ["quant_nanggroe/external/"]
 
 [dependency-groups]
 dev = [
     "ruff>=0.15.20",
+    "pytest-timeout>=2.4.0",
 ]

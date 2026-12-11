@@ -158,6 +158,7 @@ async def analyze_and_signal(
 
         risk_gate = ConstitutionalRiskGuard()
 
+        analysis: dict = {}
         entry = 0.0
         bias = "neutral"
         atr = calculate_atr_sl(
@@ -195,31 +196,3 @@ async def analyze_and_signal(
         logger.error(f"Analysis pipeline import failed: {e}")
         return None
 
-
-if __name__ == "__main__":
-    import argparse
-    parser = argparse.ArgumentParser(description="QNA Telegram Signal Bot")
-    parser.add_argument("--token", help="Telegram bot token")
-    parser.add_argument("--chat-id", help="Telegram chat ID")
-    parser.add_argument("symbol", nargs="?", help="Symbol to analyze")
-    args = parser.parse_args()
-
-    async def run():
-        bot = TelegramSignalBot(token=args.token, chat_id=args.chat_id)
-        if args.symbol:
-            symbol = parse_command(args.symbol) or args.symbol
-            if validate_asset(symbol):
-                signal = await analyze_and_signal(symbol)
-                if signal:
-                    sent = await bot.send_signal(signal)
-                    if sent:
-                        print("Signal sent successfully")
-                    else:
-                        print(signal)
-                else:
-                    print("Analysis failed")
-            else:
-                print(f"Invalid asset: {symbol}")
-        await bot.close()
-
-    asyncio.run(run())

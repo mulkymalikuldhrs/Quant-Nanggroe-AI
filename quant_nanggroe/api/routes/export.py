@@ -19,6 +19,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -30,10 +31,7 @@ from pydantic import BaseModel
 
 router = APIRouter(prefix="/export", tags=["export"])
 
-_JOURNAL_DB_CANDIDATES = [
-    Path(__file__).resolve().parents[3] / "quant_nanggroe" / "data" / "qna_trade_journal.db",
-    Path(__file__).resolve().parents[3] / "data" / "qna_trade_journal.db",
-]
+from quant_nanggroe.engine.journal_sync import JOURNAL_DB
 
 TRADE_COLUMNS = [
     "ticket", "strategy", "symbol", "side", "entry", "sl", "tp",
@@ -44,10 +42,12 @@ TRADE_COLUMNS = [
 
 
 def _db_path() -> Path:
-    for p in _JOURNAL_DB_CANDIDATES:
-        if p.exists():
-            return p
-    raise HTTPException(404, "trade journal database not found")
+    # Single canonical journal. The previous candidate list silently fell back
+    # to the stale 0-row repo-root copy, so an export could report "no trades"
+    # while the account had hundreds on record.
+    if not JOURNAL_DB.exists():
+        raise HTTPException(404, "trade journal database not found")
+    return JOURNAL_DB
 
 
 def _query_trades(date_from: Optional[str], date_to: Optional[str],
@@ -130,6 +130,55 @@ def _to_docx(rows: List[dict]) -> bytes:
     return bio.getvalue()
 
 
+def _measured_pnl(row: dict) -> float | None:
+    """Realised P&L for a row, or None when the exit was not usable.
+
+    Replaces `float(row.get("pnl") or 0)`, which mapped an unobserved exit
+    onto 0.0 -- indistinguishable from a genuinely flat measured trade, and
+    it also collapsed a real 0.0 and a NaN into that same branch.
+
+    None is returned for three distinct cases, all of which mean "this row
+    cannot be scored": no value stored, unparseable, or NaN. A NaN is not a
+    measurement either -- `nan > 0` is False and `nan < 0` is False, so a
+    NaN would silently escape both the win and the loss test, count as
+    neither, and then poison every sum it enters.
+    """
+    raw = row.get("pnl")
+    if raw is None:
+        return None
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(val) else val
+
+
+def _aggregate(rows: List[dict]) -> dict:
+    """Per-strategy P&L over MEASURED exits only, with the excluded count.
+
+    Unresolved rows (never-observed exits) are counted separately rather than
+    folded in as 0.0, so `n_trades` is the number of trades actually scored
+    and `unresolved` names what was left out.
+    """
+    agg: dict[str, dict] = {}
+    for r in rows:
+        s = r["strategy"]
+        a = agg.setdefault(s, {"n": 0, "pnl": 0.0, "wins": 0,
+                               "pnls": [], "unresolved": 0})
+        p = _measured_pnl(r)
+        if p is None:
+            a["unresolved"] += 1
+            continue
+        a["n"] += 1
+        a["pnl"] += p
+        a["pnls"].append(p)
+        # Derived from the sign of the measurement itself rather than the
+        # stored `outcome` string, so a mislabelled row cannot inflate wins.
+        if p > 0:
+            a["wins"] += 1
+    return agg
+
+
 def _to_xlsx(rows: List[dict]) -> bytes:
     try:
         from openpyxl import Workbook
@@ -143,20 +192,15 @@ def _to_xlsx(rows: List[dict]) -> bytes:
         ws.append([r.get(c) for c in TRADE_COLUMNS])
     # summary sheet
     ws2 = wb.create_sheet("summary")
-    ws2.append(["strategy", "n_trades", "total_pnl", "win_rate"])
-    agg: dict[str, dict] = {}
-    for r in rows:
-        a = agg.setdefault(r["strategy"], {"n": 0, "pnl": 0.0, "wins": 0})
-        a["n"] += 1
-        try:
-            a["pnl"] += float(r.get("pnl") or 0)
-        except (TypeError, ValueError):
-            pass
-        if str(r.get("outcome", "")).lower() in ("win", "tp"):
-            a["wins"] += 1
+    ws2.append(["strategy", "n_trades", "total_pnl", "win_rate",
+                "unresolved_exits"])
+    # Was `float(r.get("pnl") or 0)` with no filter: unobserved exits entered
+    # the sheet as measured 0.0 trades. Now excluded and reported.
+    agg = _aggregate(rows)
     for s, a in sorted(agg.items()):
         ws2.append([s, a["n"], round(a["pnl"], 2),
-                    round(a["wins"] / a["n"], 4) if a["n"] else 0])
+                    round(a["wins"] / a["n"], 4) if a["n"] else None,
+                    a["unresolved"]])
     bio = io.BytesIO()
     wb.save(bio)
     return bio.getvalue()
@@ -230,43 +274,44 @@ async def export_trades(
 
 class SummaryRow(BaseModel):
     strategy: str
+    # Trades with a MEASURED exit. Unresolved rows are excluded from every
+    # statistic here and counted in `unresolved_exits`.
     n_trades: int
+    unresolved_exits: int = 0
     total_pnl: float
-    win_rate: float
-    avg_pnl: float
-    best_trade: float
-    worst_trade: float
+    # None when there is nothing measured to divide by; never a 0.0 that
+    # would read as a measured all-losses win rate.
+    win_rate: float | None = None
+    avg_pnl: float | None = None
+    best_trade: float | None = None
+    worst_trade: float | None = None
 
 
 @router.get("/summary")
 async def export_summary(date_from: Optional[str] = None,
                          date_to: Optional[str] = None) -> dict:
     rows = _query_trades(date_from, date_to, None, None)
-    agg: dict[str, dict] = {}
-    for r in rows:
-        s = r["strategy"]
-        a = agg.setdefault(s, {"n": 0, "pnl": 0.0, "wins": 0,
-                               "pnls": []})
-        a["n"] += 1
-        try:
-            p = float(r.get("pnl") or 0)
-        except (TypeError, ValueError):
-            p = 0.0
-        a["pnl"] += p
-        a["pnls"].append(p)
-        if str(r.get("outcome", "")).lower() in ("win", "tp"):
-            a["wins"] += 1
+    # Was a hand-rolled loop folding `float(r.get("pnl") or 0)`, so every
+    # never-observed exit entered total_pnl, avg_pnl, best/worst and n.
+    agg = _aggregate(rows)
     out = []
     for s, a in sorted(agg.items(), key=lambda kv: kv[1]["pnl"], reverse=True):
         pnls = a["pnls"]
         out.append(SummaryRow(
-            strategy=s, n_trades=a["n"], total_pnl=round(a["pnl"], 2),
-            win_rate=round(a["wins"] / a["n"], 4) if a["n"] else 0,
-            avg_pnl=round(a["pnl"] / a["n"], 4) if a["n"] else 0,
-            best_trade=round(max(pnls), 2) if pnls else 0,
-            worst_trade=round(min(pnls), 2) if pnls else 0,
+            strategy=s, n_trades=a["n"],
+            unresolved_exits=a["unresolved"],
+            total_pnl=round(a["pnl"], 2),
+            win_rate=round(a["wins"] / a["n"], 4) if a["n"] else None,
+            avg_pnl=round(a["pnl"] / a["n"], 4) if a["n"] else None,
+            best_trade=round(max(pnls), 2) if pnls else None,
+            worst_trade=round(min(pnls), 2) if pnls else None,
         ).model_dump())
-    return {"rows": out, "total_trades": len(rows), "strategies": len(out)}
+    return {
+        "rows": out,
+        "total_trades": sum(a["n"] for a in agg.values()),
+        "unresolved_exits": sum(a["unresolved"] for a in agg.values()),
+        "strategies": len(out),
+    }
 
 
 @router.get("/awareness")
@@ -276,9 +321,18 @@ async def export_awareness(date_from: Optional[str] = None,
                            limit: int = 500) -> dict:
     """GATE-3: deterministic what/why/how/lesson per closed trade."""
     from quant_nanggroe.engine.analytics.trade_awareness import explain_journal
-    items = explain_journal(date_from=date_from, date_to=date_to,
-                            strategy=strategy, limit=limit)
-    return {"items": items, "count": len(items)}
+    result = explain_journal(date_from=date_from, date_to=date_to,
+                             strategy=strategy, limit=limit)
+    # `total` and `truncated` are the difference between "the journal holds
+    # 25 closed trades" and "you asked for 25 of 498". Reporting only `count`
+    # makes both look identical, and an agent reading a truncated list
+    # concludes it has seen the whole book.
+    return {
+        "items": result.items,
+        "count": result.count,
+        "total": result.total,
+        "truncated": result.truncated,
+    }
 
 
 @router.get("/allocation")

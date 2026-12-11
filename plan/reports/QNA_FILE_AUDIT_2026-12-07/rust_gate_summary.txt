@@ -1,0 +1,37 @@
+SIZE=11974 GATES=4
+CRATE rust\qna-atr-sl PASS=True BEHAVIOR={'matched': 7, 'total': 7}
+  tests: True 2 tests, 3 assertions, none removed since the last passing gate
+  error cases: True the original fails on purpose nowhere
+  coverage: True the recorded cases ran 33 of the original's 33 lines (100%)
+  held-out: True 99 fresh and 32 perturbed inputs match the original (seed 20261208, 20.8s)
+  literals: True no recorded values written into the port
+  recording: True 7 cases recorded, unchanged since `record` wrote it, from an original that has not changed; record generated 7 and dropped 0
+  api: True exports wilder_atr, calculate_atr_sl
+  comparison: {'float_tolerance': None, 'ignore_key_order': False, 'messages': False, 'unchecked_messages': 0, 'known_diffs': 0, 'dropped': 0}
+CRATE rust\qna-quick-veto PASS=True BEHAVIOR={'matched': 309, 'total': 309}
+  tests: True 0 tests, 0 assertions, none removed since the last passing gate
+  error cases: True the original fails on purpose nowhere
+  coverage: True the recorded cases ran 29 of the original's 29 lines (100%)
+  held-out: True 42 fresh and 50 perturbed inputs match the original (seed 20261208, 100.1s)
+  literals: True 2 recorded values written into the port that the original never spells out: "Infinity" (src/port.rs:60), "-Infinity" (src/port.rs:61); compute them unless the original takes them from a library (then mark the line `// recorded-literal: <reason>`)
+  recording: True 309 cases recorded, unchanged since `record` wrote it, from an original that has not changed; record generated 314 and dropped 0
+  api: True exports quick_veto, quick_veto_dict
+  comparison: {'float_tolerance': None, 'ignore_key_order': False, 'messages': False, 'unchecked_messages': 6, 'known_diffs': 0, 'dropped': 0}
+CRATE rust\qna-trading-profile PASS=True BEHAVIOR={'matched': 722, 'total': 722}
+  tests: True 0 tests, 0 assertions, none removed since the last passing gate
+  error cases: True the original fails on purpose nowhere
+  coverage: True the recorded cases ran 91 of the original's 91 lines (100%)
+  held-out: True 84 fresh and 169 perturbed inputs match the original (seed 20261208, 8.0s)
+  literals: True 2 recorded values written into the port that the original never spells out: "Infinity" (src/port.rs:45), "-Infinity" (src/port.rs:47); compute them unless the original takes them from a library (then mark the line `// recorded-literal: <reason>`)
+  recording: True 722 cases recorded, unchanged since `record` wrote it, from an original that has not changed; record generated 722 and dropped 0
+  api: True exports detect_profile, max_hold_hours_for, compute_sl_tp, symbol_hint
+  comparison: {'float_tolerance': None, 'ignore_key_order': False, 'messages': False, 'unchecked_messages': 37, 'known_diffs': 0, 'dropped': 0}
+CRATE rust\qna-vix-gate PASS=True BEHAVIOR={'matched': 54, 'total': 54}
+  tests: True 0 tests, 0 assertions, none removed since the last passing gate
+  error cases: True the original fails on purpose nowhere
+  coverage: True the recorded cases ran 39 of the original's 39 lines (100%)
+  held-out: True 76 fresh and 65 perturbed inputs match the original (seed 20261208, 6.8s)
+  literals: True no recorded values written into the port
+  recording: True 54 cases recorded, unchanged since `record` wrote it, from an original that has not changed; record generated 54 and dropped 0
+  api: True exports get_vix_regime, vix_gate, vix_gate_dict, fetch_vix_from_provider
+  comparison: {'float_tolerance': None, 'ignore_key_order': False, 'messages': False, 'unchecked_messages': 3, 'known_diffs': 0, 'dropped': 0}

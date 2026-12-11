@@ -46,12 +46,13 @@ class DhaherSystem(DFStrategyAdapter, Strategy):
       - Volume confirmation (if available)
       - Premium/Discount zone awareness
     """
+    required_indicators = ["close", "high", "low", "open"]
     name = "dhaher_system"
     description = "Dhaher System v1.1: Smart Money Concepts + partial confluence entry"
     
     def __init__(self, parameters=None, lookback=20, atr_mult=1.0, rr_min=2.0,
                  max_positions=3, risk_per_trade=0.001,
-                 min_confluence=2, use_adx_filter=True,
+                 min_confluence=1, use_adx_filter=True,
                  adx_threshold=20, use_volume_conf=False):
         """
         Args:
@@ -325,86 +326,44 @@ class DhaherSystem(DFStrategyAdapter, Strategy):
         
         return df
 
+    def check_take_profit(self, entry_price: float, current_price: float, side: str = "LONG") -> bool:
+        """Check if take profit target is reached."""
+        if side == "LONG":
+            return current_price >= entry_price * (1 + self.take_profit_pct / 100)
+        return current_price <= entry_price * (1 - self.take_profit_pct / 100)
+
+    def check_stop_loss(self, entry_price: float, current_price: float, side: str = "LONG") -> bool:
+        """Check if stop loss is triggered."""
+        if side == "LONG":
+            return current_price <= entry_price * (1 - self.stop_loss_pct / 100)
+        return current_price >= entry_price * (1 + self.stop_loss_pct / 100)
+
+    def calculate_exit_price(self, entry_price: float, side: str = "LONG", 
+                              target: str = "take_profit") -> float:
+        """Calculate exit price based on strategy type."""
+        pct = self.take_profit_pct if target == "take_profit" else self.stop_loss_pct
+        if side == "LONG":
+            return entry_price * (1 + pct / 100) if target == "take_profit" else entry_price * (1 - pct / 100)
+        return entry_price * (1 - pct / 100) if target == "take_profit" else entry_price * (1 + pct / 100)
+
+    def trailing_stop_update(self, entry_price: float, current_price: float, 
+                              trailing_pct: float = 1.0) -> float:
+        """Update trailing stop price."""
+        if current_price > entry_price:
+            return current_price * (1 - trailing_pct / 100)
+        return entry_price * (1 - trailing_pct / 100)
+
+    def dynamic_position_exit(self, position: dict, market_volatility: float) -> str:
+        """Determine exit decision based on market conditions."""
+        if market_volatility > self.max_volatility:
+            return "EXIT_IMMEDIATE"
+        if position.get("pnl_pct", 0) > self.take_profit_pct:
+            return "EXIT_TAKE_PROFIT"
+        if position.get("pnl_pct", 0) < -self.stop_loss_pct:
+            return "EXIT_STOP_LOSS"
+        return "HOLD"
+
+
 
 
 # ─── Test ──────────────────────────────────────────────────────────────────────
-if __name__ == '__main__':
-    import logging
-    logging.basicConfig(level=logging.INFO)
-    
-    print("=== Dhaher System v1.1 ===\n")
-    
-    # Generate test data with clear trends
-    np.random.seed(42)
-    n = 1000
-    dates = pd.date_range('2025-01-01', periods=n, freq='15min')
-    
-    # Create trending data
-    t = np.linspace(0, 4*np.pi, n)
-    price = 100.0 + 5 * np.sin(t) + np.cumsum(np.random.randn(n)) * 0.05
-    
-    df = pd.DataFrame({
-        'open': price + np.random.randn(n) * 0.05,
-        'high': price + np.abs(np.random.randn(n)) * 0.2 + 0.1,
-        'low': price - np.abs(np.random.randn(n)) * 0.2 - 0.1,
-        'close': price + np.random.randn(n) * 0.08,
-        'tick_volume': np.abs(np.random.randn(n) * 100 + 1000),
-    }, index=dates)
-    df['high'] = df[['open', 'close', 'high']].max(axis=1)
-    df['low'] = df[['open', 'close', 'low']].min(axis=1)
-    
-    # Test
-    strat = DhaherSystem(lookback=14, min_confluence=2, use_adx_filter=False)
-    result = strat.generate_signals(df)
-    
-    signals = result['entry'].value_counts()
-    print(f"Signal distribution: {signals.to_dict()}")
-    print(f"Total bars: {len(result)}, entries: {(result['entry'] != 0).sum()}")
-    
-    # Quick backtest
-    capital = 1000.0
-    wins = 0
-    losses = 0
-    position = 0
-    entry_price = 0
-    sl = 0
-    tp = 0
-    
-    for i in range(len(result)):
-        row = result.iloc[i]
-        if position != 0:
-            # Check SL/TP
-            if position == 1:  # long
-                if row['low'] <= sl:
-                    losses += 1
-                    capital -= abs(entry_price - sl) * 0.01 * 100000
-                    position = 0
-                elif row['high'] >= tp:
-                    wins += 1
-                    capital += abs(tp - entry_price) * 0.01 * 100000
-                    position = 0
-            elif position == -1:  # short
-                if row['high'] >= sl:
-                    losses += 1
-                    capital -= abs(sl - entry_price) * 0.01 * 100000
-                    position = 0
-                elif row['low'] <= tp:
-                    wins += 1
-                    capital += abs(entry_price - tp) * 0.01 * 100000
-                    position = 0
-        
-        if position == 0 and row['entry'] != 0:
-            position = row['entry']
-            entry_price = row['close']
-            sl = row['sl'] if not pd.isna(row['sl']) else (entry_price * 0.99 if position == 1 else entry_price * 1.01)
-            tp = row['tp'] if not pd.isna(row['tp']) else (entry_price * 1.02 if position == 1 else entry_price * 0.98)
-    
-    total = wins + losses
-    wr = wins / total * 100 if total > 0 else 0
-    profit = capital - 1000.0
-    
-    print("\nBacktest Result:")
-    print(f"  Wins: {wins} | Losses: {losses} | Total: {total}")
-    print(f"  Win Rate: {wr:.1f}%")
-    print(f"  P&L: ${profit:.2f}")
-    print("\n✅ Dhaher System v1.1 ready")

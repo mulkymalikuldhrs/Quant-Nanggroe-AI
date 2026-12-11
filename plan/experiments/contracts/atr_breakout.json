@@ -1,0 +1,12 @@
+{
+  "name": "atr_breakout",
+  "description": "ATR Breakout strategy that identifies breakouts based on Average True Range volatility.",
+  "status": "unvalidated",
+  "folds": 0,
+  "description_details": "Walk-forward partial on BTC-USD daily (Yahoo): 1 of 2+ OOS folds, status=degenerate",
+  "experiment_type": "walk-forward",
+  "data_source": "Yahoo Finance",
+  "timeframe": "1d",
+  "strategy_type": "atr_breakout",
+  "version": "1.0"
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { cn } from "@/lib/utils";
 
 interface TooltipProps {
@@ -9,23 +9,29 @@ interface TooltipProps {
   className?: string;
 }
 
+// The old version opened on mouseenter only, so the hint was invisible to a
+// keyboard or screen-reader user. Radix opens on focus as well as hover and
+// wires aria-describedby from the trigger to the content for us. The Provider
+// lives inside this component so the two existing call sites need no change.
 function Tooltip({ content, children, className }: TooltipProps) {
-  const [show, setShow] = React.useState(false);
-
   return (
-    <div className="relative inline-flex" onMouseEnter={() => setShow(true)} onMouseLeave={() => setShow(false)}>
-      {children}
-      {show && (
-        <div
-          className={cn(
-            "absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1 text-xs rounded-md bg-gray-900 text-white/90 border border-white/10 whitespace-nowrap z-50",
-            className,
-          )}
-        >
-          {content}
-        </div>
-      )}
-    </div>
+    <TooltipPrimitive.Provider>
+      <TooltipPrimitive.Root>
+        <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
+        <TooltipPrimitive.Portal>
+          <TooltipPrimitive.Content
+            side="top"
+            sideOffset={6}
+            className={cn(
+              "px-2 py-1 text-xs rounded-md bg-gray-900 text-white/90 border border-white/10 whitespace-nowrap z-50",
+              className,
+            )}
+          >
+            {content}
+          </TooltipPrimitive.Content>
+        </TooltipPrimitive.Portal>
+      </TooltipPrimitive.Root>
+    </TooltipPrimitive.Provider>
   );
 }
 

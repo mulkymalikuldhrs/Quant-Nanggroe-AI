@@ -65,6 +65,24 @@ _ALLOWED: dict[str, ConfigFileDef] = {
 _ENV_VAR_RE = re.compile(r"\$\{([A-Z0-9_]+)\}")
 
 
+# files whose RAW text may carry plaintext creds — mask secret lines on read
+_SENSITIVE_RAW: frozenset[str] = frozenset({"mt5_accounts.yaml", "system_config.yaml", "credentials.json"})
+
+_SECRET_LINE_RE = re.compile(
+    r"(?im)^(\s*(?:password|passwd|secret|api[_-]?key|apikey|token)\s*:\s*)(.+?)\s*$"
+)
+
+
+def _mask_raw(raw: str, name: str) -> str:
+    """Redact secret values from raw file text for sensitive configs."""
+    if name not in _SENSITIVE_RAW or not raw:
+        return raw
+    try:
+        return _SECRET_LINE_RE.sub(r"\1***", raw)
+    except Exception:
+        return raw
+
+
 def _mask_secrets(data: Any) -> Any:
     if isinstance(data, dict):
         out: dict[str, Any] = {}
@@ -167,6 +185,7 @@ def read_config_file(name: str, mask: bool = True) -> dict[str, Any]:
             parsed = None
     if mask:
         parsed = _mask_secrets(parsed) if parsed is not None else parsed
+        raw = _mask_raw(raw, name)
     return {"name": name, "exists": True, "raw": raw, "parsed": parsed, "kind": spec.kind}
 
 
@@ -210,4 +229,5 @@ def write_config_file(name: str, raw: str | None = None, data: Any | None = None
     tmp.write_text(raw, encoding="utf-8")
     tmp.replace(spec.path)
     logger.info("Config file written: %s (%d bytes)", name, len(raw.encode("utf-8")))
-    return {"name": name, "raw": raw, "parsed": _mask_secrets(parsed) if parsed is not None else parsed}
+    masked = _mask_secrets(parsed) if parsed is not None else parsed
+    return {"name": name, "raw": _mask_raw(raw, name), "parsed": masked}

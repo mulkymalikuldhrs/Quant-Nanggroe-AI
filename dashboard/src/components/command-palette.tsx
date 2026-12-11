@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   LayoutDashboard, Bot, FlaskConical, Briefcase, ArrowLeftRight, Shield,
   BarChart3, Sigma, Radio, Settings, Building2, Activity, GitBranch,
-  Search, X, ArrowRight, Shrink, MemoryStick, Network, Box,
+  Search, X, ArrowRight, Shrink, MemoryStick, Box,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -30,17 +30,16 @@ const commands: CommandItem[] = [
   { id: "pipeline", label: "Pipeline", description: "15-stage autonomous pipeline", icon: GitBranch, href: "/pipeline", category: "Navigation", keywords: ["pipeline", "stages", "autonomous"] },
   { id: "agents", label: "Agents", description: "Council & decision agents", icon: Bot, href: "/agents", category: "Navigation", keywords: ["agents", "council", "decision"] },
   { id: "backtest", label: "Backtest", description: "Strategy backtesting engine", icon: FlaskConical, href: "/backtest", category: "Navigation", keywords: ["backtest", "test", "simulate"] },
-  { id: "strategies", label: "Strategies", description: "78 registered strategies", icon: Sigma, href: "/strategies", category: "Navigation", keywords: ["strategies", "alpha", "models"] },
+  { id: "strategies", label: "Strategies", description: "Strategy registry", icon: Sigma, href: "/strategies", category: "Navigation", keywords: ["strategies", "alpha", "models"] },
   { id: "walkforward", label: "Walk-Forward", description: "Rolling window validation", icon: FlaskConical, href: "/walkforward", category: "Navigation", keywords: ["walk", "forward", "validation", "rolling"] },
   { id: "factors", label: "Factors", description: "Factor zoo & analysis", icon: Shrink, href: "/factors", category: "Navigation", keywords: ["factors", "alpha", "zoo"] },
   { id: "memory", label: "Memory", description: "Agent memory & knowledge", icon: MemoryStick, href: "/memory", category: "Navigation", keywords: ["memory", "knowledge", "learn"] },
-  { id: "colony", label: "Colony", description: "Multi-agent colony", icon: Network, href: "/colony", category: "Navigation", keywords: ["colony", "swarm", "multi"] },
   { id: "qna-status", label: "QNA Status", description: "System health monitoring", icon: Activity, href: "/qna-status", category: "Navigation", keywords: ["status", "health", "monitor"] },
   { id: "orderflow", label: "Order Flow", description: "Order flow analysis", icon: BarChart3, href: "/orderflow", category: "Navigation", keywords: ["order", "flow", "depth"] },
   { id: "security", label: "Security", description: "Security events & rules", icon: Shield, href: "/security", category: "Navigation", keywords: ["security", "audit", "rules"] },
   { id: "tools", label: "Tools", description: "Agent tools & execution", icon: Settings, href: "/tools", category: "Navigation", keywords: ["tools", "execute", "actions"] },
   { id: "channels", label: "Channels", description: "Communication channels", icon: Radio, href: "/channels", category: "Navigation", keywords: ["channels", "telegram", "notify"] },
-  { id: "settings", label: "Settings", description: "Configuration & credentials", icon: Settings, href: "/settings", category: "Navigation", keywords: ["settings", "config", "credentials"] },
+  { id: "settings", label: "Configuration", description: "Configuration & credentials", icon: Settings, href: "/config", category: "Navigation", keywords: ["settings", "config", "credentials"] },
 ];
 
 export function CommandPalette() {
@@ -169,7 +168,7 @@ export function CommandPalette() {
                     }}
                     onMouseEnter={() => setSelectedIndex(i)}
                     className={cn(
-                      "w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-all duration-150",
+                      "w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-[color,background-color,border-color,opacity] duration-150",
                       isSelected
                         ? "bg-emerald-500/10 border border-emerald-500/20"
                         : "hover:bg-white/5 border border-transparent",

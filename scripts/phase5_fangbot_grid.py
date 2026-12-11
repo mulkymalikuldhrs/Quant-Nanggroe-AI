@@ -87,13 +87,13 @@ def backtest(df, params, balance=10000.0):
 def main():
     t0 = time.time()
     df = load(); logf = len(df)
-    # Reduced grid: 2*2*2*2*2 = 32 configs
+    # Expanded grid for Phase 5 fangbot optimization: 4*4*4*2*4 = 384 configs
     grid = {
-        'lookback': [17, 20],
-        'atr_mult': [1.2, 1.5],
-        'rr_min': [2.5, 3.0],
+        'lookback': [15, 17, 20, 25],
+        'atr_mult': [1.0, 1.2, 1.5, 2.0],
+        'rr_min': [2.0, 2.5, 3.0, 3.5],
         'min_confluence': [2, 3],
-        'kelly_fraction': [0.25, 0.35],
+        'kelly_fraction': [0.15, 0.25, 0.35, 0.50],
     }
     cfgs = list(itertools.product(*grid.values()))
     print(f"df={logf}bars configs={len(cfgs)} t0={time.time()-t0:.1f}s")

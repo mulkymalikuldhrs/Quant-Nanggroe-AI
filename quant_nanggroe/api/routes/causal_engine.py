@@ -17,6 +17,7 @@ All data is sourced from the shared DCCState singleton and MasterQuantNanggroeEn
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -260,7 +261,7 @@ async def refresh_dcc(
 async def get_cme_prices():
     """Get latest prices for all tracked CME futures."""
     cme = _get_cme()
-    prices = cme.get_all_prices()
+    prices = await asyncio.to_thread(cme.get_all_prices)
     return {
         "prices": prices,
         "n_symbols": len(prices),

@@ -470,27 +470,44 @@ class CombinatorialPurgedCV:
         if self.purge_gap == 0 or not test_indices or not train_indices:
             return train_indices, 0
 
-        test_start = min(test_indices)
-        test_end = max(test_indices)
-
-        # Remove training samples within purge_gap of test boundaries
+        # Test indices are contiguous groups. Purging must run per contiguous
+        # run, not against the global min/max: with n_test_groups > 1 the
+        # global span would keep the training samples sitting in the gap
+        # BETWEEN two separated test groups, where they carry future
+        # information for the earlier group and no purge.
+        runs = self._contiguous_runs(test_indices)
         purged: List[int] = []
         n_purged = 0
 
         for idx in train_indices:
-            # Check if this sample is too close to test boundaries
-            # Purge before test start
-            if idx < test_start and (test_start - idx) <= self.purge_gap:
+            if any(start <= idx <= end for start, end in runs):
                 n_purged += 1
                 continue
-            # Purge after test end (but this is embargo's job)
-            # Only purge samples that overlap with test range
-            if idx >= test_start and idx <= test_end:
+            # Purge the training samples immediately before each test run.
+            if any(
+                0 < start - idx <= self.purge_gap and idx < start
+                for start, _ in runs
+            ):
                 n_purged += 1
                 continue
             purged.append(idx)
 
         return purged, n_purged
+
+    @staticmethod
+    def _contiguous_runs(indices: Sequence[int]) -> List[Tuple[int, int]]:
+        """Collapse sorted indices into inclusive ``(start, end)`` runs."""
+        ordered = sorted(indices)
+        runs: List[Tuple[int, int]] = []
+        start = prev = ordered[0]
+        for idx in ordered[1:]:
+            if idx == prev + 1:
+                prev = idx
+                continue
+            runs.append((start, prev))
+            start = prev = idx
+        runs.append((start, prev))
+        return runs
 
     def _apply_embargo(
         self,
@@ -515,15 +532,14 @@ class CombinatorialPurgedCV:
         if self.embargo == 0 or not test_indices or not train_indices:
             return train_indices, 0
 
-        test_end = max(test_indices)
-        embargo_limit = test_end + self.embargo
+        # Embargo follows EVERY test run's end, not just the final one.
+        runs = self._contiguous_runs(test_indices)
 
         embargoed: List[int] = []
         n_embargoed = 0
 
         for idx in train_indices:
-            # Remove training samples in the embargo window after test
-            if idx > test_end and idx <= embargo_limit:
+            if any(end < idx <= end + self.embargo for _, end in runs):
                 n_embargoed += 1
                 continue
             embargoed.append(idx)
@@ -557,63 +573,3 @@ class CombinatorialPurgedCV:
 # ═══════════════════════════════════════════════════════════════════════
 # Demo
 # ═══════════════════════════════════════════════════════════════════════
-
-if __name__ == "__main__":
-    import asyncio
-
-    # Generate synthetic price data
-    np.random.seed(42)
-    n_days = 500
-    returns = np.random.normal(0.0005, 0.015, n_days)
-    prices = 100 * np.exp(np.cumsum(returns))
-    timestamps = list(range(n_days))
-
-    # Initialize CPCV
-    cpcv = CombinatorialPurgedCV(
-        n_groups=8,
-        n_test_groups=2,
-        purge_gap=5,
-        embargo=3,
-    )
-
-    print(f"CPCV Configuration: {cpcv.config_dict}")
-    print(f"Total combinations: {cpcv.n_combinations}")
-
-    # Generate splits
-    splits = cpcv.split(timestamps)
-    print(f"\nGenerated {len(splits)} valid splits")
-
-    # Show first few splits
-    for i, (train_idx, test_idx) in enumerate(splits[:3]):
-        print(f"  Split {i}: train={len(train_idx)} samples, test={len(test_idx)} samples")
-
-    # Detailed splits
-    detailed = cpcv.split_detailed(timestamps)
-    for ds in detailed[:3]:
-        print(
-            f"  Detailed {ds.split_id}: train={ds.n_train}, "
-            f"test={ds.n_test}, purged={ds.n_purged}, "
-            f"embargoed={ds.n_embargoed}, test_groups={ds.test_groups}"
-        )
-
-    # Evaluate a simple strategy
-    def simple_strategy(
-        train_idx: np.ndarray, test_idx: np.ndarray
-    ) -> Tuple[float, float]:
-        """Simple momentum strategy: long if recent return > 0."""
-        test_returns = returns[test_idx]
-        mean_ret = float(np.mean(test_returns))
-        std_ret = float(np.std(test_returns))
-        sharpe = mean_ret / std_ret if std_ret > 0 else 0.0
-        return sharpe, mean_ret
-
-    result = asyncio.run(
-        cpcv.evaluate_strategy(simple_strategy, returns)
-    )
-
-    print("\nStrategy Evaluation:")
-    print(f"  Mean Sharpe: {result.mean_sharpe:.4f}")
-    print(f"  Std Sharpe: {result.std_sharpe:.4f}")
-    print(f"  95% CI: [{result.sharpe_ci_lower:.4f}, {result.sharpe_ci_upper:.4f}]")
-    print(f"  Passes threshold: {result.strategy_passes}")
-    print(f"  API dict: {result.to_api_dict()}")

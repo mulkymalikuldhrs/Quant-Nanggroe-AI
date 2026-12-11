@@ -81,9 +81,14 @@ class WyckoffStrategy(Strategy):
             # Calculate average volume
             avg_vol = sum(volume[-lookback:]) / lookback if len(volume) else 1
 
-            # Find support/resistance
-            recent_low = min(low[-lookback:]) if len(low) >= lookback else min(low)
-            recent_high = max(high[-lookback:]) if len(high) >= lookback else max(high)
+            # Support/resistance must be measured on the window BEFORE the
+            # current bar. Including the current extreme made the spring test
+            # `prev_low < min(window) * (1 - threshold)` unsatisfiable: the
+            # prior bar's low was part of the minimum it had to undercut.
+            prior_low = low[-lookback - 1:-1] if len(low) > lookback else low[:-1]
+            prior_high = high[-lookback - 1:-1] if len(high) > lookback else high[:-1]
+            recent_low = min(prior_low) if len(prior_low) else min(low)
+            recent_high = max(prior_high) if len(prior_high) else max(high)
             current_price = close[-1]
             current_vol = volume[-1] if len(volume) else 0
 
@@ -98,10 +103,12 @@ class WyckoffStrategy(Strategy):
                 "price_position": round((current_price - recent_low) / max(recent_high - recent_low, 0.01), 2),
             }
 
-            # Spring detection: price dipped below support then reversed
+            # Spring detection: the current bar dipped below support and
+            # closed back above it. The trigger must read the current bar,
+            # not the previous one, because support was measured before it.
             if len(low) >= 3:
-                prev_low = low[-2] if len(low) >= 2 else low[-1]
-                if (prev_low < recent_low * (1 - spring_threshold)
+                current_low = low[-1]
+                if (current_low < recent_low * (1 - spring_threshold)
                         and current_price > recent_low
                         and vol_ratio > vol_threshold):
                     return StrategySignal(
@@ -120,10 +127,11 @@ class WyckoffStrategy(Strategy):
                         indicators=indicators,
                     )
 
-            # Upthrust detection: price spiked above resistance then reversed
+            # Upthrust detection: the current bar spiked above resistance and
+            # closed back below it.
             if len(high) >= 3:
-                prev_high = high[-2] if len(high) >= 2 else high[-1]
-                if (prev_high > recent_high * (1 + spring_threshold)
+                current_high = high[-1]
+                if (current_high > recent_high * (1 + spring_threshold)
                         and current_price < recent_high
                         and vol_ratio > vol_threshold):
                     return StrategySignal(

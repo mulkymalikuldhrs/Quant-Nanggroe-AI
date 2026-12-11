@@ -15,3 +15,36 @@ repos:
         args: [--maxkb=500]
       - id: check-merge-conflict
       - id: detect-private-key
+  # Added 2026-09-28 (P0). On this date an import regression killed 49 modules
+  # and survived 53 commits because nothing verified the tree could be loaded.
+  # compile() is used, not ast.parse(): ast.parse does not enforce
+  # `from __future__` import placement, which is a real error class here.
+  # No imports are executed, so this hook has no MT5 side effects. The heavy
+  # import sweep (scripts/forensic_layer0.py) is NOT a pre-commit hook - it
+  # takes ~4 minutes and opens a live MT5 session. Run it manually pre-merge.
+  - repo: local
+    hooks:
+      - id: qna-compile-gate
+        name: QNA compile gate (no file may fail to compile)
+        # Bare `python` could resolve to any interpreter on PATH, and an inherited
+        # PYTHONPATH has silently corrupted results in this repo before. Pin both.
+        entry: env -u PYTHONPATH PYTHONPATH=. .venv/Scripts/python.exe scripts/quality_gate.py --quiet
+        language: system
+        pass_filenames: false
+        always_run: true
+
+  # P0 second gate: phantom imports (code importing a module that does not exist).
+  # Static AST only - never imports project code, because importing
+  # quant_nanggroe.api.app opens a LIVE MT5 session. ~40s, so it runs at
+  # pre-push rather than pre-commit to keep the commit loop fast.
+  # Fail-closed: exits 1 if the scanner cannot be evaluated, so an unevaluable
+  # gate can never report safety it did not provide.
+  - repo: local
+    hooks:
+      - id: phantom-import-gate
+        name: phantom-import gate (no NEW phantom imports; fail-closed)
+        entry: env -u PYTHONPATH PYTHONPATH=. .venv/Scripts/python.exe scripts/phantom_gate.py
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

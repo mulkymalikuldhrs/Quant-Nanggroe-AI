@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 # ═══════════════════════════════════════════════════════════════════════
-#  QNA v8.1.1 — Single Complete Launcher (Linux/macOS)
+#  SAFETY: this launcher is NOT the authority on live trading.
+#  The live-trading decision is made at the money path, in
+#  quant_nanggroe/engine/execution/builder.py::build_execution_manager(),
+#  which reads QNA_LIVE_TRADING and fails closed (allow_live defaults to
+#  False when the variable is absent). The QNA_LIVE_TRADING=0 written below
+#  only affects the generated .env for a FIRST run with no .env present; an
+#  operator who edits .env, or any script that sets the variable itself,
+#  overrides it. Do not read this file as the live-trading gate.
+#  `all` does NOT start the trading daemon (fail-closed); use `./launch.sh daemon`.
+# ═══════════════════════════════════════════════════════════════════════
+#  QNA v8.2.0 — Single Complete Launcher (Linux/macOS)
 #  Mirror of launch.bat — WIB UTC+7, PYTHONPATH cleared (no Hermes leak)
 #  Usage:
 #    ./launch.sh              → All-in-One (backend+daemon+dashboard)
@@ -33,7 +43,7 @@ k = secrets.token_hex(32)
 a = 'qna-' + secrets.token_hex(16)
 pathlib.Path('.env').write_text(
     f'QNAI_JWT_SECRET={k}\nQNAI_API_KEY={a}\nQNA_ADMIN_API_KEY={a}\n'
-    f'QNA_LIVE_TRADING=1\nQNA_SCHEDULER_ENABLED=1\nQNA_LOG_LEVEL=INFO\nTZ=Asia/Jakarta\n',
+    f'QNA_LIVE_TRADING=0\nQNA_SCHEDULER_ENABLED=1\nQNA_LOG_LEVEL=INFO\nTZ=Asia/Jakarta\n',
     encoding='utf-8')
 PYEOF
   echo "[SETUP] .env created."
@@ -49,61 +59,56 @@ case "$CMD" in
     echo "[QNA] Daemon WIB ..."
     if [ "${2:-}" = "--verbose" ] || [ "${2:-}" = "verbose" ]; then
       export QNA_LOG_LEVEL=DEBUG
-      "$PY" qna.py daemon --log-level DEBUG
+      "$PY" qna.py daemon
     else
       "$PY" qna.py daemon
     fi
     ;;
   dashboard)
-    echo "[QNA] Dashboard :3000 ..."
-    [ -d dashboard/node_modules ] || (cd dashboard && npm install --no-audit --no-fund)
-    (cd dashboard && npm run dev)
+    echo "[QNA] Dashboard via qna.py ..."
+    "$PY" qna.py dashboard
+    ;;
+  logs)
+    echo "[QNA] Logs via qna.py ..."
+    "$PY" qna.py logs
     ;;
   test)
     shift
     echo "[QNA] Tests ..."
-    "$PY" -m pytest "$@" -v
+    "$PY" qna.py test "$@"
     ;;
   status)
     echo "[QNA] Status WIB Asia/Jakarta ..."
-    echo "  Python: $PY"
-    echo "  PYTHONPATH: [CLEARED]"
-    date
-    "$PY" -c "import MetaTrader5 as mt5; mt5.initialize(timeout=5000); i=mt5.account_info(); print(f'  MT5: {i.login if i else \"not connected\"} BAL {i.balance if i else \"-\"} EQ {i.equity if i else \"-\"}'); mt5.shutdown()" 2>/dev/null
-    [ -f data/weekly_override.json ] && echo "  Weekly override: data/weekly_override.json"
-    [ -f data/persistence/risk_COLON_weekly_pnl.json ] && cat data/persistence/risk_COLON_weekly_pnl.json
+    "$PY" qna.py status
     ;;
   weekly-reset)
     echo "[QNA] Weekly reset WIB manual (owner override) ..."
-    "$PY" - <<'PYEOF'
-import json, pathlib
-p = pathlib.Path('data/weekly_override.json')
-p.write_text(json.dumps({
-    'weekly_pnl': 0.0, 'until': '2026-09-01T00:00:00+07:00',
-    'reason': 'owner override weekly reset via launch.sh weekly-reset',
-    'created_at': '2026-08-28T10:30:00+07:00'}, indent=2), encoding='utf-8')
-print('  weekly_override.json -> 0 until 2026-09-01 WIB')
-PYEOF
-    printf '{"value": 0.0, "updated_at": "2026-08-28T10:30:00+07:00"}' > data/persistence/risk_COLON_weekly_pnl.json
-    printf '{"value": 0.0, "updated_at": "2026-08-28T10:30:00+07:00"}' > data/persistence/risk_COLON_daily_pnl.json
-    echo "  persistence weekly/daily -> 0 WIB"
+    "$PY" qna.py weekly-reset
     ;;
   all)
     echo "╔════════════════════════════════════════════╗"
-    echo "║   Quant-Nanggroe-AI v8.1.1 WIB            ║"
+    echo "║   Quant-Nanggroe-AI v8.2.0 WIB            ║"
     echo "║   Autonomous Quant Hedge Fund              ║"
     echo "╚════════════════════════════════════════════╝"
-    echo "[1/4] Backend :8000 ..."
+    echo "[1/3] Backend :8000 ..."
     nohup "$PY" qna.py api > logs/backend.log 2>&1 &
     sleep 5
-    echo "[2/4] Dashboard :3000 ..."
-    [ -d dashboard/node_modules ] || (cd dashboard && npm install --no-audit --no-fund)
-    nohup bash -c 'cd dashboard && npm run dev' > logs/dashboard.log 2>&1 &
+    echo "[2/3] Dashboard :3000 ..."
+    nohup "$PY" qna.py dashboard > logs/dashboard.log 2>&1 &
     sleep 8
-    echo "[3/4] Daemon WIB ..."
-    nohup "$PY" qna.py daemon > logs/daemon.log 2>&1 &
-    echo "[4/4] Done. Backend http://localhost:8000/docs  Dashboard http://localhost:3000"
-    echo "  Logs: logs/backend.log | logs/dashboard.log | logs/daemon.log"
+    echo "[3/3] Done. Backend http://localhost:8000/docs  Dashboard http://localhost:3000"
+    # Daemon is intentionally NOT auto-started here (fail-closed).
+    # This mirrors launch.bat :all so the two launchers make the SAME decision.
+    # Rationale: `all` is the convenience path an operator reaches for without
+    # reading this file. Backgrounding the trading loop with `nohup` means the
+    # daemon is live the moment the shell exits, with no prompt and no log on
+    # the console an operator is actually watching. Starting money-moving
+    # software as a side effect of a dashboard launch is the wrong default.
+    # The live loop is started deliberately and visibly instead:
+    #     ./launch.sh daemon            (foreground)
+    #     nohup ./launch.sh daemon &    (background, explicit)
+    echo "  Daemon: NOT started (fail-closed). Start it deliberately: ./launch.sh daemon"
+    echo "  Logs: logs/backend.log | logs/dashboard.log"
     echo "  Status: ./launch.sh status   Weekly: ./launch.sh weekly-reset"
     ;;
   *)

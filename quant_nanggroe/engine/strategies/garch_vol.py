@@ -14,6 +14,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class GARCHVolStrategy(Strategy):
     """GARCH vol — volatility regime from simplified GARCH(1,1)."""
+    required_indicators = ["close"]
 
     name = "garch_vol"
     description = "GARCH(1,1) volatility regime detection"
@@ -46,16 +48,26 @@ class GARCHVolStrategy(Strategy):
             for r in rets:
                 sigma2 = omega + alpha * r ** 2 + beta * sigma2
             garch_vol = np.sqrt(sigma2)
-            hist_vol = np.std(rets)
+            # Baseline excludes the last twenty returns; including them let a
+            # spike raise its own yardstick and never clear `mult`.
+            hist_vol = float(np.std(rets[:-20])) if len(rets) > 20 else float(np.std(rets))
             price = float(c.iloc[-1])
-            if garch_vol > hist_vol * self.mult:
+            # Both branches used to return HOLD. A vol regime needs a
+            # direction: trade the EMA trend while GARCH vol is elevated.
+            closes = c.astype(float)
+            trend = closes.ewm(span=self.period, adjust=False).mean()
+            is_buy = price > float(trend.iloc[-1])
+            if garch_vol > hist_vol * self.mult and garch_vol > 0:
                 return StrategySignal(
                     strategy_name=self.name,
                     symbol=kwargs.get("symbol", ""),
-                    direction=SignalDirection.HOLD,
+                    direction=SignalDirection.BUY if is_buy else SignalDirection.SELL,
                     confidence=0.6,
                     entry_price=round(price, 6),
-                    reasoning=f"GARCH vol high: {garch_vol:.4f} > {hist_vol*self.mult:.4f}",
+                    reasoning=(
+                        f"GARCH vol high {garch_vol:.4f} > "
+                        f"{hist_vol*self.mult:.4f}; trade the EMA trend"
+                    ),
                     indicators={"garch_vol": round(garch_vol, 6), "hist_vol": round(hist_vol, 6)},
                 )
             return self._hold(f"GARCH vol normal: {garch_vol:.4f}")

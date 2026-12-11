@@ -15,6 +15,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class DMIStrategy(Strategy):
     """Directional Movement Index — +DI/-DI crossover."""
+    required_indicators = ["close", "high", "low"]
 
     name = "dmi"
     description = "Directional Movement Index: +DI/-DI crossover"

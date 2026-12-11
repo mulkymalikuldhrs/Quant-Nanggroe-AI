@@ -12,5 +12,5 @@ accounts:
     password: "YOUR_PASSWORD"   # your MT5 password
     server: "Valetax-Server"    # MT5 server name from terminal
     # optional: path to terminal exe if not in default location
-    # terminal_path: "C:/Users/Hi/Desktop/valetax/terminal64.exe"
+    # terminal_path: "/path/to/terminal64.exe"
     paper: false                # false = REAL money. Set true for safe sim.

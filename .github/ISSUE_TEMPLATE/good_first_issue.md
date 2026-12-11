@@ -6,6 +6,8 @@ labels: good first issue, help wanted
 assignees: ''
 ---
 
+<!-- TIER 5 — repo tooling template, not a document. -->
+
 ## What needs to be done
 A clear description of the task.
 
@@ -39,4 +41,16 @@ Feel free to ask in the issue comments — we're happy to help!
 
 ---
 
-> **SSOT:** `CANONICAL.md` v8.0.22 — BAL $1,445, weekly 0 WIB, probe 0/32, CPCV 207, vector 6 modul live
+> **SSOT:** `CANONICAL.md` v8.1.4 — BAL $1,445, weekly 0 WIB, probe 0/32, CPCV 207, vector 6 modul live
+
+<!-- Updated 2026-10-30 02:11:54 -->
+
+<!-- Updated 2026-10-30 02:18:18 -->
+
+<!-- Updated 2026-10-30 02:36:48 -->
+
+<!-- Updated 2026-10-30 03:02:30 -->
+
+<!-- Updated 2026-10-30 03:14:58 -->
+
+<!-- Updated 2026-10-30 03:29:03 -->

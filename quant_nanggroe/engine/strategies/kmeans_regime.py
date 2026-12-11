@@ -14,6 +14,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class KMeansRegimeStrategy(Strategy):
     """K-Means Regime — clustering regimes from returns + vol."""
+    required_indicators = ["close"]
 
     name = "kmeans_regime"
     description = "K-means regime: cluster-based market regime"

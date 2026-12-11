@@ -74,3 +74,26 @@ def calculate_atr_sl(
         "atr_period": atr_period,
         "atr_multiplier": atr_multiplier,
     }
+# >>> rust-anything: qna-atr-sl is on. `rust-anything disable ../../../rust/qna-atr-sl` removes this block.
+def _rust_anything_qna_atr_sl():
+    import importlib, os, sys
+    mode = os.environ.get("RUST_ANYTHING_MODE")
+    if mode == "old" or os.environ.get("RUST_ANYTHING_UNIT_QNA_ATR_SL") == "original":
+        return
+    from quant_nanggroe.rust_runtime import rust_python_path
+    at = os.path.normpath(str(rust_python_path("qna-atr-sl")))
+    sys.path.insert(0, at)
+    try:
+        native = importlib.import_module("qna_atr_sl")
+    except ImportError:
+        if mode == "new":
+            raise
+        return
+    finally:
+        sys.path.remove(at)
+    globals().update({name: getattr(native, name) for name in ["wilder_atr", "calculate_atr_sl"]})
+
+
+_rust_anything_qna_atr_sl()
+del _rust_anything_qna_atr_sl
+# <<< rust-anything: qna-atr-sl

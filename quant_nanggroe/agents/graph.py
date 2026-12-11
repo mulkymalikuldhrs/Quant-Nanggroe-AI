@@ -1,5 +1,5 @@
 """
-Main Trading Graph for Quant Nanggroe AI Trading Framework.
+Main Trading Graph for Quant Nanggroe Algorithmics Trading Framework.
 
 Implements the LangGraph StateGraph that orchestrates the full trading
 pipeline from market analysis through execution and reflection.
@@ -29,9 +29,30 @@ Conditional edges:
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Optional, TypedDict
+
+try:
+    from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+except ImportError:
+    AIMessage = BaseMessage = ToolMessage = None  # type: ignore[assignment]
+
+# `add_messages` lives in langgraph, NOT langchain_core, in the version this
+# project pins. Importing it from langchain_core made the whole try-block
+# raise, which silently set AIMessage and ToolMessage to None and disabled
+# the tool router without any visible error — the tool loop then simply
+# never dispatched anything.
+try:
+    from langgraph.graph.message import add_messages
+except ImportError:
+    try:
+        from langchain_core.messages import add_messages  # type: ignore[attr-defined]
+    except ImportError:
+
+        def add_messages(left, right):  # type: ignore[misc]
+            return list(left) + list(right)
 
 try:
     from langchain_core.language_models import BaseChatModel
@@ -65,6 +86,24 @@ from quant_nanggroe.agents.state import (
     create_initial_state,
 )
 
+
+class ToolLoopState(AgentState, total=False):
+    """AgentState plus the message thread a tool call is fed back through.
+
+    `messages` is NOT part of AgentState (agents/state.py:390-457). Without
+    it there is nowhere to put a tool result, which is precisely why a
+    model tool call could be recorded but never run: `ToolNode` was imported
+    (graph.py:48-51) and never added to the graph.
+
+    `total=False` keeps every existing AgentState channel required, so
+    `create_initial_state` needs no change and LangGraph fills `messages`.
+    `add_messages` merges by id, so a ToolMessage replaces the AI message
+    that requested it rather than duplicating the thread on each turn.
+    """
+
+    messages: Annotated[List[Any], add_messages]
+
+
 try:
     from quant_nanggroe.engine.audit import AuditLogger
 except ImportError:
@@ -87,6 +126,14 @@ _NODE_COMPARTMENTS: Dict[str, str] = {
     "reflection": "EXECUTION",
     "council_debate": "EXECUTION",
     "emergency_exit": "EXECUTION",
+    # The model-directed tool loop. A tool call requested by an agent is
+    # dispatched here and its real result is appended to `messages`, so the
+    # next agent turn sees what actually happened instead of a record that a
+    # call was requested. Mapped to EXECUTION so `_check_wall` fails CLOSED
+    # for any caller outside that compartment: a node ABSENT from this map
+    # also short-circuits the wall (graph.py:356), which would let a
+    # research-phase agent reach the execution tools unchecked.
+    "tool_dispatch": "EXECUTION",
 }
 
 
@@ -110,6 +157,7 @@ class TradingGraph:
         max_risk_rounds: int = 2,
         confidence_threshold: float = CONFIDENCE_THRESHOLD,
         audit_logger: Optional[Any] = None,
+        tools: Optional[List[Any]] = None,
     ) -> None:
         """
         Initialize the trading graph.
@@ -124,6 +172,12 @@ class TradingGraph:
             max_risk_rounds: Maximum risk debate rounds
             confidence_threshold: Confidence threshold for council debate
             audit_logger: Optional AuditLogger instance for Chinese Wall logging
+            tools: Real LangChain tools the model may call. When supplied,
+                a `tool_dispatch` node is compiled into the graph and any
+                agent's tool call is executed for real and fed back into the
+                conversation. When empty, no dispatcher is compiled at all
+                — the pipeline is unchanged, and nothing pretends to have
+                run a tool.
         """
         self._llm_provider = llm_provider
         self._deep_think_model = deep_think_model
@@ -178,6 +232,13 @@ class TradingGraph:
         self._risk_gate_bridge = RiskGateBridge()
         self._kelly_bridge = KellyBridge()
 
+
+        # Real tools the model may direct. Imported by the caller, never
+        # here: importing a tool package is not side-effect free, and a
+        # module-scope registry would make constructing a graph a thing that
+        # happens whether or not the model ever calls a tool.
+        self._tool_registry: List[Any] = list(tools or [])
+
         # Build and compile the graph
         self._graph = self._build_graph()
 
@@ -193,8 +254,10 @@ class TradingGraph:
         Returns:
             Compiled StateGraph
         """
-        # Create the workflow
-        workflow = StateGraph(AgentState)
+        # Create the workflow. ToolLoopState extends AgentState with the
+        # `messages` channel a tool result is fed back through; every other
+        # channel and its required/optional status is unchanged.
+        workflow = StateGraph(ToolLoopState)
 
         # Add agent nodes
         workflow.add_node("market_analysis", self._market_analysis_node)
@@ -208,6 +271,18 @@ class TradingGraph:
         workflow.add_node("reflection", self._reflection_node)
         workflow.add_node("council_debate", self._council_debate_node)
         workflow.add_node("emergency_exit", self._emergency_exit_node)
+
+        # The tool dispatcher is only buildable when LangGraph is present
+        # and at least one real tool is registered. When neither holds, the
+        # node is deliberately absent rather than stubbed: a dispatcher that
+        # answers "no tool executed" would reintroduce exactly the honesty
+        # failure this replaces.
+        if ToolNode is not None and self._tool_registry:
+            workflow.add_node(
+                "tool_dispatch",
+                ToolNode(self._tool_registry, handle_tool_errors=True),
+                input_schema=ToolLoopState,
+            )
 
         # Define the main flow
         workflow.add_edge(START, "market_analysis")
@@ -232,8 +307,33 @@ class TradingGraph:
 
         # Kelly sizing → portfolio optimization → execution
         workflow.add_edge("kelly_sizing", "portfolio_optimization")
-        workflow.add_edge("portfolio_optimization", "execution_decision")
-        workflow.add_edge("execution_decision", "order_execution")
+
+        # A tool call interrupts the pipeline: dispatch, then resume at the
+        # agent that asked, so it sees the result in `messages`.
+        if ToolNode is not None and self._tool_registry:
+            for node in ("execution_decision", "order_execution"):
+                workflow.add_conditional_edges(
+                    node,
+                    self._tool_router,
+                    {"tools": "tool_dispatch", "continue": node},
+                )
+
+            # One conditional edge per source node only — LangGraph rejects
+            # a second branch on `tool_dispatch` (state.py:1010). This
+            # dispatcher is shared by both agents, so it returns to whichever
+            # one asked rather than to a fixed target.
+            workflow.add_conditional_edges(
+                "tool_dispatch",
+                self._tool_return_router,
+                {
+                    "resume_execution_decision": "execution_decision",
+                    "resume_order_execution": "order_execution",
+                },
+            )
+        else:
+            workflow.add_edge("portfolio_optimization", "execution_decision")
+            workflow.add_edge("execution_decision", "order_execution")
+
         workflow.add_edge("order_execution", "reflection")
         workflow.add_edge("reflection", END)
         workflow.add_edge("council_debate", "execution_decision")
@@ -241,6 +341,56 @@ class TradingGraph:
 
         # Compile
         return workflow.compile()
+
+    def _tool_router(self, state: Dict[str, Any]) -> str:
+        """Route to the dispatcher only while a real tool call is pending.
+
+        Returns "tools" when the last AI message carries a tool call the
+        dispatcher has not answered yet, otherwise "continue". Keyed off
+        the unmatched call id rather than off `tool_calls` being non-empty,
+        because after the dispatcher runs the AI message still carries its
+        tool_calls and the loop would never terminate.
+
+        Args:
+            state: Current agent state
+
+        Returns:
+            "tools" or "continue"
+        """
+        if ToolMessage is None:
+            return "continue"
+        messages = state.get("messages") or []
+        answered = {
+            getattr(m, "tool_call_id", None) for m in messages if isinstance(m, ToolMessage)
+        }
+        for message in reversed(messages):
+            if isinstance(message, AIMessage):
+                pending = [
+                    tc
+                    for tc in (getattr(message, "tool_calls", None) or [])
+                    if tc.get("id") not in answered
+                ]
+                return "tools" if pending else "continue"
+        return "continue"
+
+    def _tool_return_router(self, state: Dict[str, Any]) -> str:
+        """Route back from the dispatcher to the agent that requested a tool.
+
+        The dispatcher is shared by both execution-phase agents, so it needs
+        to know who asked. `sender` is the most recent agent node that wrote
+        state, which is exactly the one whose pending call was just answered.
+
+        Args:
+            state: Current agent state
+
+        Returns:
+            "resume_order_execution" or "resume_execution_decision"
+        """
+        return (
+            "resume_order_execution"
+            if state.get("sender") == "order_execution"
+            else "resume_execution_decision"
+        )
 
     def _check_wall(self, source_node: str, target_node: str) -> None:
         """Check Chinese Wall restrictions between two graph nodes.
@@ -636,6 +786,12 @@ class TradingGraph:
                     **state.get("agent_outputs", {}),
                     **result.get("agent_outputs", {}),
                 },
+                # Lift the agent's requested tool calls into `messages` so
+                # the dispatcher can actually run them. Without this the
+                # calls are recorded in `agent_outputs` and go nowhere —
+                # which is the whole of G-13: the model could ask, and the
+                # only outcome was a record of having asked.
+                "messages": self._tool_call_messages(state, result),
                 "sender": "execution_decision",
             }
         except Exception as e:
@@ -645,6 +801,59 @@ class TradingGraph:
                 "trader_output": f"Trade decision failed: {e}",
                 "sender": "execution_decision",
             }
+
+    def _tool_call_messages(self, state: AgentState, result: Dict[str, Any]) -> List[Any]:
+        """Turn an agent's requested tool calls into dispatchable messages.
+
+        Agents record requested calls as `{"name", "args"}` dicts inside
+        `agent_outputs` (agents/state.py:336). `ToolNode` dispatches
+        `AIMessage.tool_calls`, which needs a call id and a function name, so
+        the request is republished in that shape and left pending.
+
+        Returns an empty list when there is nothing real to dispatch — no
+        ToolNode, no LangChain messages, no requested calls, or a request
+        naming a tool absent from the registry. An unknown tool is skipped
+        rather than dispatched: `ToolNode` would raise, and with
+        `handle_tool_errors=True` that becomes an error ToolMessage the
+        agent reads as a tool that ran and declined.
+        """
+        if AIMessage is None or not self._tool_registry:
+            return []
+
+        known = {
+            getattr(t, "name", None) or getattr(t, "__name__", None)
+            for t in self._tool_registry
+        }
+
+        messages: List[Any] = []
+        index = 0
+        for output in (result.get("agent_outputs") or {}).values():
+            requested = getattr(output, "tool_calls", None)
+            if requested is None and isinstance(output, dict):
+                requested = output.get("tool_calls")
+            for call in requested or []:
+                name = call.get("name")
+                if name not in known:
+                    logger.warning(
+                        "Agent requested unregistered tool %r; not dispatching",
+                        name,
+                    )
+                    continue
+                index += 1
+                messages.append(
+                    AIMessage(
+                        content="",
+                        tool_calls=[
+                            {
+                                "name": name,
+                                "args": call.get("args") or {},
+                                "id": call.get("id") or f"call_{index}",
+                                "type": "tool_call",
+                            }
+                        ],
+                    )
+                )
+        return messages
 
     def _order_execution_node(self, state: AgentState) -> Dict[str, Any]:
         """
@@ -665,10 +874,19 @@ class TradingGraph:
             return {
                 "execution_output": result.get("execution_output", ""),
                 "orders_placed": result.get("orders_placed", []),
+                # Forwarded alongside `orders_placed` so a consumer can tell
+                # "no decision to trade" from "a decision that was never
+                # transmitted". Without this key the two collapse into one
+                # empty list and a routing failure looks like a quiet market.
+                "orders_intended": result.get("orders_intended", []),
                 "agent_outputs": {
                     **state.get("agent_outputs", {}),
                     **result.get("agent_outputs", {}),
                 },
+                # Same lift as the trader node: the execution agent records
+                # its requested calls in `agent_outputs` and executes none of
+                # them, so the dispatcher has to be handed them here.
+                "messages": self._tool_call_messages(state, result),
                 "sender": "order_execution",
             }
         except Exception as e:
@@ -676,6 +894,7 @@ class TradingGraph:
             return {
                 "execution_output": f"Order execution failed: {e}",
                 "orders_placed": [],
+                "orders_intended": [],
                 "sender": "order_execution",
             }
 
@@ -875,10 +1094,17 @@ def get_trading_graph(
     """
     import os
 
+    try:
+        from quant_nanggroe.llm import provider_settings
+
+        cfg = provider_settings.resolve()
+    except (ValueError, OSError):
+        cfg = {}
+
     return TradingGraph(
-        llm_provider=llm_provider or os.getenv("QNA_LLM_PROVIDER", "openai"),
-        deep_think_model=deep_think_model or os.getenv("QNA_DEEP_MODEL", "gpt-4o"),
-        quick_think_model=quick_think_model or os.getenv("QNA_QUICK_MODEL", "gpt-4o-mini"),
-        base_url=base_url or os.getenv("OPENAI_BASE_URL"),
-        api_key=api_key or os.getenv("OPENAI_API_KEY"),
+        llm_provider=llm_provider or cfg.get("provider") or os.getenv("QNA_LLM_PROVIDER", "openai"),
+        deep_think_model=deep_think_model or cfg.get("model") or os.getenv("QNA_DEEP_MODEL", "gpt-4o"),
+        quick_think_model=quick_think_model or cfg.get("model") or os.getenv("QNA_QUICK_MODEL", "gpt-4o-mini"),
+        base_url=base_url or cfg.get("base_url") or os.getenv("OPENAI_BASE_URL"),
+        api_key=api_key or cfg.get("api_key") or os.getenv("OPENAI_API_KEY"),
     ).graph

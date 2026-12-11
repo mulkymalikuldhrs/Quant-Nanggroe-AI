@@ -3,9 +3,14 @@ QNA Backtest Runner
 ===================
 Orchestrates: data fetch → strategy generation → backtest → select → deploy
 
+Enhanced:
+- writes enhanced report via BacktestReport
+- optional summary file in data/backtest_report_<timestamp>.json
+
 Usage:
   python3 -m quant_nanggroe.backtest.runner          # Full pipeline
   python3 -m quant_nanggroe.backtest.runner status    # Show last results
+  python3 -m quant_nanggroe.backtest.runner fast      # 30d smoke test
 """
 
 import json
@@ -13,7 +18,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List
+from typing import Any, Dict, List
 
 QNA_DIR = Path(__file__).resolve().parent.parent.parent
 DATA_DIR = QNA_DIR / "data"
@@ -42,9 +47,9 @@ class BacktestRunner:
             "binancecoin": {"symbol": "BNBUSDT", "alloc": 0.15},
         }
 
-    def run_pipeline(self, days=365, max_strategies=0, top_n=20):
+    def run_pipeline(self, days=365, max_strategies=0, top_n=20, write_report: bool = True):
         """Full pipeline: fetch → generate → backtest → select → deploy."""
-        from quant_nanggroe.backtest.backtester import Backtester, DataFetcher
+        from quant_nanggroe.backtest.backtester import Backtester, BacktestReport, DataFetcher
         from quant_nanggroe.backtest.strategy_factory import TEMPLATES, StrategyFactory
 
         log("=" * 60)
@@ -64,7 +69,8 @@ class BacktestRunner:
         # 2. Fetch data + backtest per coin
         fetcher = DataFetcher()
         backtester = Backtester()
-        all_results = {}
+        all_results: Dict[str, Any] = {}
+        enhanced_results: List[Any] = []
 
         for coin_id, info in self.coins.items():
             log(f"\nFetching {coin_id} ({days}d)...")
@@ -75,24 +81,26 @@ class BacktestRunner:
             start = time.time()
             results = backtester.run_batch(all_variants, candles, max_strategies=max_strategies)
             elapsed = time.time() - start
-            log(f"  Done in {elapsed:.1f}s ({elapsed/len(all_variants):.2f}s per strategy)")
+            log(f"  Done in {elapsed:.1f}s ({elapsed / max(len(all_variants), 1):.2f}s per strategy)")
 
             # Filter by Sharpe
             filtered = backtester.rank(results, min_sharpe=0.1, max_dd=0.40, min_trades=2, top_n=top_n)
             log(f"  Top {len(filtered)} strategies (Sharpe >= 0.1, DD <= 40%, >= 2 trades):")
 
             for i, r in enumerate(filtered[:10]):
-                log(f"    {i+1}. {r.strategy_name[:60]}: Sharpe={r.sharpe:.2f} "
+                log(f"    {i + 1}. {r.strategy_name[:60]}: Sharpe={r.sharpe:.2f} "
                     f"Ret={r.total_return:.1%} DD={r.max_drawdown:.1%} "
                     f"Win={r.win_rate:.1%} Trades={r.num_trades}")
 
-            all_results[coin_id] = {
+            coin_results = {
                 "results": [r.to_dict() for r in filtered],
                 "total_tested": len(results),
                 "passed": len(filtered),
                 "days": days,
                 "timestamp": datetime.now().isoformat(),
             }
+            all_results[coin_id] = coin_results
+            enhanced_results.extend(filtered)
 
         # 3. Save all results
         output = {
@@ -105,13 +113,22 @@ class BacktestRunner:
                 "max_drawdown": 0.40,
                 "min_trades": 2,
                 "top_n": top_n,
-            }
+            },
         }
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         RESULT_FILE.write_text(json.dumps(output, indent=2))
         log(f"\nResults saved to {RESULT_FILE}")
 
-        # 4. Select and deploy top strategies across all coins
+        # 4. Enhanced report
+        if write_report and enhanced_results:
+            report = BacktestReport(enhanced_results)
+            summary = report.summary()
+            stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            report_file = DATA_DIR / f"backtest_report_{stamp}.json"
+            report_file.write_text(json.dumps(summary, indent=2))
+            log(f"Enhanced report saved to {report_file}")
+
+        # 5. Select and deploy top strategies across all coins
         self._select_deploy(all_results)
         log("\n" + "=" * 60)
         log("BACKTEST PIPELINE COMPLETE")
@@ -148,7 +165,7 @@ class BacktestRunner:
             log(f"\n{coin_id}:")
             log(f"  Tested: {d['total_tested']} | Passed: {d['passed']}")
             for i, r in enumerate(d["results"][:5]):
-                log(f"  #{i+1}: {r['name'][:50]} Sharpe={r['sharpe']:.2f} "
+                log(f"  #{i + 1}: {r['name'][:50]} Sharpe={r['sharpe']:.2f} "
                     f"Ret={r['total_return']:.1%} DD={r['max_drawdown']:.1%}")
 
     def load_deployed(self) -> List[Dict]:
@@ -166,6 +183,7 @@ def main():
                         help="Action: run (full), fast (30d), status, deploy")
     parser.add_argument("--days", type=int, default=365)
     parser.add_argument("--max", type=int, default=0)
+    parser.add_argument("top", type=int, default=20, nargs="?")
     parser.add_argument("--top", type=int, default=20)
     args = parser.parse_args()
 
@@ -180,7 +198,3 @@ def main():
         args.max = 200
 
     runner.run_pipeline(days=args.days, max_strategies=args.max, top_n=args.top)
-
-
-if __name__ == "__main__":
-    main()

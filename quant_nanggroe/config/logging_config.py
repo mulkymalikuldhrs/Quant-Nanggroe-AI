@@ -1,5 +1,5 @@
 """
-Structured logging configuration for Quant Nanggroe AI.
+Structured logging configuration for Quant Nanggroe Algorithmics.
 
 Provides JSON-formatted logs for production and human-readable logs for development.
 Falls back to standard library logging when structlog is not installed.
@@ -108,7 +108,9 @@ def _setup_structlog(
     )
 
     if log_file:
-        file_handler = logging.FileHandler(log_file)
+        # Rotating: unbounded FileHandler fills disk and kills SQLite first.
+        from logging.handlers import RotatingFileHandler
+        file_handler = RotatingFileHandler(log_file, maxBytes=10 * 1024 * 1024, backupCount=5)
         file_handler.setFormatter(logging.Formatter("%(message)s"))
         if PIIRedactionFilter is not None:
             file_handler.addFilter(PIIRedactionFilter())
@@ -137,7 +139,8 @@ def _setup_stdlib_logging(
     handlers = [logging.StreamHandler(sys.stdout)]
 
     if log_file:
-        file_handler = logging.FileHandler(log_file)
+        from logging.handlers import RotatingFileHandler
+        file_handler = RotatingFileHandler(log_file, maxBytes=10 * 1024 * 1024, backupCount=5)
         handlers.append(file_handler)
 
     # Add PII redaction filter to all handlers

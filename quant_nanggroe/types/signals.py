@@ -1,4 +1,4 @@
-"""Signal types for Quant Nanggroe AI.
+"""Signal types for Quant Nanggroe Algorithmics.
 
 Trading signals are the primary output of analyst and strategist agents.
 Each signal carries type, confidence, and supporting evidence.

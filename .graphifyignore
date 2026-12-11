@@ -1,0 +1,17 @@
+*.md
+*.txt
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.bmp
+*.webp
+*.svg
+*.csv
+*.pdf
+*.yaml
+*.yml
+*.html
+
+# Historical documentation is indexed by the Markdown document hub, not the live code graph.
+docs/archive/**

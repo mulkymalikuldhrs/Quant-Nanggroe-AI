@@ -16,6 +16,8 @@ Extracted from HermesQuantOS's Risk Officer with enhancements from ai-hedge-fund
 from __future__ import annotations
 
 import logging
+import math
+import pathlib
 import warnings
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -31,6 +33,7 @@ from quant_nanggroe.engine.persistence import (
 )
 from quant_nanggroe.engine.risk import constants as _risk_constants
 from quant_nanggroe.engine.risk.checks import RiskCheckGate
+from quant_nanggroe.engine.risk.config_source import load_effective_risk_config
 from quant_nanggroe.engine.risk.constants import (
     HARD_STOP_ATR_MULTIPLIER,
     MAX_ASSET_DAILY_LOSS_PCT,
@@ -53,7 +56,12 @@ from quant_nanggroe.engine.risk.correlation_regime import (
 )
 from quant_nanggroe.engine.risk.drawdown import DrawdownMonitor
 from quant_nanggroe.engine.risk.kelly import KellyCriterion
-from quant_nanggroe.engine.risk.kill_switch import KillSwitch
+from quant_nanggroe.engine.risk.kill_switch import (
+    KillSwitch,
+    KillSwitchLevel,
+    KillSwitchTrigger,
+    level_for_reason,
+)
 from quant_nanggroe.engine.risk.var import VaRCalculator
 from quant_nanggroe.engine.risk.volatility_regime_har import (
     RegimeSwitchingHAR,
@@ -61,6 +69,30 @@ from quant_nanggroe.engine.risk.volatility_regime_har import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _resolve_weekly_pnl(week_pnl: float, override_path: Any) -> float:
+    """Return the authoritative weekly P&L; a manual override cannot change it.
+
+    ``data/weekly_override.json`` was an owner-written file that replaced the
+    broker-derived weekly P&L. Nothing authenticated it, so a hand-written
+    ``{"weekly_pnl": 0.0}`` silently erased a weekly loss and re-opened the
+    weekly loss gate. Broker deal history is authoritative for realized P&L
+    (AGENTS.md, "Broker reconciliation"). The file is therefore detected but
+    never applied: an override can neither reduce a loss nor manufacture a
+    profit.
+    """
+    try:
+        if override_path.exists():
+            logger.warning(
+                "Ignoring weekly PnL override at %s: broker deal history is "
+                "authoritative and an unsigned file cannot change risk state",
+                override_path,
+            )
+    except OSError as exc:
+        logger.warning("Could not inspect weekly override %s: %s", override_path, exc)
+    return week_pnl
+
 
 # Re-export constants for backward compatibility
 __all__ = [
@@ -88,6 +120,10 @@ class RiskState:
     # P1 hygiene (2026-08-22): declared field — update_mtm() writes this and
     # previously relied on a silent dynamic attribute (phantom dataclass attr).
     unrealized_pnl: float = 0.0
+    # Live MT5 margin level (%) — 0.0 = unknown (no broker read yet). T10 gate
+    # vetoes only on KNOWN low margin; broker blindness is covered by the
+    # stale-sync veto instead (never gate on a number we don't have).
+    margin_level: float = 0.0
     last_reset_date: Optional[date] = None
 
 
@@ -111,10 +147,31 @@ class RiskManager:
         self,
         initial_equity: float = 1_000_000.0,
         persistence: Optional[PersistenceBackend] = None,
+        account: Optional[str] = None,
     ) -> None:
+        # The MT5 login this manager's state belongs to.
+        #
+        # Risk state is per-ACCOUNT, not per-process: equity, peak equity and
+        # the drawdown high-water mark are facts about one broker account, and
+        # two accounts of different size share none of them. Before this
+        # existed, `_persistence.get("risk:peak_equity")` was a FLAT key, so a
+        # large account running first wrote its peak and every smaller account
+        # started afterwards inherited it -- reading a 99%+ drawdown against
+        # its own tiny equity and tripping the constitutional limit before it
+        # placed a single trade.
+        #
+        # `None` means the identity is UNKNOWN. That must keep the historical
+        # flat key so existing installs resume exactly where they left off,
+        # and so a caller that has not resolved its login does not silently
+        # start from zero equity (which reads as a clean book and is the
+        # fail-open direction). Never "fix" an unknown identity by guessing
+        # one.
+        self._account = str(account).strip() if account else None
+        self._persistence = persistence
+        
         self.state = RiskState(
-            peak_equity=initial_equity,
-            current_equity=initial_equity,
+            peak_equity=0.0,
+            current_equity=0.0,
             last_reset_date=datetime.now().date(),
         )
         self.check_gate = RiskCheckGate()
@@ -182,6 +239,12 @@ class RiskManager:
 
         # Hard stops at entry (P1-26): symbol -> {entry_price, atr, stop_price}
         self._hard_stops: Dict[str, Dict[str, float]] = {}
+        # Portfolio returns for VaR computation (Agent #2 wiring fix)
+        self._portfolio_returns: list[float] = []
+        # Equity prints behind the portfolio-return series that feeds the
+        # portfolio VaR/CVaR veto. Recorded in _sync_realized_pnl so the API
+        # path is not dependent on the daemon having run.
+        self._equity_observations: list[float] = []
 
         # Persistence layer — optional, defaults to env-configured backend
         self._persistence = persistence or get_persistence_backend()
@@ -194,7 +257,22 @@ class RiskManager:
         # R6 (F3): True while the last realized-PnL broker read FAILED —
         # check_trade vetoes until a fresh successful read restores truth.
         self._pnl_sync_stale = False
+
+        # Load persisted state LAST. It used to run at the top of __init__,
+        # before `drawdown_monitor` existed, so `_load_state()` raised
+        # AttributeError on `drawdown_monitor.restore(...)` and the whole
+        # restore was swallowed as a warning: every RiskManager constructed
+        # with a persistence backend silently started from zero equity/PnL
+        # instead of its persisted state. Restoring after all attributes exist
+        # also means the configured backend is the one actually read (the
+        # early call used the raw `persistence` argument, which is None when
+        # the caller relies on the env-configured default).
         self._load_state()
+        if self.state.peak_equity <= 0 or self.state.current_equity <= 0:
+            # Fresh (or unreadable) state: seed the configured initial equity.
+            # Only after a failed/missing load — never overwrite a real record.
+            self.state.peak_equity = initial_equity
+            self.state.current_equity = initial_equity
 
     def set_broker_handle(self, mt5_handle) -> None:
         """P0 fix: attach a live MT5 handle so risk can read REALIZED P&L.
@@ -203,6 +281,17 @@ class RiskManager:
         deal objects with .profit / .time / .symbol (the MT5Broker connector does).
         """
         self._mt5_handle = mt5_handle
+
+    def feed_portfolio_returns(self, returns: list[float]) -> None:
+        """Feed daily portfolio returns for VaR computation (Agent #2 fix)."""
+        self._portfolio_returns.extend(returns)
+        # Keep last 252 trading days
+        if len(self._portfolio_returns) > 252:
+            self._portfolio_returns = self._portfolio_returns[-252:]
+
+    def feed_returns(self, symbol_returns: dict[str, float]) -> None:
+        """Feed per-symbol returns to correlation regime detector."""
+        self.correlation_regime.update(symbol_returns)
 
     # ── Vol regime-aware risk limits ──────────────────────────────────
 
@@ -291,6 +380,63 @@ class RiskManager:
             if self._vol_regime_detector else 1.0,
         }
 
+    def _record_equity_observation(self, equity: float) -> None:
+        """Turn live equity prints into the portfolio-return series.
+
+        ``_portfolio_returns`` was only ever fed by
+        ``engine/agentic/autonomous.py`` (the daemon cycle), so a fresh
+        RiskManager on the API path had ``len(...) == 0`` and the guard
+        ``len(...) >= 30`` was permanently False: the portfolio CVaR veto was
+        armed in the source and could never fire outside the daemon.
+        Recording here keeps the gate fed wherever ``check_trade`` runs.
+        """
+        try:
+            _eq = float(equity)
+        except (TypeError, ValueError):
+            logger.critical(
+                "Equity observation is not a number (%r) — portfolio CVaR "
+                "series NOT fed for this cycle", equity,
+            )
+            return
+        if not math.isfinite(_eq):
+            # NaN/inf equity would poison the return series, and every ordered
+            # comparison against NaN is False — so one poisoned observation
+            # silently disables the very CVaR veto it feeds.
+            logger.critical(
+                "Equity observation is not finite (%r) — portfolio CVaR "
+                "series NOT fed for this cycle", _eq,
+            )
+            return
+        if _eq <= 0.0:
+            # A return off a non-positive base is undefined. Refuse the
+            # observation instead of feeding garbage; the loss-budget vetoes
+            # are what govern a blown account.
+            logger.critical(
+                "Equity observation is non-positive (%r) — portfolio CVaR "
+                "series NOT fed for this cycle", _eq,
+            )
+            return
+        if self._equity_observations and self._equity_observations[-1] == _eq:
+            # Same print as the previous cycle. A synthetic 0.0 return is not
+            # an observation, and padding the window with zeros would shrink
+            # measured CVaR toward "no risk".
+            return
+        _prev = self._equity_observations[-1] if self._equity_observations else None
+        self._equity_observations.append(_eq)
+        if len(self._equity_observations) > 253:
+            # 253 observations -> 252 daily returns.
+            self._equity_observations = self._equity_observations[-253:]
+        if _prev is None:
+            # First print establishes the base; it is not itself a return.
+            return
+        # Feed ONLY the return this observation produced. Re-feeding the whole
+        # series every cycle would multiply the window's length and eventually
+        # pad the >=30 sample with stale repeats — starving the very gate this
+        # feeds by manufacturing "history" that never happened.
+        _new = _eq / _prev - 1.0
+        if math.isfinite(_new):
+            self.feed_portfolio_returns([_new])
+
     def _sync_realized_pnl(self) -> None:
         """P0 fix: pull today's + this-week's realized P&L from the live broker.
 
@@ -302,9 +448,17 @@ class RiskManager:
         sets ``_pnl_sync_stale`` — it must NEVER overwrite real losses with a
         fresher-than-truth 0.0. check_trade vetoes while the sync is stale
         (fail-closed): trading halts until the broker read recovers.
+
+        Paper-mode path removed (REAL-ONLY): no MT5 handle now always marks
+        the PnL sync stale and check_trade vetoes — simulated equity must
+        never feed the constitutional loss limits.
         """
         if self._mt5_handle is None:
             self._pnl_sync_stale = True
+            # No broker read this cycle. Still record the last known equity:
+            # without it the portfolio CVaR veto stays permanently starved on
+            # every path that has no MT5 handle (the whole API surface).
+            self._record_equity_observation(self.state.current_equity)
             return
         try:
             from datetime import timedelta, timezone
@@ -331,52 +485,79 @@ class RiskManager:
                     return 0.0
             day_pnl = sum(_deal_net(d) for d in day_deals)
             week_pnl = sum(_deal_net(d) for d in week_deals)
-            # Owner override: weekly reset manual WIB (weekly -13.72% -> 0 until Monday WIB)
-            try:
-                import json
-                import pathlib
-                _ov_path = pathlib.Path("data/weekly_override.json")
-                if _ov_path.exists():
-                    _ov = json.loads(_ov_path.read_text(encoding="utf-8"))
-                    _until = _ov.get("until")
-                    if _until:
-                        _until_str = str(_until).replace("Z", "+00:00")
-                        _until_dt = datetime.fromisoformat(_until_str)
-                        # Ensure _until_dt is timezone-aware
-                        if _until_dt.tzinfo is None:
-                            _until_dt = _until_dt.replace(tzinfo=WIB)
-                        # Cap override at 72h max per professor debate P1
-                        try:
-                            if (_until_dt - datetime.now(WIB)).total_seconds() > 72 * 3600:
-                                capped = datetime.now(WIB) + timedelta(hours=72)
-                                logger.warning("Weekly override capped at 72h: %s -> %s", _until_dt, capped)
-                                _until_dt = capped
-                        except Exception:
-                            pass
-                        if datetime.now(WIB) < _until_dt:
-                            _ov_weekly = float(_ov.get("weekly_pnl", week_pnl))
-                            if _ov_weekly != week_pnl:
-                                logger.info("Weekly override active: %.2f -> %.2f until %s (owner)", week_pnl, _ov_weekly, _until)
-                            week_pnl = _ov_weekly
-            except Exception:
-                pass
+            # A manual weekly override is detected but never applied: the
+            # unsigned file cannot falsify broker-derived loss (RISK-CEIL-001).
+            _ov_path = pathlib.Path(__file__).resolve().parents[3] / "data" / "weekly_override.json"
+            week_pnl = _resolve_weekly_pnl(week_pnl, _ov_path)
             # ponytail: always reflect truth on a SUCCESSFUL read. The old
             # `!= 0.0` guard kept a STALE negative daily_pnl when the day
             # recovered to flat / break-even -> phantom-permanent veto blocked
             # all trading on a recovered day.
             self.state.daily_pnl = day_pnl
             self.state.weekly_pnl = week_pnl
-            # Equity: try MT5 truth first, fallback to peak+daily (doubt #4)
+            # Equity: try MT5 truth first, fallback to peak+daily (doubt #4).
+            #
+            # Every broker float is checked with math.isfinite BEFORE it is
+            # stored. `float('nan') or 0.0` returns nan (NaN is truthy), so the
+            # old `or 0.0` idiom never neutralised it: a NaN equity/margin
+            # from the terminal was persisted into state, and every ordered
+            # comparison against NaN is False — which silently disabled the
+            # drawdown and margin vetoes below. A non-finite broker read is
+            # not a measurement; fall back rather than store it.
+            _acc_equity: Optional[float] = None
+            _acc_margin: Optional[float] = None
             try:
                 import MetaTrader5 as _mt5m
                 _acc = _mt5m.account_info()
                 if _acc is not None and getattr(_acc, 'equity', None) is not None:
-                    self.state.current_equity = float(_acc.equity)
-                    self.state.peak_equity = max(float(self.state.peak_equity), self.state.current_equity)
-                else:
-                    self.state.current_equity = self.state.peak_equity + self.state.daily_pnl
-            except Exception:
+                    _raw_eq = float(_acc.equity)
+                    if math.isfinite(_raw_eq):
+                        _acc_equity = _raw_eq
+                    else:
+                        logger.critical(
+                            "Broker reported non-finite equity (%r) — NOT stored; "
+                            "drawdown/margin gates fall back to local state rather "
+                            "than run on an unmeasurable number", _raw_eq)
+                    _raw_ml = getattr(_acc, 'margin_level', None)
+                    _raw_ml = float(_raw_ml) if _raw_ml is not None else None
+                    if _raw_ml is not None and math.isfinite(_raw_ml):
+                        _acc_margin = _raw_ml
+                    else:
+                        logger.critical(
+                            "Broker reported non-finite margin_level (%r) — NOT "
+                            "stored; margin gate cannot be evaluated from it",
+                            _raw_ml)
+            except Exception as eq_err:
+                logger.warning("Broker account equity read failed (%s) — falling back", eq_err)
+            if _acc_equity is not None:
+                self.state.current_equity = _acc_equity
+                self.state.peak_equity = max(
+                    float(self.state.peak_equity), self.state.current_equity)
+            else:
                 self.state.current_equity = self.state.peak_equity + self.state.daily_pnl
+            if _acc_margin is not None:
+                self.state.margin_level = _acc_margin
+
+            # P2a-RISK-TRUTH: feed REAL equity into the live DrawdownMonitor.
+            # update() previously had zero live callers (only dead update_pnl),
+            # so the 10% constitutional drawdown veto could never trip.
+            #
+            # A failed feed is NOT survivable: the monitor would keep its stale
+            # equity and the constitutional drawdown veto would silently judge
+            # the next order against a figure that was never measured. That is
+            # worse than no veto — it reads as a healthy 0% drawdown. Flag the
+            # whole sync stale so check_trade vetoes at the PNL_SYNC_STALE gate.
+            try:
+                self.drawdown_monitor.update(max(float(self.state.current_equity), 0.0))
+            except Exception as dd_err:
+                self._pnl_sync_stale = True
+                logger.critical(
+                    "DrawdownMonitor.update failed (%s) — drawdown is STALE and "
+                    "unmeasured; flagging sync stale so check_trade vetoes. "
+                    "Swallowing this would approve orders against a drawdown "
+                    "figure that was never measured.", dd_err)
+                return
+            self._record_equity_observation(self.state.current_equity)
             self._pnl_sync_stale = False
             self._auto_check_kill_switch()
         except Exception as e:
@@ -394,17 +575,25 @@ class RiskManager:
         lot_size: float,
         entry: float,
         stop_loss: float,
-        account_balance: float = 1_000_000.0,
+        account_balance: float = 0.0,
         take_profit: Optional[float] = None,
         daily_pnl_pct: float = 0.0,
         weekly_pnl_pct: float = 0.0,
         strategy: str | None = None,
         regime: str | None = None,
+        risk_reducing: bool = False,
+        contract_size: float = 100_000.0,
+        positions: Optional[List[Any]] = None,
     ) -> Dict[str, Any]:
         """9-checkpoint risk validation — hot-reloads live UI config (entire QNA follows).
 
         Returns APPROVED or VETOED with detailed checkpoint results.
         No agent can override a VETO.
+
+        `risk_reducing=True` marks a close, a stop attach or a stop tighten.
+        Those are checked for sanity but are not vetoed by loss budgets or the
+        daily-trade cap: a guard that stops working at the moment the account
+        is losing turns a controlled loss into an uncontrolled one.
 
         Args:
             symbol: Trading symbol.
@@ -412,7 +601,8 @@ class RiskManager:
             lot_size: Proposed lot size.
             entry: Entry price.
             stop_loss: Stop loss price.
-            account_balance: Current account balance.
+            account_balance: Current account balance. Must be > 0 —
+                fail-closed VETO if missing/zero (no phantom default).
             take_profit: Optional take profit price.
             daily_pnl_pct: Real-time daily P&L as a fraction of account equity
                 (range [0, 1], e.g. -0.06 for a 6% loss). Feeds the constitutional daily-loss veto.
@@ -423,19 +613,34 @@ class RiskManager:
         Returns:
             Dict with verdict, checkpoints, and risk metrics.
         """
-        # Hot-reload live UI risk config (entire QNA follows) — per-symbol/per-strategy/per-regime
+        # Hot-reload live UI risk config (entire QNA follows) — per-symbol/per-strategy/per-regime.
+        #
+        # These three stages used to swallow every failure. That is the exact
+        # bug class documented at A-G3 below: reload_risk_constants() mutates
+        # the constants module globals, so if the reload fails the manager
+        # keeps enforcing STALE limits while the operator's UI shows the new
+        # ones — "I set the limit and nothing changed", with nothing in the
+        # logs to explain it. A failed reload must be LOUD. The effective
+        # limits themselves are NOT changed here.
         try:
             from quant_nanggroe.engine.risk.constants import reload_risk_constants
 
             reload_risk_constants()
-        except Exception:
-            pass
+        except Exception as rc_err:
+            logger.error(
+                "Risk constant hot-reload FAILED (%s) — enforcing the last "
+                "successfully-loaded limits. If limits were just changed in the "
+                "UI, they are NOT being applied.", rc_err,
+            )
         try:
             from quant_nanggroe.engine.risk.kill_switch import reload_kill_thresholds
 
             reload_kill_thresholds()
-        except Exception:
-            pass
+        except Exception as kt_err:
+            logger.error(
+                "Kill-switch threshold hot-reload FAILED (%s) — kill switch runs "
+                "on the last successfully-loaded thresholds.", kt_err,
+            )
         # Per-symbol + per-strategy + per-regime effective risk (more configurable) — shadow constants locally
         # A-G3 NOTE: the from-imported KILL_SWITCH_*/MAX_* names above are kept
         # only for backward-compat re-export (__all__). All live reads MUST go
@@ -449,12 +654,15 @@ class RiskManager:
         # applied. Underscore-prefixed locals + live-constant defaults fix it.
         _eff_max_daily_trades: int = _risk_constants.MAX_DAILY_TRADES
         try:
-            from quant_nanggroe.api.routes.risk_config import get_effective_config
-
-            _eff = get_effective_config(symbol=symbol, strategy=strategy, regime=regime)
+            _eff = load_effective_risk_config(symbol=symbol, strategy=strategy, regime=regime)
             _eff_max_daily_trades = int(_eff.get("maxDailyTrades", _eff_max_daily_trades))
-        except Exception:
-            pass
+        except Exception as cfg_err:
+            logger.error(
+                "Effective per-symbol/per-strategy risk config unavailable for "
+                "%s (%s) — falling back to the constitutional defaults. A "
+                "symbol-specific limit set in the UI is NOT being applied.",
+                symbol, cfg_err,
+            )
 
         import time as _time
         obs = get_observability()
@@ -467,7 +675,12 @@ class RiskManager:
         self._sync_realized_pnl()
 
         # R6 (F3): stale PnL = cannot prove loss limits are respected → VETO.
-        if self._pnl_sync_stale:
+        #
+        # A position-reducing order is exempt. The veto exists because an
+        # unverifiable daily/weekly loss limit would let unbounded loss through
+        # on NEW risk; a close adds no risk and needs no loss arithmetic. The
+        # broker-side stop still protects the position.
+        if self._pnl_sync_stale and not risk_reducing:
             return {
                 "symbol": symbol,
                 "direction": direction.upper(),
@@ -478,8 +691,44 @@ class RiskManager:
                            "the next successful sync.",
             }
 
-        # First check kill switch
-        if self.kill_switch.is_active:
+        # Fail-closed: zero/unknown balance cannot size risk → VETO
+        # (phantom 1_000_000.0 default removed — callers must pass real balance).
+        if account_balance <= 0:
+            return {
+                "symbol": symbol,
+                "direction": direction.upper(),
+                "verdict": "VETOED",
+                "reason": f"INVALID_ACCOUNT_BALANCE: {account_balance}",
+                "message": "Account balance must be positive — fail-closed "
+                           "(no phantom default).",
+                "failed_checkpoints": ["account_balance"],
+            }
+
+        # First check kill switch.
+        #
+        # `is_active` reads IN-MEMORY state only. The reconcile that folds in
+        # another process's activation (`_sync_realized_pnl` ->
+        # `_auto_check_kill_switch` -> `_ensure_reconciled`) is skipped
+        # entirely when `self._mt5_handle is None`, which is every API-path
+        # manager — so this gate could approve on a stale INACTIVE while a
+        # worker elsewhere had already halted the account. Use `can_trade()`,
+        # the same reconciled read engine/execution/manager.py uses.
+        try:
+            _ks_ok = bool(self.kill_switch.can_trade())
+            _ks_readable = True
+        except Exception as ks_err:
+            # Cannot prove trading is permitted -> block. A kill switch that
+            # raises is not a kill switch that says "go". An unreadable switch
+            # stays structural even for a close: we cannot prove the level, so
+            # the order is refused rather than guessed.
+            logger.critical(
+                "Kill switch state could not be evaluated (%s) — treating as "
+                "BLOCKED. Approving on an unreadable switch is how a halt gets "
+                "silently lifted.", ks_err,
+            )
+            _ks_ok = False
+            _ks_readable = False
+        if not _ks_ok and not (_ks_readable and risk_reducing):
             obs.metrics.risk_check_duration_seconds.record(
                 _time.monotonic() - start,
                 {"check_name": "kill_switch", "verdict": "VETOED"},
@@ -492,8 +741,163 @@ class RiskManager:
                 "message": "All trading halted. Manual reset required after review.",
             }
 
+        # P2a-RISK-TRUTH: 10% constitutional drawdown veto. The 9-checkpoint
+        # gate has NO drawdown checkpoint, and DrawdownMonitor was never fed
+        # live equity — so this veto could never trip. Fail-closed: breach =
+        # kill-switch activation; NEW risk is VETOED, while a risk-reducing
+        # close is allowed through (a halt must not trap open exposure).
+        #
+        # A NON-FINITE drawdown vetoes rather than falling back to 0.0. The
+        # old `float(... or 0.0)` did not neutralise NaN — `float('nan')` is
+        # truthy, so NaN survived, and `nan >= 0.10` is False: the veto
+        # silently stopped firing. Inf would sail through the same way. Same
+        # idiom as engine/risk/trading_permission.py:125-135.
+        try:
+            _dd_raw = float(self.drawdown_monitor.current_drawdown or 0.0)
+        except Exception as dd_err:
+            logger.critical(
+                "Drawdown could not be read (%s) — treating the constitutional "
+                "limit as breached. Falling back to 0.0 here would approve on a "
+                "drawdown figure that was never measured.", dd_err,
+            )
+            _dd_raw = float("nan")
+        # Collapse every non-finite reading (NaN, +inf, -inf) to NaN so the
+        # single `not math.isfinite(_dd)` check below covers all of them.
+        _dd = _dd_raw if math.isfinite(_dd_raw) else float("nan")
+        try:
+            _dd_limit = float(_risk_constants.MAX_DRAWDOWN_PCT)
+        except Exception:
+            _dd_limit = 0.10
+        if not math.isfinite(_dd) or _dd >= _dd_limit:
+            try:
+                # A 10% constitutional drawdown breach is the systemic case:
+                # LEVEL_3, which cannot auto-expire. Passing the bare reason
+                # string sent it through the LEVEL_1 coercion, so the halt was
+                # silently cleared at the next day boundary and trading
+                # resumed with no human review of a max-drawdown violation.
+                self.kill_switch.activate(
+                    level=level_for_reason("AUTO_MAX_DRAWDOWN"),
+                    reason="AUTO_MAX_DRAWDOWN",
+                    trigger=KillSwitchTrigger.DRAWDOWN_EXCEEDED,
+                    auto_activated=True,
+                )
+            except Exception as act_err:
+                logger.critical(
+                    "Kill-switch activation on drawdown breach failed (%s) — "
+                    "order is still VETOED", act_err,
+                )
+            if not risk_reducing:
+                _dd_shown = f"{_dd:.2%}" if math.isfinite(_dd) else "non-finite"
+                return {
+                    "symbol": symbol,
+                    "direction": direction.upper(),
+                    "verdict": "VETOED",
+                    "reason": f"MAX_DRAWDOWN_BREACHED: {_dd_shown} >= {_dd_limit:.2%}",
+                    "message": "Constitutional 10% maximum-drawdown limit breached. Trading halted.",
+                    "failed_checkpoints": ["max_drawdown"],
+                    "timestamp": datetime.now().isoformat(),
+                }
+
+        # T10 intraday gate: live MT5 margin level below 200% → VETO.
+        # Unknown (0.0, no broker read) never vetoes here — broker blindness
+        # is already a hard VETO via PNL_SYNC_STALE above. But a NON-FINITE
+        # margin level is neither unknown nor low: `0.0 < nan < 200.0` is
+        # False, so NaN (or +inf, which is also > 200.0) would let the order
+        # through a gate that is supposed to be watching leverage. Veto it.
+        _ml: Optional[float]
+        try:
+            _ml = float(self.state.margin_level or 0.0)
+        except Exception as ml_err:
+            logger.critical(
+                "Margin level could not be read (%s) — vetoing new positions",
+                ml_err,
+            )
+            _ml = float("nan")
+        if not math.isfinite(_ml):
+            logger.critical(
+                "Margin level is non-finite (%r) — vetoing new positions. A "
+                "non-finite margin level is an unmeasurable leverage figure, "
+                "not evidence that leverage is healthy.", self.state.margin_level,
+            )
+        if not math.isfinite(_ml) or (0.0 < _ml < 200.0):
+            if not risk_reducing:
+                _ml_shown = f"{_ml:.1f}%" if math.isfinite(_ml) else "non-finite"
+                return {
+                    "symbol": symbol,
+                    "direction": direction.upper(),
+                    "verdict": "VETOED",
+                    "reason": "MARGIN_LEVEL_UNUSABLE" if not math.isfinite(_ml)
+                              else "MARGIN_LEVEL_LOW",
+                    "message": f"Live margin level {_ml_shown} is not a usable "
+                               "measurement below the 200% floor — new positions "
+                               "blocked until margin recovers.",
+                    "failed_checkpoints": ["margin_level"],
+                }
+
+        # Agent #2 fix: portfolio VaR gate — veto if VaR exceeds budget.
+        # Needs >=30 returns to be meaningful; skip silently otherwise.
+        if len(self._portfolio_returns) >= 30:
+            try:
+                _ret_arr = np.array(self._portfolio_returns[-252:])
+                _var_result = self.var_calculator.calculate(
+                    _ret_arr, confidence_level=0.95, method="parametric",
+                    portfolio_value=account_balance,
+                )
+                # Veto if 1-day 95% CVaR > 1% of portfolio
+                _cvar_pct = abs(_var_result.cvar_value) / max(account_balance, 1.0)
+                if _cvar_pct > 0.01 and not risk_reducing:
+                    return {
+                        "symbol": symbol,
+                        "direction": direction.upper(),
+                        "verdict": "VETOED",
+                        "reason": f"PORTFOLIO_CVAR_HIGH: {_cvar_pct:.2%} > 1.0% threshold",
+                        "message": f"Portfolio 95% CVaR {_cvar_pct:.2%} exceeds 1% budget.",
+                        "failed_checkpoints": ["portfolio_var"],
+                    }
+            except Exception as var_err:
+                if not risk_reducing:
+                    return {
+                        "symbol": symbol,
+                        "direction": direction.upper(),
+                        "verdict": "VETOED",
+                        "reason": f"VAR_CALC_FAILED: {var_err}",
+                        "message": "VaR calculation failed — fail-closed, no trade "
+                                   "until risk model recovers.",
+                        "failed_checkpoints": ["portfolio_var"],
+                    }
+                logger.warning(
+                    "VaR calculation failed (%s) — allowing a risk-reducing "
+                    "order; a close adds no portfolio risk.", var_err,
+                )
+
+        # Aggregate open-position cap. Per-symbol notional caps
+        # (MAX_POSITION_SIZE_PCT) do not bound the total book: three
+        # correlated symbols at the per-symbol limit pass every individual
+        # check. A close is exempt for the same reason as the daily cap.
+        #
+        # The count comes from state.active_positions, which is broker-derived
+        # on the live-engine path (add_position) and on the ExecutionManager
+        # path (broker get_positions gate + record_fill). A stale count can
+        # over-deny; it cannot under-deny into unlimited exposure without a
+        # caller that never records fills, which is what the broker-truth gate
+        # in ExecutionManager covers independently.
+        _max_total_positions = int(getattr(_risk_constants, "MAX_POSITIONS_TOTAL", 3))
+        _open_count = len(self.state.active_positions)
+        if _open_count >= _max_total_positions and not risk_reducing:
+            return {
+                "symbol": symbol,
+                "direction": direction.upper(),
+                "verdict": "VETOED",
+                "reason": f"Total position limit reached ({_open_count}/{_max_total_positions})",
+                "failed_checkpoints": ["total_positions"],
+            }
+
         # Daily trade count limit (effective per-symbol/strategy/regime value)
-        if self.state.trade_count_today >= _eff_max_daily_trades:
+        #
+        # A close is not a new trade. The cap exists to stop over-trading;
+        # vetoing an exit because the cap was hit traps the position and lets
+        # a bounded loss run unbounded.
+        if self.state.trade_count_today >= _eff_max_daily_trades and not risk_reducing:
             return {
                 "symbol": symbol,
                 "direction": direction.upper(),
@@ -510,12 +914,12 @@ class RiskManager:
         # Only honour caller overrides in test/combined path without
         # a live broker — with a live broker, _sync_realized_pnl()
         # already loaded REALIZED P&L into state, not floating equity.
-        if daily_pnl_pct != 0.0 and self._mt5_handle is None:
+        if daily_pnl_pct != 0.0:
             _daily_abs_raw = daily_pnl_pct * account_balance
-        if weekly_pnl_pct != 0.0 and self._mt5_handle is None:
+        if weekly_pnl_pct != 0.0:
             _weekly_abs_raw = weekly_pnl_pct * account_balance
         _regime_veto = self._enforce_vol_regime(_daily_abs_raw, _weekly_abs_raw, account_balance)
-        if _regime_veto is not None:
+        if _regime_veto is not None and not risk_reducing:
             return {
                 **_regime_veto,
                 "symbol": symbol,
@@ -532,25 +936,45 @@ class RiskManager:
         # the phantom floating-equity veto (pitfall #58).
         _daily_abs = self.state.daily_pnl
         _weekly_abs = self.state.weekly_pnl
-        if daily_pnl_pct != 0.0 and self._mt5_handle is None:
+        if daily_pnl_pct != 0.0:
             _daily_abs = daily_pnl_pct * account_balance
-        if weekly_pnl_pct != 0.0 and self._mt5_handle is None:
+        if weekly_pnl_pct != 0.0:
             _weekly_abs = weekly_pnl_pct * account_balance
 
         # Suspicious zero PnL check: if there's been trading activity but PnL
         # reports 0.0, the PnL sync likely isn't wired to live broker P&L.
-        if self.state.trade_count_week > 0 and _weekly_abs == 0.0:
-            logger.warning(
-                "Weekly PnL is 0.0 after %d trades this week — PnL sync may not "
-                "be connected to live broker. Weekly loss veto will be a no-op.",
+        # Fail-closed: BLOCK, not just warn — a 0.0 PnL would make daily/weekly
+        # loss vetoes a no-op, allowing unlimited loss.
+        if self.state.trade_count_week > 0 and _weekly_abs == 0.0 and not risk_reducing:
+            logger.critical(
+                "BLOCKED: Weekly PnL is 0.0 after %d trades this week — PnL sync may not "
+                "be connected to live broker. Trading halted until PnL sync recovers.",
                 self.state.trade_count_week,
             )
-        if self.state.trade_count_today > 0 and _daily_abs == 0.0:
-            logger.warning(
-                "Daily PnL is 0.0 after %d trades today — PnL sync may not "
-                "be connected to live broker. Daily loss veto will be a no-op.",
+            return {
+                "symbol": symbol,
+                "direction": direction.upper(),
+                "verdict": "VETOED",
+                "reason": "PNL_SYNC_ZERO_WEEKLY",
+                "message": "Weekly PnL is 0.0 after trading activity — PnL sync unverifiable. Trading halted.",
+                "failed_checkpoints": ["pnl_sync_zero_weekly"],
+                "timestamp": datetime.now().isoformat(),
+            }
+        if self.state.trade_count_today > 0 and _daily_abs == 0.0 and not risk_reducing:
+            logger.critical(
+                "BLOCKED: Daily PnL is 0.0 after %d trades today — PnL sync may not "
+                "be connected to live broker. Trading halted until PnL sync recovers.",
                 self.state.trade_count_today,
             )
+            return {
+                "symbol": symbol,
+                "direction": direction.upper(),
+                "verdict": "VETOED",
+                "reason": "PNL_SYNC_ZERO_DAILY",
+                "message": "Daily PnL is 0.0 after trading activity — PnL sync unverifiable. Trading halted.",
+                "failed_checkpoints": ["pnl_sync_zero_daily"],
+                "timestamp": datetime.now().isoformat(),
+            }
         result = self.check_gate.evaluate(
             symbol=symbol,
             direction=direction,
@@ -563,6 +987,7 @@ class RiskManager:
             weekly_pnl=_weekly_abs,
             trade_count_today=self.state.trade_count_today,
             active_positions=self.state.active_positions,
+            positions=positions,
             # A-G1: forward the effective per-symbol/strategy/regime limits.
             # _eff holds fractions (0.005); the gate takes percent (0.5).
             # Empty _eff (config load failed) → live constants = legacy path.
@@ -571,9 +996,49 @@ class RiskManager:
             max_weekly_loss_pct=float(_eff.get("maxWeeklyLoss", _risk_constants.MAX_WEEKLY_LOSS)) * 100,
             max_position_size_pct=float(_eff.get("maxPositionSize", _risk_constants.MAX_POSITION_SIZE_PCT)) * 100,
             max_leverage=float(_eff.get("maxLeverage", _risk_constants.MAX_LEVERAGE)),
+            contract_size=contract_size,
         )
 
         verdict = result["verdict"]
+
+        # ── Risk-reducing exemption ───────────────────────────────────
+        # The gate above governs OPENING risk. A close, a stop attach or a
+        # stop tighten adds no exposure, so a veto about exposure or a loss
+        # budget is not a reason to refuse it. Refusing exits on exactly the
+        # days the loss limits trip is how a bounded loss becomes unbounded.
+        #
+        # Only the budget/exposure reasons are exempted. Structural failures
+        # (zero balance, a malformed oversized order) still block, because
+        # those mean the inputs are not trustworthy rather than that the
+        # position should be held.
+        if risk_reducing and verdict == "VETOED":
+            _exempt = (
+                "daily loss budget exhausted",
+                "weekly loss budget exhausted",
+                "total exposure",          # leverage cap
+                "sector ",                 # sector cap
+                "per-trade risk",          # no new risk on a close
+                "position size",           # no new risk on a close
+            )
+            _reasons = [str(x) for x in (result.get("reasons") or [])]
+            _lowered = [r for r in _reasons if not any(k in r.lower() for k in _exempt)]
+            if _reasons and not _lowered:
+                logger.warning(
+                    "Risk-reducing order downgraded VETOED -> APPROVED for %s "
+                    "%s: the only failed checks were exposure/loss budgets "
+                    "(%s), which do not apply to a close.",
+                    symbol, direction, "; ".join(_reasons),
+                )
+                result["verdict"] = "APPROVED"
+                result["approved"] = True
+                result["risk_reducing_override"] = True
+                result["overridden_reasons"] = _reasons
+                verdict = "APPROVED"
+            else:
+                logger.warning(
+                    "Risk-reducing order %s %s still VETOED on structural "
+                    "grounds: %s", symbol, direction, _lowered or _reasons,
+                )
 
         # Record observability metrics
         obs.metrics.risk_check_duration_seconds.record(
@@ -604,6 +1069,105 @@ class RiskManager:
             "veto_count_total": self._veto_count,
             "approval_count_total": self._approval_count,
             "timestamp": datetime.now().isoformat(),
+        }
+
+    def can_modify_position(
+        self,
+        symbol: str,
+        ticket: Optional[int] = None,
+        new_stop: Optional[float] = None,
+        direction: str = "LONG",
+    ) -> Dict[str, Any]:
+        """Fail-closed gate for in-place position modifications (e.g. SLTP trails).
+
+        A trailing stop relocation via ``mt5.TRADE_ACTION_SLTP`` is real
+        portfolio risk, so it MUST pass the same discipline as a new entry:
+        the KillSwitch must be inactive and no constitutional drawdown breach
+        may be active. Mirrors the pattern in
+        ``hedge_fund/execution/orders.py:169-196``.
+
+        Returns an ``APPROVED`` verdict only when every gate passes; on any
+        gate failure or raised exception it returns a ``VETOED`` verdict with
+        a ``reason`` key, so callers must treat non-APPROVED as "do not send".
+
+        Args:
+            symbol: Position symbol being modified.
+            ticket: MT5 position ticket (informational).
+            new_stop: Proposed new stop-loss price (informational for logging).
+            direction: Position direction (BUY/SELL/LONG/SHORT) (informational).
+
+        Returns:
+            Dict with ``verdict`` ("APPROVED" | "VETOED") and ``reason``.
+        """
+        # Gate 1: KillSwitch — an engaged switch blocks ALL position modifications.
+        try:
+            if not self.kill_switch.can_trade():
+                logger.error(
+                    "KillSwitch engaged (level=%s) — position modification blocked for %s",
+                    self.kill_switch.current_level.value, symbol,
+                )
+                return {
+                    "verdict": "VETOED",
+                    "reason": "KILL_SWITCH_ACTIVE",
+                    "message": (
+                        f"Kill switch engaged at {self.kill_switch.current_level.value} "
+                        f"— position modification blocked for {symbol}"
+                    ),
+                    "symbol": symbol,
+                    "ticket": ticket,
+                }
+        except Exception as ks_exc:  # fail-closed on any KillSwitch error
+            logger.error("KillSwitch check failed (%s) — failing closed for %s", ks_exc, symbol)
+            return {
+                "verdict": "VETOED",
+                "reason": "KILL_SWITCH_CHECK_FAILED",
+                "message": f"KillSwitch check raised {ks_exc!r}; failing closed",
+                "symbol": symbol,
+            }
+        # Gate 2: constitutional maximum-drawdown limit — no position-side
+        # risk relocation allowed on a breached book.
+        # A NON-FINITE drawdown vetoes rather than falling back to 0.0.
+        # `float(... or 0.0)` does not neutralise NaN: `float('nan')` is
+        # truthy, so NaN survives, and `nan >= 0.10` is False — the gate
+        # silently stops firing. +inf and -inf sail through the same way.
+        # This is the exact idiom check_trade was hardened against at
+        # manager.py:708-724; it was fixed there and missed here. Same
+        # failure class, opposite outcome: an unmeasurable book must not
+        # authorise stop-loss relocation.
+        try:
+            _dd_raw = float(self.drawdown_monitor.current_drawdown or 0.0)
+        except Exception as dd_err:
+            logger.critical(
+                "Drawdown could not be read (%s) — treating the constitutional "
+                "limit as breached for %s. Falling back to 0.0 here would allow "
+                "position modification on a drawdown figure that was never "
+                "measured.", dd_err, symbol,
+            )
+            _dd_raw = float("nan")
+        _dd = _dd_raw if math.isfinite(_dd_raw) else float("nan")
+        try:
+            _dd_limit = float(_risk_constants.MAX_DRAWDOWN_PCT)
+        except Exception:
+            _dd_limit = 0.10
+        if not math.isfinite(_dd) or _dd >= _dd_limit:
+            logger.error(
+                "MAX_DRAWDOWN_BREACHED (%.2f%% >= %.2f%%) — modification blocked for %s",
+                _dd * 100, _dd_limit * 100, symbol,
+            )
+            return {
+                "verdict": "VETOED",
+                "reason": f"MAX_DRAWDOWN_BREACHED: {_dd:.2%} >= {_dd_limit:.2%}",
+                "message": "Constitutional maximum-drawdown limit breached — position modification blocked.",
+                "symbol": symbol,
+                "ticket": ticket,
+            }
+        return {
+            "verdict": "APPROVED",
+            "reason": f"Position modification allowed for {symbol}",
+            "symbol": symbol,
+            "ticket": ticket,
+            "new_stop": new_stop,
+            "direction": direction,
         }
 
     def update_pnl(self, trade_pnl: float, symbol: Optional[str] = None) -> None:
@@ -667,6 +1231,26 @@ class RiskManager:
         self._auto_check_kill_switch()
 
         # Persist state after update (including kill switch changes)
+        self._save_state()
+
+    def record_fill(self, symbol: str, *, risk_reducing: bool = False) -> None:
+        """Account a confirmed broker fill against this manager's own state.
+
+        Entries consume a daily-trade slot and register the symbol as open;
+        closes release the slot (a close is not a new trade) and unregister it.
+        Persisted immediately so a process restart does not reset the cap.
+
+        `update_pnl` only runs when a trade's P&L is realised, so without this
+        call the daily-trade cap and the aggregate position cap were fed by
+        nothing on the ExecutionManager path.
+        """
+        self._reset_daily_if_needed()
+        if risk_reducing:
+            self.remove_position(symbol)
+        else:
+            self.add_position(symbol)
+            self.state.trade_count_today += 1
+            self.state.trade_count_week += 1
         self._save_state()
 
     def add_position(self, symbol: str) -> None:
@@ -799,6 +1383,7 @@ class RiskManager:
             "weekly_status": weekly_status,
             "trades_today": self.state.trade_count_today,
             "trades_week": self.state.trade_count_week,
+            "margin_level": float(self.state.margin_level or 0.0),
             "active_positions": len(self.state.active_positions),
             "veto_count": self._veto_count,
 
@@ -874,77 +1459,142 @@ class RiskManager:
                 self.state.trade_count_week = 0
             self.state.last_reset_date = today
             self._save_state()
+    def _rkey(self, name: str) -> str:
+        """Namespace a persistence key to this manager's account.
 
-    # ── Persistence ─────────────────────────────────────────────────────
+        With a known login the key becomes `risk:<name>:<login>`, so two
+        accounts cannot overwrite each other's equity. With no login it stays
+        the historical flat `risk:<name>` -- see __init__ for why an unknown
+        identity must not get a fresh namespace.
+        """
+        return f"risk:{name}:{self._account}" if self._account else f"risk:{name}"
+
+    def _adopt_legacy_state(self) -> None:
+        """Copy the pre-scoping flat `risk:*` record into this account.
+
+        Equity history, the drawdown high-water mark and the P&L counters are
+        facts about the account this host was trading BEFORE per-account
+        scoping existed. Dropping them would restart the drawdown clock at the
+        constructor sentinel and report 0% drawdown on an account that is
+        already 30% under water -- a clean-looking book on a losing one, which
+        is the fail-open direction.
+
+        `active_positions` is deliberately NOT adopted: those positions belong
+        to the account the broker actually reports, and inheriting another
+        account's open positions would run this account's concentration and
+        correlation checks against a book it does not hold.
+        """
+        if not self._account:
+            return
+        peak = self._persistence.get("risk:peak_equity")
+        if peak is None:
+            return
+        logger.info(
+            "Adopting legacy flat risk state into account %s (peak_equity=%.2f)",
+            self._account, float(peak),
+        )
+        for name in ("daily_pnl", "weekly_pnl", "trade_count_today",
+                     "trade_count_week", "peak_equity", "current_equity",
+                     "drawdown_monitor"):
+            value = self._persistence.get(f"risk:{name}")
+            if value is None:
+                continue
+            if name == "daily_pnl":
+                self.state.daily_pnl = float(value)
+            elif name == "weekly_pnl":
+                self.state.weekly_pnl = float(value)
+            elif name == "trade_count_today":
+                self.state.trade_count_today = int(value)
+            elif name == "trade_count_week":
+                self.state.trade_count_week = int(value)
+            elif name == "peak_equity":
+                self.state.peak_equity = float(value)
+            elif name == "current_equity":
+                self.state.current_equity = float(value)
+            elif name == "drawdown_monitor":
+                self.drawdown_monitor.restore(value)
+        # Re-persist immediately so the flat record stops acting as a parent
+        # for any other account that adopts later.
+        self._save_state()
 
     def _save_state(self) -> None:
         """Persist risk state to the configured backend."""
         try:
             self._persistence.set_many({
-                "risk:daily_pnl": self.state.daily_pnl,
-                "risk:weekly_pnl": self.state.weekly_pnl,
-                "risk:trade_count_today": self.state.trade_count_today,
-                "risk:trade_count_week": self.state.trade_count_week,
-                "risk:peak_equity": self.state.peak_equity,
-                "risk:current_equity": self.state.current_equity,
-                "risk:last_reset_date": (
+                self._rkey("daily_pnl"): self.state.daily_pnl,
+                self._rkey("weekly_pnl"): self.state.weekly_pnl,
+                self._rkey("trade_count_today"): self.state.trade_count_today,
+                self._rkey("trade_count_week"): self.state.trade_count_week,
+                self._rkey("peak_equity"): self.state.peak_equity,
+                self._rkey("current_equity"): self.state.current_equity,
+                self._rkey("last_reset_date"): (
                     self.state.last_reset_date.isoformat()
                     if self.state.last_reset_date else None
                 ),
-                "risk:active_positions": self.state.active_positions,
-                "risk:veto_count": self._veto_count,
-                "risk:approval_count": self._approval_count,
+                self._rkey("active_positions"): self.state.active_positions,
+                self._rkey("veto_count"): self._veto_count,
+                self._rkey("approval_count"): self._approval_count,
+                self._rkey("drawdown_monitor"): self.drawdown_monitor.snapshot(),
             }, ttl=86400 * 7)  # 7-day TTL
             # NOTE: kill-switch ACTIVE state is owned by KillSwitch itself
             # (cross-proc file via QNA_KILL_SWITCH_STATE_FILE + _reconcile
-            # daily-expiry). Do NOT persist/reactivate it here — the old
-            # redundant flag bypassed _reconcile and re-halted every fresh
-            # RiskManager() on a stale daily-level_1 (phantom-veto).
+            # daily-expiry). Do NOT persist/reactivate it here.
         except Exception as e:
             logger.warning("Failed to persist risk state: %s", e)
+
 
     def _load_state(self) -> None:
         """Load risk state from the configured backend."""
         try:
-            daily_pnl = self._persistence.get("risk:daily_pnl")
+            daily_pnl = self._persistence.get(self._rkey("daily_pnl"))
             if daily_pnl is not None:
                 self.state.daily_pnl = float(daily_pnl)
 
-            weekly_pnl = self._persistence.get("risk:weekly_pnl")
+            weekly_pnl = self._persistence.get(self._rkey("weekly_pnl"))
             if weekly_pnl is not None:
                 self.state.weekly_pnl = float(weekly_pnl)
 
-            trade_count_today = self._persistence.get("risk:trade_count_today")
+            trade_count_today = self._persistence.get(self._rkey("trade_count_today"))
             if trade_count_today is not None:
                 self.state.trade_count_today = int(trade_count_today)
 
-            trade_count_week = self._persistence.get("risk:trade_count_week")
+            trade_count_week = self._persistence.get(self._rkey("trade_count_week"))
             if trade_count_week is not None:
                 self.state.trade_count_week = int(trade_count_week)
 
-            peak_equity = self._persistence.get("risk:peak_equity")
+            peak_equity = self._persistence.get(self._rkey("peak_equity"))
             if peak_equity is not None:
                 self.state.peak_equity = float(peak_equity)
 
-            current_equity = self._persistence.get("risk:current_equity")
+            current_equity = self._persistence.get(self._rkey("current_equity"))
             if current_equity is not None:
                 self.state.current_equity = float(current_equity)
 
-            last_reset_date = self._persistence.get("risk:last_reset_date")
+            last_reset_date = self._persistence.get(self._rkey("last_reset_date"))
             if last_reset_date is not None and last_reset_date:
                 self.state.last_reset_date = date.fromisoformat(last_reset_date)
 
-            active_positions = self._persistence.get("risk:active_positions")
+            active_positions = self._persistence.get(self._rkey("active_positions"))
             if active_positions is not None:
                 self.state.active_positions = list(active_positions)
 
-            veto_count = self._persistence.get("risk:veto_count")
+            veto_count = self._persistence.get(self._rkey("veto_count"))
             if veto_count is not None:
                 self._veto_count = int(veto_count)
 
-            approval_count = self._persistence.get("risk:approval_count")
+            approval_count = self._persistence.get(self._rkey("approval_count"))
             if approval_count is not None:
                 self._approval_count = int(approval_count)
+
+            # Restore the drawdown monitor's peak. Without this the
+            # constitutional veto rebuilds from the 1M sentinel on every
+            # restart and reports 0% drawdown immediately, forgetting the
+            # peak-to-trough it exists to enforce. A missing or malformed
+            # snapshot is not fatal: restore() refuses it and the monitor
+            # keeps its current values.
+            self.drawdown_monitor.restore(
+                self._persistence.get(self._rkey("drawdown_monitor"))
+            )
 
             # Kill-switch ACTIVE state is owned by KillSwitch (its own
             # reconcile() daily-expiry on the cross-proc file). Do NOT
@@ -952,6 +1602,21 @@ class RiskManager:
             # reconcile and re-halts every fresh RiskManager() on a stale
             # daily-level_1 from a prior day/run (phantom-veto / over-active flip).
             # Reset daily counters if the persisted state is from a previous day
+            # First run under account scoping: this account has no namespaced
+            # state yet, but the host may have a legacy FLAT `risk:*` record
+            # from before scoping existed. Adopt it ONCE, then immediately
+            # re-persist under this account's namespace so the legacy record
+            # stops being a shared parent.
+            #
+            # Adopted only when this account's own peak is absent, so a real
+            # per-account record is never overwritten by the flat one. NOT
+            # adopted for `active_positions`: positions belong to whichever
+            # account the broker reports, and inheriting another account's
+            # open positions would put this account's risk check on a book it
+            # does not hold.
+            if self._account and self._persistence.get(self._rkey("peak_equity")) is None:
+                self._adopt_legacy_state()
+
             self._reset_daily_if_needed()
 
             logger.info(
@@ -1188,15 +1853,30 @@ class RiskManager:
         # A-G3: read via _risk_constants at point of use — reload_risk_constants()
         # re-derives these from the live UI config; import-time bindings stay stale.
         if daily_loss_pct >= abs(_risk_constants.KILL_SWITCH_DAILY_PNL):
-            self.kill_switch.activate("AUTO_DAILY_LIMIT")
+            self.kill_switch.activate(
+                level=KillSwitchLevel.LEVEL_1,
+                reason="AUTO_DAILY_LIMIT",
+                trigger=KillSwitchTrigger.DAILY_LOSS_EXCEEDED,
+                auto_activated=True,
+            )
             logger.critical("KILL SWITCH: Daily loss limit breached (%.2f%% >= %.2f%%)", daily_loss_pct * 100, abs(_risk_constants.KILL_SWITCH_DAILY_PNL) * 100)
 
         if weekly_loss_pct >= abs(_risk_constants.KILL_SWITCH_WEEKLY_PNL):
-            self.kill_switch.activate("AUTO_WEEKLY_LIMIT")
+            self.kill_switch.activate(
+                level=KillSwitchLevel.LEVEL_2,
+                reason="AUTO_WEEKLY_LIMIT",
+                trigger=KillSwitchTrigger.WEEKLY_LOSS_EXCEEDED,
+                auto_activated=True,
+            )
             logger.critical("KILL SWITCH: Weekly loss limit breached (%.2f%% >= %.2f%%)", weekly_loss_pct * 100, abs(_risk_constants.KILL_SWITCH_WEEKLY_PNL) * 100)
 
         if self.drawdown_monitor.is_breached:
-            self.kill_switch.activate("AUTO_MAX_DRAWDOWN")
+            self.kill_switch.activate(
+                level=KillSwitchLevel.LEVEL_3,
+                reason="AUTO_MAX_DRAWDOWN",
+                trigger=KillSwitchTrigger.DRAWDOWN_EXCEEDED,
+                auto_activated=True,
+            )
             logger.critical("KILL SWITCH: Maximum drawdown breached (%.2f%% >= %.2f%%)", self.drawdown_monitor.current_drawdown * 100, _risk_constants.MAX_DRAWDOWN_PCT * 100)
 
 

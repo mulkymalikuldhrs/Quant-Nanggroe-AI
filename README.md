@@ -1,218 +1,130 @@
-# Quant Nanggroe AI — Autonomous Quant Hedge Fund
+<p align="center">
+  <img src="assets/logo.png" width="880" alt="QNA Quant Nanggroe Algorithmics: top-level repository map">
+</p>
 
-> **Autonomous Quantitative Hedge Fund — Institutional Grade**
-> **Self-Aware · Self-Correct · Self-Evolve · Self-Fine-Tune · Self-Evaluate**
-> *"Mesin uang autonomous, jalan tanpa Hermes, optionally assisted."* — Mulky Malikul Dhaher
+<h1 align="center">QNA — Quant Nanggroe Algorithmics</h1>
+
+<p align="center"><em>Quantitative research and algorithmic-systems platform in reconstruction. Measured state, not a readiness claim.</em></p>
+
+<p align="center">
+  <img alt="capital: NO-GO" src="https://img.shields.io/badge/capital-NO--GO-f87171">
+  <img alt="python tests: 3646 passed" src="https://img.shields.io/badge/python%20tests-3646%20passed-22c55e">
+  <img alt="rust tests: 162 last measured, 165 authored" src="https://img.shields.io/badge/rust%20tests-162%20last%20measured%20%2F%20165%20authored-d97706">
+  <img alt="version 8.2.0" src="https://img.shields.io/badge/version-8.2.0-38bdf8">
+</p>
+
+> **Capital gate.** No validated edge exists. Live capital is **NO-GO**, enforced in code, until the evidence thresholds in `CANONICAL.md` pass and the founder explicitly authorizes an account and amount. `TRUTH.md` is the only generated measurement document; policy is `CANONICAL.md`; operating rules are `AGENTS.md`.
+
+**Measured:** 2026-12-11 · **Branch:** `reconstruct_rust` · **HEAD:** `a372ad989` · **Version:** 8.2.0
 
 ---
 
-## What Is This?
+## What this repository is
 
-QNA is a **fully autonomous quantitative hedge fund platform** that runs, evolves, and optimizes itself with zero human intervention. It's not a trading bot — it's a **living financial organism**.
+QNA is a quantitative research and algorithmic-systems workspace: a Python runtime for data intake, research, strategy signals, backtesting, risk, execution and reconciliation; a Next.js operator dashboard and Electron wrapper; and a selective Rust reconstruction of measured components.
 
-### Core Capabilities
+Every strategy emits a `StrategySignal` only. Strategies never place orders, set risk limits, or promote themselves. Every order path passes the sanctioned execution gateway. Missing, stale, ambiguous, or unverified evidence means **DENY**.
 
-| Capability | Module | Status |
+## Measured state (2026-12-11)
+
+| Item | Measurement | Evidence |
 |---|---|---|
-| **Self-Aware** | `engine/autonomous_self_loop.py` | Reflects on every run |
-| **Self-Correct** | `engine/agentic/autonomous.py` (SelfCorrection) | Records + resolves errors |
-| **Self-Evolve** | `engine/auto_retrain.py` | Walk-forward validated mutations + decay guard |
-| **Self-Fine-Tune** | `engine/auto_retrain.py` | Bayesian parameter optimization |
-| **Self-Evaluate** | `engine/agentic/strategy_evaluator.py` | Auto-disable bad performers |
-| **Auto-Registry** | `engine/registry.py` | Scans entire repo, 212 strategies registered |
-| **Candle Scheduler** | `engine/candle_scheduler.py` | Real-time M15/H1/H4/D1 candle-close watcher |
-| **Committee Voting** | `engine/agentic/committee/` | 5 specialist agents per pair + RiskAgent VETO |
-| **Causal Engine** | `engine/causal_engine.py` | COT, SMT, macro weather, DCC correlations |
-| **Trade Journal** | `engine/journal_sync.py` | MT5 deal sync → SQLite → evaluator feedback loop |
+| Python test suite | **3,646 passed, 13 skipped, 0 failed** (`tests/`) | `logs/pytest_full_2026-12-11_r4.txt` |
+| Rust workspace | **165 test functions authored across 20 crates; last measured workspace run 162 passed across 19 suites, 2026-12-10; not rerun at < 6.0 GB (ADR-009)** | `C:/qna_rust/Cargo.toml`, `STATUS_INDEX.md` |
+| Live Python | **1,561 files, 0 parse failures** | `TRUTH.md` |
+| Strategies | **116 registrations across 114 live files** | `TRUTH.md` |
+| API | **211 paths / 222 operations** (`app.openapi()`) | `quant_nanggroe/api/app.py` |
+| Dashboard | **46 pages, 47 API route files; 55 test files / 509 tests** | `TRUTH.md`, `npx tsc --noEmit`, `npx vitest run` |
+| Knowledge graph | **gate 6/6 at the last chain run; Graphify counts in `graphify-out/GRAPH_REPORT.md`** | `scripts/graph_gate.py` |
+| OOS admission | **0 of 3** strategies clear PF ≥ 1.30 and ≥ 200 trades | `data/oos_evidence/*.json` |
+| Capital | **NO-GO** — `BLOCKED_ALL`, 0 strategies admitted | `data/trading_permission.json` |
+| Journal | 146 rows in the canonical DB; **not** broker-reconciled (136 exits lack exit evidence) | `quant_nanggroe/data/qna_trade_journal.db` |
 
----
+These are measurements at the stated commit and date, not a promise that later work preserves them. Regenerate with `scripts/verify_truth.py`.
 
-## Quick Start
+## Quick start (Windows)
 
-### 1. Install
-```bash
-git clone https://codeberg.org/Dhaher-Labs/Quant-Nanggroe-AI
-cd Quant-Nanggroe-AI
-uv sync
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -e .
+$env:QNA_LIVE_TRADING = "0"
+.venv\Scripts\python.exe qna.py --help
+.venv\Scripts\python.exe -m pytest tests\ -q -p no:cacheprovider
 ```
 
-### 2. Configure
-```bash
-cp .env.example .env
-# Required: QNAI_JWT_SECRET, QNA_ADMIN_API_KEY, MT5_LOGIN, MT5_PASSWORD, MT5_SERVER
+Dashboard:
+
+```powershell
+cd dashboard
+npm ci
+npm run dev
 ```
 
-### 3. Run
-```bash
-python qna.py daemon        # Full autonomous mode (candle scheduler + agents)
-python qna.py api           # FastAPI :8000
-python qna_tray.py          # Windows tray (daemon control + dashboard)
-cd dashboard && pnpm install && pnpm dev   # Next.js dashboard :3000
+Rust:
+
+```powershell
+cd rust
+cargo test --workspace
 ```
 
----
+`QNA_LIVE_TRADING=0` is mandatory for research and tests. Never use live broker credentials or a funded account for a test.
 
-## External Dependencies
-
-All external dependencies are bundled inside `quant_nanggroe/external/`:
-
-| Package | Path | Purpose |
-|---------|------|---------|
-| **Kronos** | `external/kronos/` | Financial foundation model (AAAI 2026) — OHLCV forecast |
-| **MUE-X** | `external/mue_x/` | Evolution engine — 992 evolved strategy genes |
-| **hidden-regime** | `external/hidden_regime/` | Regime detection — trend/range/crisis classification |
-| **backtesting.py** | `external/backtesting/` | Walk-forward backtest engine |
-| **OrderFlowMap** | `external/orderflow_map/` | Orderflow visualization |
-| **smart-money-concepts** | `external/smc/` | SMC/ICT indicator library |
-
-These are loaded via relative paths from `quant_nanggroe/` — no hardcoded `E:\` for Kronos/mue_x/hidden_regime. `quant_nanggroe/engine/execution/account_discovery.py:49` still scans `E:\Program Files\MetaTrader 5` to auto-detect the live terminal (functional, documented).
-
----
-
-## System Architecture
+## Repository map
 
 ```
-qna.py daemon
-  -> candle_scheduler.py:start_candle_scheduler()
-    -> _tick_loop() — monitors MT5 ticks every 1s
-      -> _check_all_closes() — detects candle close per symbol+TF
-        -> _run_analysis(symbol, tf)
-          -> pipeline.run() — full pipeline:
-             data(stale-veto) -> signal(aggregation + CPCV allocation)
-             -> committee(5-agent vote + RiskAgent VETO)
-             -> risk(9-gate + kill switch + trailing stop)
-             -> context gate(news blackout) -> execute(duplicate-position gate)
-             -> broker truth -> journal_sync -> strategy_evaluator
-             -> Telegram notification -> WebSocket push -> dashboard live
-  -> auto_retrain.py (12h Bayesian re-tune + decay guard)
-  -> strategy_evaluator (auto-disable on low Sharpe/win-rate)
+quant_nanggroe/    Python runtime: data, research, strategies, risk, execution, API, LLM
+dashboard/         Next.js operator UI
+electron-app/      Electron desktop wrapper
+../qna_rust/       20-crate Rust workspace, a separate project (not part of this tree)
+scripts/           Gates, audits, generators, operational helpers
+tests/             Pytest suite, including safety negative controls
+config/            Runtime configuration and environment templates
+plan/              Single plan of record + executable ledger
+docs/              Active registers, runbooks, ADRs, generated graphs, archive
+data/              Runtime state and evidence (not source)
 ```
 
-### Key Modules
+## Safety model
 
-| Module | Purpose |
-|--------|---------|
-| `qna.py` | Entry point (daemon/api/status/backtest) |
-| `qna_tray.py` | Windows system tray: daemon control, dashboard links |
-| `engine/candle_scheduler.py` | Real-time candle-close multi-TF scheduler |
-| `engine/candle_events.py` | Thread->async event bus for WS candle pushes |
-| `engine/agentic/autonomous.py` | Autonomous trading pipeline (2596 lines) |
-| `engine/agentic/context_gate.py` | High-impact news blackout veto (+-30 min) |
-| `engine/agentic/committee/` | 5-agent specialist voting + RiskAgent VETO |
-| `engine/agentic/strategy_evaluator.py` | Auto-disable bad performers (Sharpe/winstreak) |
-| `engine/execution/manager.py` | Guard pipeline -> kill switch -> risk veto -> fill-status |
-| `engine/execution/signal_aggregator.py` | ONE position per symbol, fixed 0.5% risk |
-| `engine/risk/` | 9-checkpoint risk gate, trailing stop, trading profiles |
-| `engine/trade_history.py` | SQLite-backed unlimited trade history |
-| `engine/journal_sync.py` | MT5 deal sync -> trade journal -> evaluator feedback |
-| `engine/strategy_allocation.py` | CPCV per-symbol admission (fail-open unvalidated, fail-closed proven-bad) |
-| `engine/auto_retrain.py` | Autonomous Bayesian re-tune loop + decay guard |
-| `engine/causal_engine.py` | COT, SMT, macro weather, DCC, regime detection |
-| `engine/data_pipeline.py` | Finnhub news, CFTC COT, sentiment cache |
-| `engine/smc/` | Native SMC: OrderBlock/FVG/BOS/Sweep |
-
----
-
-## Dashboard
-
-Next.js 16.2.9 + React 19 + Tailwind 4 + Zustand 5 + Recharts 3 + lightweight-charts 5. **31 pages**, 11 API routes, proxied to FastAPI :8000. **High-end design** (Ethereal Glass + Asymmetrical Bento, Geist, OLED #050505, mesh purple/emerald orbs, `backdrop-blur-2xl`, `rounded-[2rem]` double-bezel, fluid island, magnetic physics, `cubic-bezier(0.32,0.72,0,1)`).
-
-| Page | Purpose |
-|------|---------|
-| `/` | Main dashboard |
-| `/trading` | Live trading view |
-| `/trading/history` | Unlimited trade history (xlsx/pdf/docx export) |
-| `/candle-monitor` | Real-time candle close events (WS LIVE) |
-| `/committee` | Per-pair agent voting + risk veto + debate |
-| `/evaluator` | Strategy evaluator + pipeline health + auto-disable |
-| `/data-pipeline` | Causal engine, COT, SMT, macro weather |
-| `/strategies` | Strategy management |
-| `/risk` | Risk management |
-| `/orderflow` | Live order book (Binance L2 data) |
-| `/config` | Configuration center |
-| `/export` | Data export |
-| `/autonomous` | Autonomous pipeline status |
-| `/memory` | Agent memory + knowledge graph |
-| `/portfolio` | Portfolio overview |
-| `/evolution` | Strategy evolution status |
-| `/vector` | **Vector arbitrage 6 modul live** (currency graph, R_ij matrix, tri-arb, manifold, euclidean mispricing σ 0.05√2, grid executor) |
-| `/settings` | **Risk fully configurable** — 9 global fields + per-symbol + per-strategy + per-regime overrides |
-
----
-
-## Tests
-
-```bash
-# Core regression (21 tests)
-set PYTHONPATH= && python -m pytest tests/test_engine/test_strategy_allocation.py tests/test_risk/test_trailing_stop_gate7.py tests/test_engine/test_signal_aggregator.py -q
-
-# Dashboard build
-cd dashboard && npx next build
-
-# Lint
-ruff check .
-
-# Type check
-mypy quant_nanggroe/ --ignore-missing-imports
-```
-
----
-
-## Project Structure
-
-```
-Quant-Nanggroe-AI/
-├── qna.py                    # Entry point (daemon/api/status/backtest)
-├── quant_nanggroe/           # Core Python package (800+ files)
-│   ├── engine/               # Trading engine
-│   │   ├── agentic/          # Autonomous pipeline + committee + evaluator
-│   │   ├── candle_scheduler.py  # Real-time scheduler
-│   │   ├── trade_history.py  # SQLite trade history
-│   │   ├── journal_sync.py   # MT5 deal sync -> journal -> evaluator
-│   │   ├── risk/             # Risk management (9 gates + kill switch)
-│   │   ├── execution/        # Order execution + signal aggregation
-│   │   ├── analytics/        # Performance analytics + scorecard
-│   │   ├── causal_engine.py  # COT/SMT/macro/regime
-│   │   ├── auto_retrain.py   # Bayesian re-tune + decay guard
-│   │   └── smc/              # Smart Money Concepts
-│   ├── api/                  # FastAPI backend (52 routes)
-│   └── connectors/           # MT5 broker
-├── dashboard/                # Next.js 16 dashboard (39 pages)
-│   └── src/app/              # Pages + API routes
-├── tests/                    # 228 test files
-├── CANONICAL.md              # Single Source of Truth
-├── CHANGELOG.md              # Version history
-└── config/                   # Configuration files
-```
-
----
-
-## Security
-
-- **Fail-closed JWT**: Refuses boot if secret is weak/default
-- **REAL-ONLY mode**: No paper trading by default (QNA_ALLOW_PAPER=1 required)
-- **Kill switch**: C5 cross-process shared state (L1 auto-expire, L2/L3 manual reset)
-- **API key auth**: All routes protected
-- **Rate limiting**: 60 req/min per IP
-- **CPCV allocation**: Fail-open for unvalidated strategies, fail-closed for proven-bad
-
----
+- **Authority is outside the agent and outside the strategy.** Agents may propose; they cannot change permissions, risk constants, kill-switch state, broker/account binding, or capital status.
+- **Fail closed.** Unreadable safety state, malformed config, unknown broker mode, or missing evidence is a refusal, not a default.
+- **Modes are explicit.** Paper, demo, shadow and live never fall back into one another.
+- **No fabricated evidence.** Unknown is not zero. Unresolved fills stay unresolved.
+- **A resumed halt still allows risk reduction** (close, reduce, cancel, tighten), never new or increasing risk.
 
 ## Documentation
 
-- `CANONICAL.md` — Single Source of Truth
-- `CHANGELOG.md` — Version history
-- `AGENTS.md` — Agent configuration
-- `CLAUDE.md` — Claude Code configuration
+| Read | For |
+|---|---|
+| `TRUTH.md` | Generated repository measurements (never hand-edited) |
+| `CANONICAL.md` | Constitutional safety, risk and capital policy |
+| `AGENTS.md` | Engineering and agent operating rules |
+| `STATUS_INDEX.md` | Dated status and correction ledger |
+| `docs/ACTIVE_DOCUMENTS.md` | Which docs are active and what they may be cited for |
+| `docs/MASTER_DOCUMENT_INDEX.md` | Repository-wide index of Markdown documents (active, evidence, subsystem, and archive) |
+| `docs/REPO_TIDY_UP_2026-12-10.md` | Current first-pass Graphify, inventory, and wiring audit with remaining work |
+| `docs/PIPELINE_AND_EXTENSION_CATALOGUE_2026-12-10.md` | CI workflows, build manifests, extensions, and pipeline-script inventory |
+| `plan/reports/DOCS_DRIFT_TIDY_2026-12-10.md` | Dated register of unallowlisted documentation path/line drift |
+| `graphify-out/GRAPH_REPORT.md` | Refreshed code graph and community report |
+| `plan/UNIFIED_MASTER_PLAN.md` | Single plan of record; not evidence |
+| `plan/qna_plan.json` | Executable task ledger (`plan/plan_lint.py`) |
+| `docs/GAPS.md` | Open defects |
+| `docs/runbooks/` | CI, deploy, kill switch, journal recovery, maintenance |
 
----
+## Current blockers (honest)
 
-**Status:** LIVE on MT5 — CANONICAL v8.0.22 | **Broker:** ValetaxIntl-Live2 (login 372044706 QNA, BAL $1,445) | **Account:** QNA | **Weekly:** 0 WIB | **Probe:** 0/32 | **CPCV:** 207 | **Launcher:** `launch.bat` (single, WIB) | **Risk:** `config/risk_config.json` (fully configurable via UI, per-symbol/per-strategy/per-regime) | **Vector:** 6 modul live | **Whole QNA follows per-symbol config** — see `CANONICAL.md` SSOT
+- **Data:** `data/cached_ohlcv/BTC-USD_1h.tradeable.csv` fails interval structure (7 holes in a 24/7 series) and its provenance is `UNVERIFIED`; it is not admissible for promotion. A venue-verified, gap-free feed is required.
+- **Strategy evidence:** 0/3 OOS candidates meet the admission thresholds. A fresh walk-forward on 2026-12-11 covered 116/116 strategies × 4 windows; 29/116 had a positive test Sharpe, best 0.4083 — a screen, not an edge. PBO has a producer (`scripts/build_oos_evidence_v2.py:pbo_across_strategies`) but no stored measurement.
+- **Quality gates:** `ruff check .` reports 38 findings; `mypy quant_nanggroe/` reports 5,969 errors in 725 files (measured 2026-12-11). Recorded, not waived.
+- **Rust front door:** Rust crates are libraries/tests; `C:/qna_rust/qna-api` has typed payloads only. No Rust server replaces the FastAPI runtime.
+- **Autonomy:** the archived self-loop orchestrator returns HTTP 501; promotion of self-improvement output to a strategy remains human-gated.
 
----
+## Direction
 
-> **SSOT:** `CANONICAL.md` v8.1.4 — BAL $1,445, weekly 0 WIB, probe 0/32, CPCV 207, launch.bat 1, manager.py WIB
+The target is a continuously running personal research-and-execution system: research → hypothesis → backtest → walk-forward/OOS → independent review → human admission → risk allocation → execution → reconciliation → journal → evaluation. Each transition needs a versioned contract, reproducible evidence, a named authority, and a rollback path. See `plan/UNIFIED_MASTER_PLAN.md`.
 
----
+## Licence and credit
 
-> **SSOT:** `CANONICAL.md` v8.1.4 — BAL $1,445, weekly 0 WIB, probe 0/32, CPCV 207, vector 6 modul live, risk per-symbol
+See [`LICENSE`](LICENSE).
+
+© 2026 Mulky Malikul Dhaher · [mulkymalikuldh@mail.com](mailto:mulkymalikuldh@mail.com)

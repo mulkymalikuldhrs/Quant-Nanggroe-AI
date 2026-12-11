@@ -120,7 +120,7 @@ def backtest_strategy(strategy_file, data):
         except TypeError:
             try:
                 instance = strategy_class(params={})
-            except:
+            except Exception:
                 return None
         
         if not hasattr(instance, 'generate_signal'):

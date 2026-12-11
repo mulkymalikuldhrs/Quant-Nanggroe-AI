@@ -9,7 +9,7 @@ All exchange implementations use CCXT as the underlying library.
 Supported Exchanges
 -------------------
 binance, okx, bybit, bitget, kraken, kucoin, gate, coinbase,
-ibkr, alpaca, mt5, paper
+ibkr, alpaca, mt5
 
 Usage
 -----
@@ -65,7 +65,6 @@ try:
 except ImportError:
     AlpacaBroker = None  # type: ignore[assignment,misc]
 
-from quant_nanggroe.exchange.paper_broker import PaperExchangeBroker
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +95,6 @@ class ExchangeCapabilities(BaseModel):
         supports_perps: Whether the exchange supports perpetual swaps.
         supports_margin: Whether the exchange supports margin trading.
         supports_websocket: Whether the exchange supports WebSocket streaming.
-        supports_paper_trading: Whether paper trading is available.
         requires_passphrase: Whether the exchange requires an API passphrase.
         max_leverage: Maximum leverage supported (1 = no leverage).
         ccxt_id: The CCXT exchange class identifier.
@@ -108,7 +106,6 @@ class ExchangeCapabilities(BaseModel):
     supports_perps: bool = False
     supports_margin: bool = False
     supports_websocket: bool = True
-    supports_paper_trading: bool = True
     requires_passphrase: bool = False
     max_leverage: float = 1.0
     ccxt_id: str = ""
@@ -267,7 +264,7 @@ class ExchangeFactory:
 
     Supports creating CCXT-backed exchange clients for major exchanges
     with automatic configuration validation and capability detection,
-    plus IBKR, Alpaca, MT5, and paper trading brokers.
+    plus IBKR, Alpaca, MT5 brokers.
 
     Usage
     -----
@@ -281,8 +278,8 @@ class ExchangeFactory:
         # Create an OKX broker with passphrase
         broker = factory.create("okx", api_key="<placeholder>", api_secret="<placeholder>", passphrase="<placeholder>")
 
-        # Create a paper broker
-        broker = factory.create("paper", initial_capital=100_000)
+        # Create a broker (no paper mode)
+        # paper broker removed — use MT5 for live trading
 
         # Check what an exchange supports
         caps = factory.get_capabilities("binance")
@@ -322,7 +319,7 @@ class ExchangeFactory:
 
         Args:
             exchange_name: Exchange identifier (e.g. ``"binance"``, ``"okx"``).
-                Use ``"paper"`` for a paper trading exchange.
+                Use ``"mt5"`` for live MetaTrader 5 trading.
             api_key: Exchange API key.
             api_secret: Exchange API secret.
             passphrase: API passphrase (required for OKX, KuCoin, Bitget, Coinbase).
@@ -331,9 +328,9 @@ class ExchangeFactory:
             rate_limit: Override rate limit for this exchange.
             timeout: Override timeout for this exchange.
             retries: Override retries for this exchange.
-            initial_capital: Initial capital for paper trading.
-            commission_rate: Commission rate for paper trading.
-            slippage_bps: Slippage in basis points for paper trading.
+            initial_capital: Initial capital (demo or live, depending on broker).
+            commission_rate: Commission rate.
+            slippage_bps: Slippage in basis points.
             extra_options: Additional CCXT options.
 
         Returns:
@@ -344,14 +341,6 @@ class ExchangeFactory:
                 or configuration is invalid.
         """
         name_lower = exchange_name.lower().strip()
-
-        # Handle paper trading
-        if name_lower == "paper":
-            return self._create_paper_broker(
-                initial_capital=initial_capital,
-                commission_rate=commission_rate,
-                slippage_bps=slippage_bps,
-            )
 
         # Handle MetaTrader 5 (no API key required — uses local MT5 terminal login)
         if name_lower in ("mt5", "metaquotes", "metatrader5"):
@@ -454,30 +443,6 @@ class ExchangeFactory:
 
         return broker
 
-    def _create_paper_broker(
-        self,
-        initial_capital: float = 100_000.0,
-        commission_rate: float = 0.001,
-        slippage_bps: float = 5.0,
-    ) -> PaperExchangeBroker:
-        """Create a paper trading exchange.
-
-        Args:
-            initial_capital: Starting capital.
-            commission_rate: Commission rate.
-            slippage_bps: Slippage in basis points.
-
-        Returns:
-            A :class:`~quant_nanggroe.exchange.paper_broker.PaperExchangeBroker`.
-        """
-        broker = PaperExchangeBroker(
-            initial_capital=initial_capital,
-            commission_rate=commission_rate,
-            slippage_bps=slippage_bps,
-        )
-        self._created_exchanges["paper"] = broker
-        return broker
-
     def _create_mt5_broker(
         self,
         login: Optional[str] = None,
@@ -494,7 +459,7 @@ class ExchangeFactory:
             login: MT5 account number (mapped to api_key).
             password: MT5 account password (mapped to api_secret).
             server: MT5 broker server name (mapped to passphrase).
-            initial_capital: Starting capital for paper-style sizing.
+            initial_capital: Starting capital.
 
         Returns:
             An :class:`~quant_nanggroe.exchange.mt5_broker.MT5Broker`.
@@ -554,7 +519,7 @@ class ExchangeFactory:
     ) -> "AlpacaBroker":  # type: ignore[name-defined]  # noqa: F821
         """Create an Alpaca broker connection.
 
-        Alpaca requires API key + secret for both paper and live trading.
+        Alpaca requires API key + secret for both demo and live trading.
 
         Args:
             api_key: Alpaca API key.
@@ -764,13 +729,24 @@ class ExchangeFactory:
                 f"Available: {sorted(AVAILABLE_CLIENTS)}",
                 exchange=exchange_name,
             )
+        # Venue knobs (market_type, product_type, base_url, ...) are read by the
+        # clients as ``config.options``. Pydantic drops unknown kwargs silently,
+        # so passing them straight through lost every one of them and the
+        # clients fell back to their defaults: route them explicitly.
+        options = dict(kwargs.pop("options", None) or {})
+        direct = {}
+        for key in ("base_url", "rate_limit", "timeout"):
+            if key in kwargs:
+                direct[key] = kwargs.pop(key)
+        options.update(kwargs)
         config = RestClientConfig(
             exchange_id=name_lower,
             api_key=api_key,
             api_secret=api_secret,
             passphrase=passphrase,
             testnet=testnet,
-            **kwargs,
+            options=options,
+            **direct,
         )
         return client_cls(config)
 
@@ -782,6 +758,56 @@ class ExchangeFactory:
             Sorted list of exchange identifiers with REST clients.
         """
         return sorted(AVAILABLE_CLIENTS)
+
+    async def discover_all_accounts(
+        self,
+        brokers: Optional[Dict[str, ExchangeInterface]] = None,
+    ) -> Dict[str, List[Dict[str, Any]]]:
+        """Discover accounts on every broker and persist them in the ledger.
+
+        Discovery is read-only and NEVER enables trading: the ledger records
+        new rows with ``tradable=False`` (see
+        ``engine.execution.account_ledger.record_discovered_accounts``). A
+        broker that raises is isolated and reported as an empty list.
+
+        Args:
+            brokers: Optional ``{name: broker}`` mapping. Defaults to the
+                exchanges this factory has already created.
+
+        Returns:
+            ``{broker_name: [account_dict, ...]}``.
+        """
+        from quant_nanggroe.engine.execution.account_ledger import (
+            record_discovered_accounts,
+        )
+
+        targets = dict(brokers) if brokers is not None else self.created_exchanges
+        discovered: Dict[str, List[Dict[str, Any]]] = {}
+        for name, broker in targets.items():
+            try:
+                accounts = await broker.discover_accounts()
+            except Exception as exc:  # discovery failure must not abort others
+                logger.warning("account discovery failed for %s: %s", name, exc)
+                accounts = []
+            rows: List[Dict[str, Any]] = []
+            for acct in accounts or []:
+                if not isinstance(acct, dict) or acct.get("login") is None:
+                    continue
+                try:
+                    login = int(acct["login"])
+                except (TypeError, ValueError):
+                    continue
+                rows.append({
+                    "login": login,
+                    "server": str(acct.get("server", "") or ""),
+                    "name": str(acct.get("name", "") or ""),
+                    "currency": acct.get("currency"),
+                    "balance": acct.get("balance"),
+                    "tradable": False,
+                })
+            record_discovered_accounts(name, rows)
+            discovered[name] = rows
+        return discovered
 
     # ------------------------------------------------------------------ #
     # Factory state

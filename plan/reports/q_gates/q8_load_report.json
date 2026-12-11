@@ -1,0 +1,32 @@
+{
+  "test_id": "loadtest-1795620969",
+  "target_url": "http://127.0.0.1:8011",
+  "start_time": "2026-11-25T15:36:09.678691+00:00",
+  "end_time": "2026-11-25T15:36:19.702495+00:00",
+  "duration_seconds": 10.02,
+  "total_requests": 1510,
+  "total_errors": 0,
+  "error_rate": 0.0,
+  "requests_per_second": 150.64,
+  "latency_p50": 10.33,
+  "latency_p90": 24.32,
+  "latency_p95": 28.86,
+  "latency_p99": 38.34,
+  "latency_mean": 12.85,
+  "latency_stdev": 7.15,
+  "latency_min": 4.95,
+  "latency_max": 64.14,
+  "throughput_mbps": 0.0895,
+  "endpoints": {
+    "/metrics": {
+      "total": 1510,
+      "successful": 1510,
+      "failed": 0,
+      "error_rate": 0.0,
+      "latency_p50": 10.325399998691864,
+      "latency_p95": 28.86219999709283,
+      "latency_mean": 12.852623907306436
+    }
+  },
+  "error_summary": {}
+}

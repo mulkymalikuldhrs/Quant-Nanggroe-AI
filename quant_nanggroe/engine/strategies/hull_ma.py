@@ -15,6 +15,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class HullMAStrategy(Strategy):
     """Hull Moving Average — smoother and faster MA."""
+    required_indicators = ["close"]
 
     name = "hull_ma"
     description = "Hull MA: smooth, responsive moving average"
@@ -58,16 +60,18 @@ class HullMAStrategy(Strategy):
             minus_dm = dn.rolling(14).mean()
             dx = np.abs(plus_dm - minus_dm) / (plus_dm + minus_dm + 1e-10)
             adx = float(dx.rolling(14).mean().iloc[-1]) if len(dx) > 14 else 0.0
-            if adx < 20.0:
-                return self._hold(f"Weak trend (ADX={adx:.1f} < 20) — stay flat", {"adx": round(adx, 2)})
-            is_buy = price > hull_val
-            strength = np.clip((adx - 20) / 30.0, 0.1, 0.95)
+            # 0..1 DI spread, not the 0..100 ADX: the old `20` threshold made
+            # this filter reject every bar.
+            if adx < 0.20:
+                return self._hold(f"Weak trend (DI spread={adx:.2f} < 0.20) — stay flat", {"adx": round(adx, 2)})
+            is_buy = c.iloc[-1] > hull_val
+            strength = float(np.clip((adx - 0.20) / 0.30, 0.1, 0.95))
             return StrategySignal(
                 strategy_name=self.name,
                 symbol=kwargs.get("symbol", ""),
                 direction=SignalDirection.BUY if is_buy else SignalDirection.SELL,
                 confidence=round(strength, 2),
-                entry_price=round(price, 6),
+                entry_price=round(c.iloc[-1], 6),
                 reasoning=f"{'Price above' if is_buy else 'Price below'} Hull MA, ADX={adx:.1f}",
                 indicators={"hull": round(hull_val, 4), "adx": round(adx, 2)},
             )

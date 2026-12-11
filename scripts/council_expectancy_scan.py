@@ -33,11 +33,11 @@ TOP = [
 ASSETS = ["BTC-USD", "ETH-USD", "SOL-USD"]
 
 def load_strategy(cls_name):
-    for m in glob.glob("quant_nanggroe/engine/strategy/strategies/*.py"):
+    for m in glob.glob("quant_nanggroe/engine/strategies/*.py"):
         name = os.path.basename(m)[:-3]
-        if name in ("base_strategy", "__init__"):
+        if name in ("base", "__init__"):
             continue
-        mod = importlib.import_module(f"quant_nanggroe.engine.strategy.strategies.{name}")
+        mod = importlib.import_module(f"quant_nanggroe.engine.strategies.{name}")
         if hasattr(mod, cls_name):
             return getattr(mod, cls_name)
     return None

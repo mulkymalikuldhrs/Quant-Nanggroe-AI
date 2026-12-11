@@ -204,6 +204,35 @@ class LLMRouter:
         self._max_consecutive_failures = 5
         self._base_cooldown_seconds = 30.0
 
+    @classmethod
+    def from_settings(cls) -> "LLMRouter":
+        """Build a router from the dashboard/CLI provider settings.
+
+        Raises ``ValueError`` when no key is configured; callers that want a
+        soft failure use :func:`get_llm_router`.
+        """
+        from quant_nanggroe.llm.provider_settings import resolve
+
+        cfg = resolve()
+        name = str(cfg["provider"]).lower()
+        provider = {
+            "anthropic": LLMProvider.ANTHROPIC,
+            "google": LLMProvider.GOOGLE,
+            "nvidia": LLMProvider.NVIDIA,
+            "nvidia_nim": LLMProvider.NVIDIA_NIM,
+            "local": LLMProvider.LOCAL,
+        }.get(name, LLMProvider.OPENAI)
+        router = cls()
+        router.add_provider(
+            ProviderConfig(
+                provider=provider,
+                api_key=cfg["api_key"],
+                base_url=cfg["base_url"],
+                models={tier: cfg["model"] for tier in ModelTier},
+            )
+        )
+        return router
+
     def add_provider(self, config: ProviderConfig) -> None:
         """Add an LLM provider configuration.
 
@@ -741,10 +770,18 @@ _default_router: LLMRouter | None = None
 
 
 def get_llm_router() -> LLMRouter:
-    """Get or create the default LLMRouter instance."""
+    """Get or create the default LLMRouter instance.
+
+    A router configured through the dashboard/CLI settings is preferred. With
+    no key configured the router stays empty; callers see the usual
+    "no providers" failure instead of an unauthenticated request.
+    """
     global _default_router
     if _default_router is None:
-        _default_router = LLMRouter()
+        try:
+            _default_router = LLMRouter.from_settings()
+        except ValueError:
+            _default_router = LLMRouter()
     return _default_router
 
 

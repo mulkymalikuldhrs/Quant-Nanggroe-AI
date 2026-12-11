@@ -1,0 +1,12 @@
+{
+  "name": "adaptive_moving_average",
+  "description": "Adaptive Moving Average strategy that dynamically adjusts its moving average period based on market volatility.",
+  "status": "unvalidated",
+  "folds": 0,
+  "description_details": "Not validated on BTC-USD daily (Yahoo): 0 OOS folds measured, status=ERROR_UNMEASURED",
+  "experiment_type": "walk-forward",
+  "data_source": "Yahoo Finance",
+  "timeframe": "1d",
+  "strategy_type": "moving_average",
+  "version": "1.0"
+}

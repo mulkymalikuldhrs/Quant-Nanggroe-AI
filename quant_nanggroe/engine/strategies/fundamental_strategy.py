@@ -15,6 +15,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +26,7 @@ class FundamentalStrategy(Strategy):
 
     Supports modes: rate_hike, cpi_surprise, ppi_surprise, employment, gdp.
     """
+    required_indicators = ["close"]
 
     name = "fundamental"
     description = "Fundamental macro: rate/CPI/PPI/employment/GDP"

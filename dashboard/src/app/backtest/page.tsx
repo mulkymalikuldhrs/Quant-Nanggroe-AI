@@ -12,8 +12,8 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { LoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { ErrorBoundary } from "@/components/shared/error-boundary";
 import { backtestApi } from "@/lib/api-client";
-import type { BacktestResult, Strategy, WalkForwardResult, TuneResult } from "@/lib/api-client";
-import { formatCurrency, formatPercent, cn } from "@/lib/utils";
+import type { Strategy } from "@/lib/api-client";
+import { cn, formatPercent } from "@/lib/utils";
 import {
   FlaskConical,
   Play,
@@ -32,24 +32,79 @@ import {
   CartesianGrid,
 } from "recharts";
 
+// ponytail: BacktestResultResponse (schemas.py:217-234) is snake_case and does
+// NOT send id/finalValue/initialCapital/drawdownCurve/monteCarlo/startDate/
+// endDate. The run POST answers with `backtest_id` (schemas.py:206-214), not
+// `id`. Every metric is declared with a 0.0 default, so a QUEUED/RUNNING poll
+// looks identical to a completed run that genuinely returned zero — metrics are
+// therefore only rendered for status === "COMPLETED".
+type McSummary = {
+  status: string;
+  method?: string;
+  num_simulations?: number;
+  trade_count?: number;
+  mean_return?: number | null;
+  median_return?: number | null;
+  p5_return?: number | null;
+  p95_return?: number | null;
+  probability_of_loss?: number | null;
+  random_seed?: number | null;
+  reason?: string | null;
+};
+
+type BacktestRun = {
+  status: string;
+  totalReturn?: number;
+  sharpe?: number;
+  maxDrawdown?: number;
+  winRate?: number;
+  totalTrades?: number;
+  equityCurve: number[];
+  monteCarlo?: McSummary;
+  error?: string;
+};
+
+// A metric the backend has not measured renders as an em dash, never as 0.
+const em = (v: number | undefined, fmt: (n: number) => string) =>
+  v === undefined ? "—" : fmt(v);
+
+// ponytail: runWalkForward answers HTTP 200 with {error, status:"failed"}
+// (backtest.py:551-553) and returns per-fold rows under `windows`, not `folds`.
+// tune does the same (backtest.py:631) and reports `n_combinations_tested` /
+// `top_results` with `total_return`/`num_trades` per row (backtest.py:613-628)
+// — `n_evaluated`, `results`, `return_pct`, `max_dd` and `win_rate` do not exist.
+type BfRow = { rank?: number; params?: Record<string, unknown>; sharpe?: number; totalReturn?: number; numTrades?: number };
+type BfTune = { evaluated?: number; results: BfRow[] };
+type BfWfFold = { fold: number; isSharpe?: number; oosSharpe?: number; isReturn?: number; oosReturn?: number };
+type BfWf = { nFolds?: number; meanIsSharpe?: number; meanOosSharpe?: number; folds: BfWfFold[] };
+
+// A 200 response can still be an error body — narrow rather than assert a shape.
+const btError = (v: unknown): string | null => {
+  if (v && typeof v === "object" && "error" in v && typeof v.error === "string") return v.error;
+  return null;
+};
+
 function BacktestContent() {
-  const [symbol, setSymbol] = useState("AAPL");
+  const [symbol, setSymbol] = useState("EURUSD");
   const [strategy, setStrategy] = useState("momentum_alpha");
   const [startDate, setStartDate] = useState("2023-01-01");
   const [endDate, setEndDate] = useState("2024-01-01");
   const [isRunning, setIsRunning] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [result, setResult] = useState<BacktestResult | null>(null);
+  // ponytail: the backend reports run STATUS, never a percentage. The old
+  // `progress` state was a setInterval adding 2% every 60ms — pure fiction.
+  const [runStatus, setRunStatus] = useState<string | null>(null);
+  const [result, setResult] = useState<BacktestRun | null>(null);
   const [strategies, setStrategies] = useState<Strategy[]>([]);
   const [loading, setLoading] = useState(true);
-  const [engines, setEngines] = useState<string[]>([]);
+  const [engines, setEngines] = useState<string[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   
   // Walk-Forward state
-  const [wfResult, setWfResult] = useState<WalkForwardResult | null>(null);
+  const [wfResult, setWfResult] = useState<BfWf | null>(null);
   const [isRunningWF, setIsRunningWF] = useState(false);
   
   // Tune state
-  const [tuneResult, setTuneResult] = useState<TuneResult | null>(null);
+  const [tuneResult, setTuneResult] = useState<BfTune | null>(null);
   const [isRunningTune, setIsRunningTune] = useState(false);
   const [paramGrid, setParamGrid] = useState('{"lookback": [10, 20, 30], "threshold": [0.02, 0.05, 0.1]}');
 
@@ -59,7 +114,9 @@ function BacktestContent() {
       backtestApi.getEngines(),
     ]).then(([s, e]) => {
       if (s.status === "fulfilled") setStrategies(s.value);
-      if (e.status === "fulfilled") setEngines(e.value);
+      // `null` = the call failed. The header previously rendered
+      // `{engines.length || 3}` which printed "3 engines" for a dead API.
+      setEngines(e.status === "fulfilled" ? e.value : null);
       setLoading(false);
     });
   }, []);
@@ -75,38 +132,92 @@ function BacktestContent() {
         { value: "mean_rev", label: "Mean Reversion" },
       ];
 
-  const engineOptions = engines.length > 0
-    ? engines.map((e) => ({ value: e.toLowerCase().replace(/\s+/g, "_"), label: e }))
-    : [{ value: "equity_engine", label: "Equity Engine" }];
+  // F33: GET /backtest/engines (backtest.py:355-383) lists engine NAMES for
+  // introspection — it is not a selectable menu. BacktestRequest
+  // (schemas.py:193-203) has no `engine` field and _run_backtest hardcodes
+  // MarketType.EQUITY (backtest.py:166), so any selection would be discarded.
+  // The inert Select was removed rather than wired to a lie.
 
   const handleRunBacktest = async () => {
     setIsRunning(true);
-    setProgress(0);
-    const interval = setInterval(() => {
-      setProgress((prev) => {
-        if (prev >= 100) { clearInterval(interval); return 100; }
-        return prev + 2;
-      });
-    }, 60);
-
+    setResult(null);
+    setRunStatus("QUEUED");
+    setError(null);
     try {
       const data = await backtestApi.run({
         strategy, symbol, startDate, endDate, initialCapital: 100000,
       });
-      const res = await backtestApi.getResult(data.id);
-      setResult(res);
-    } catch {
-      // Backtest failed - result stays null
+      // The submit response is `backtest_id` (schemas.py:206-214); the api-client
+      // types it as `id`, which was always undefined — getResult(undefined).
+      const wire: unknown = data;
+      const id = wire !== null && typeof wire === "object" && "backtest_id" in wire && typeof wire.backtest_id === "string"
+        ? wire.backtest_id
+        : wire !== null && typeof wire === "object" && "id" in wire && typeof wire.id === "string" ? wire.id : null;
+      if (!id) {
+        setRunStatus(null);
+        setError("Backtest submitted but the API returned no run id — cannot track the run.");
+        return;
+      }
+      // The engine runs in a thread executor (backtest.py:228), so the result is
+      // QUEUED/RUNNING right after submit. Poll status until it settles; the
+      // old code fetched once and rendered that empty stub as a finished backtest.
+      const deadline = Date.now() + 120_000;
+      let settled: BacktestRun | null = null;
+      while (Date.now() < deadline) {
+        const res = await backtestApi.getResult(id) as unknown;
+        const r = (res && typeof res === "object" ? res : {}) as Record<string, unknown>;
+        const status = typeof r.status === "string" ? r.status : "UNKNOWN";
+        setRunStatus(status);
+        if (status === "COMPLETED" || status === "FAILED" || status === "NOT_FOUND") {
+          const num = (k: string) => (typeof r[k] === "number" ? r[k] as number : undefined);
+          settled = {
+            status,
+            // Only read metrics for a completed run. BacktestResultResponse
+            // defaults every metric to 0.0, so a QUEUED poll rendered as a
+            // confident "+0.00% return / 0.00 Sharpe" result.
+            totalReturn: status === "COMPLETED" ? num("total_return") : undefined,
+            sharpe: status === "COMPLETED" ? num("sharpe_ratio") : undefined,
+            maxDrawdown: status === "COMPLETED" ? num("max_drawdown") : undefined,
+            winRate: status === "COMPLETED" ? num("win_rate") : undefined,
+            totalTrades: status === "COMPLETED" ? num("total_trades") : undefined,
+            equityCurve: Array.isArray(r.equity_curve)
+              ? (r.equity_curve as unknown[]).filter((v): v is number => typeof v === "number")
+              : [],
+            monteCarlo: status === "COMPLETED" && r.monte_carlo && typeof r.monte_carlo === "object"
+              ? (r.monte_carlo as McSummary)
+              : undefined,
+            error: typeof r.error === "string" ? r.error : undefined,
+          };
+          break;
+        }
+        const { promise, resolve } = Promise.withResolvers<void>();
+        setTimeout(resolve, 1000);
+        await promise;
+      }
+      if (!settled) {
+        setError("Backtest still running after 2 minutes — the run id is " + id + ". Refresh to check its status.");
+        return;
+      }
+      if (settled.status === "FAILED") {
+        setError(`Backtest failed: ${settled.error ?? "backend reported FAILED with no message"}`);
+        return;
+      }
+      if (settled.status === "NOT_FOUND") {
+        setError(`Backtest ${id} not found on the backend.`);
+        return;
+      }
+      setResult(settled);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Backtest failed");
     } finally {
-      clearInterval(interval);
-      setProgress(100);
-      setTimeout(() => { setIsRunning(false); setProgress(0); }, 500);
+      setIsRunning(false);
     }
   };
 
   const handleRunWF = async () => {
     setIsRunningWF(true);
     setWfResult(null);
+    setError(null);
     try {
       const res = await backtestApi.runWalkForward({
         strategy,
@@ -115,9 +226,32 @@ function BacktestContent() {
         train_window: 252,
         test_window: 63,
       });
-      setWfResult(res);
-    } catch {
-      // Walk-forward failed - result stays null
+      const failure = btError(res);
+      if (failure) {
+        setError(`Walk-forward failed: ${failure}`);
+        setWfResult(null);
+        return;
+      }
+      const o = (res as unknown) as Record<string, unknown>;
+      const agg = (o.aggregate && typeof o.aggregate === "object") ? o.aggregate as Record<string, unknown> : {};
+      const num = (r: Record<string, unknown>, k: string) => (typeof r[k] === "number" ? r[k] as number : undefined);
+      setWfResult({
+        nFolds: num(o, "n_folds"),
+        meanIsSharpe: num(agg, "avg_is_sharpe"),
+        meanOosSharpe: num(agg, "avg_oos_sharpe"),
+        folds: (Array.isArray(o.windows) ? o.windows : []).map((w, i) => {
+          const r = (w && typeof w === "object" ? w : {}) as Record<string, unknown>;
+          return {
+            fold: num(r, "fold") ?? i + 1,
+            isSharpe: num(r, "is_sharpe"),
+            oosSharpe: num(r, "oos_sharpe"),
+            isReturn: num(r, "is_return"),
+            oosReturn: num(r, "oos_return"),
+          };
+        }),
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Walk-forward failed");
     } finally {
       setIsRunningWF(false);
     }
@@ -126,6 +260,7 @@ function BacktestContent() {
   const handleRunTune = async () => {
     setIsRunningTune(true);
     setTuneResult(null);
+    setError(null);
     try {
       let parsedGrid: Record<string, unknown> = {};
       try {
@@ -142,9 +277,27 @@ function BacktestContent() {
         n_windows: 3,
         top_n: 5,
       });
-      setTuneResult(res);
-    } catch {
-      // Tune failed - result stays null
+      const failure = btError(res);
+      if (failure) {
+        setError(`Auto-tune failed: ${failure}`);
+        setTuneResult(null);
+        return;
+      }
+      const o = (res as unknown) as Record<string, unknown>;
+      const num = (r: Record<string, unknown>, k: string) => (typeof r[k] === "number" ? r[k] as number : undefined);
+      const rows = (Array.isArray(o.top_results) ? o.top_results : []).map((t) => {
+        const r = (t && typeof t === "object" ? t : {}) as Record<string, unknown>;
+        return {
+          rank: num(r, "rank"),
+          params: (r.params && typeof r.params === "object") ? r.params as Record<string, unknown> : {},
+          sharpe: num(r, "sharpe"),
+          totalReturn: num(r, "total_return"),
+          numTrades: num(r, "num_trades"),
+        };
+      });
+      setTuneResult({ evaluated: num(o, "n_combinations_tested") ?? rows.length, results: rows });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Auto-tune failed");
     } finally {
       setIsRunningTune(false);
     }
@@ -161,30 +314,39 @@ function BacktestContent() {
     <div className="space-y-4 animate-slide-up">
       {/* Header */}
       <div>
-        <h1 className="text-xl font-bold text-white flex items-center gap-2">
+        <h2 className="text-xl font-bold text-white flex items-center gap-2">
           <FlaskConical className="w-5 h-5 text-blue-400" />
           Backtesting Engine
-        </h1>
+        </h2>
         <p className="text-sm text-white/40 mt-0.5">
-          {engines.length || 3} engines &bull; Monte Carlo &amp; Walk-Forward
+          {engines === null
+            ? "engine count not measured"
+            : `${engines.length} engine${engines.length === 1 ? "" : "s"}`} &bull; Walk-Forward &amp; Auto-Tune
         </p>
       </div>
+
+      {/* Error banner — silent catch removed */}
+      {error && (
+        <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          {error}
+        </div>
+      )}
 
       {/* Configuration */}
       <ChartCard title="Backtest Configuration" subtitle="Configure and run backtests">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
           <div>
             <label className="text-xs text-white/40 mb-1 block">Symbol</label>
-            <Input value={symbol} onChange={(e) => setSymbol(e.target.value)} placeholder="e.g. AAPL" />
+            <Input value={symbol} onChange={(e) => setSymbol(e.target.value)} placeholder="e.g. EURUSD" />
           </div>
           <div>
             <label className="text-xs text-white/40 mb-1 block">Strategy</label>
             <Select value={strategy} onChange={(e) => setStrategy(e.target.value)} options={strategyOptions} />
           </div>
-          <div>
-            <label className="text-xs text-white/40 mb-1 block">Engine</label>
-            <Select value="equity_engine" onChange={() => {}} options={engineOptions} />
-          </div>
+          {/* F33: the Engine Select was inert (`onChange={() => {}}`) and
+              unsendable — BacktestRequest (schemas.py:193-203) has no `engine`
+              field and _run_backtest hardcodes MarketType.EQUITY. Removed rather
+              than wired, so no control here looks live and is not. */}
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="text-xs text-white/40 mb-1 block">Start</label>
@@ -208,17 +370,22 @@ function BacktestContent() {
             {isRunning ? "Running..." : "Run Backtest"}
           </Button>
           {isRunning && (
+            /* F24: the backend exposes run STATUS, never a percentage. This
+               renders the status the API actually reported plus an indeterminate
+               bar — a fabricated "%" would be the defect, not the fix. */
             <div className="flex-1">
               <div className="h-2 bg-white/5 rounded-full overflow-hidden">
-                <div className="h-full bg-blue-500/60 rounded-full transition-all duration-300" style={{ width: `${progress}%` }} />
+                <div className="h-full w-1/3 bg-blue-500/60 rounded-full animate-pulse" />
               </div>
-              <p className="text-xs text-white/30 mt-1">{progress}% complete</p>
+              <p className="text-xs text-white/30 mt-1">
+                {runStatus ? `Backend reports: ${runStatus} — progress not reported` : "Submitting…"}
+              </p>
             </div>
           )}
         </div>
       </ChartCard>
 
-      {/* Results — guard against null while backtest hasn't run */}
+      {/* Results — the run only exists once the backend reports COMPLETED */}
       {result && (
       <Tabs defaultValue="equity">
         <TabsList>
@@ -230,65 +397,70 @@ function BacktestContent() {
 
         <TabsContent value="equity">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3">
-            <StatusCard title="Total Return" value={formatPercent(result.totalReturn)} variant="success" />
-            <StatusCard title="Sharpe Ratio" value={result.sharpe.toFixed(2)} />
-            <StatusCard title="Max Drawdown" value={`${result.maxDrawdown}%`} variant="danger" />
-            <StatusCard title="Win Rate" value={`${result.winRate}%`} />
+            {/* ponytail: total_return and win_rate arrive as FRACTIONS
+                (backtest.py:672, 681 → agents/tools/backtest.py:672-682) and
+                max_drawdown is a NEGATIVE fraction. The page wrote each with a
+                bare "%" suffix, so a 5% return printed "5.00%" from 0.05 —
+                a 100x understatement — and drawdown printed "-0.0300%". */}
+            <StatusCard title="Total Return" value={em(result.totalReturn, (v) => formatPercent(v * 100, 2, false))} variant="success" />
+            <StatusCard title="Sharpe Ratio" value={em(result.sharpe, (v) => v.toFixed(2))} />
+            <StatusCard title="Max Drawdown" value={em(result.maxDrawdown, (v) => formatPercent(Math.abs(v) * 100, 2, false))} variant="danger" />
+            <StatusCard title="Win Rate" value={em(result.winRate, (v) => formatPercent(v * 100, 1, false))} />
           </div>
-          <ChartCard title="Equity Curve" className="mt-3" glow="emerald">
-            <div className="h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={result.equityCurve}>
-                  <defs>
-                    <linearGradient id="btEquityGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
-                  <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: "rgba(255,255,255,0.3)", fontSize: 10 }} />
-                  <YAxis axisLine={false} tickLine={false} tick={{ fill: "rgba(255,255,255,0.3)", fontSize: 10 }} tickFormatter={(v) => `$${(v / 1000).toFixed(0)}K`} />
-                  <RechartsTooltip contentStyle={{ backgroundColor: "rgba(10,10,26,0.95)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "8px", fontSize: "12px" }} />
-                  <Area type="monotone" dataKey="value" stroke="#10b981" fill="url(#btEquityGrad)" strokeWidth={2} />
-                </AreaChart>
-              </ResponsiveContainer>
+          {result.equityCurve.length > 0 ? (
+            <ChartCard title="Equity Curve" className="mt-3">
+              <div className="h-72">
+                <ResponsiveContainer width="100%" height="100%">
+                  {/* equity_curve is a flat float[] (schemas.py:233) — indexed
+                      positionally, not by a date key the backend never sends. */}
+                  <AreaChart data={result.equityCurve.map((v, i) => ({ i, value: v }))}>
+                    <defs>
+                      <linearGradient id="btEquityGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
+                        <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
+                    <XAxis dataKey="i" axisLine={false} tickLine={false} tick={{ fill: "rgba(255,255,255,0.3)", fontSize: 10 }} />
+                    <YAxis axisLine={false} tickLine={false} tick={{ fill: "rgba(255,255,255,0.3)", fontSize: 10 }} tickFormatter={(v) => `$${(v / 1000).toFixed(0)}K`} />
+                    <RechartsTooltip contentStyle={{ backgroundColor: "rgba(10,10,26,0.95)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "8px", fontSize: "12px" }} />
+                    <Area type="monotone" dataKey="value" stroke="#10b981" fill="url(#btEquityGrad)" strokeWidth={2} />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </ChartCard>
+          ) : (
+            <div className="text-center py-8 text-white/30 mt-3">
+              <p>No equity curve returned</p>
+              <p className="text-xs mt-1">The run completed without an equity curve — GET /backtest/result returns equity_curve: [] for this run.</p>
             </div>
-          </ChartCard>
+          )}
         </TabsContent>
 
         <TabsContent value="drawdown">
-          <ChartCard title="Drawdown" subtitle="Peak-to-trough declines">
-            <div className="h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={result.drawdownCurve}>
-                  <defs>
-                    <linearGradient id="ddGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#ef4444" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="#ef4444" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
-                  <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: "rgba(255,255,255,0.3)", fontSize: 10 }} />
-                  <YAxis axisLine={false} tickLine={false} tick={{ fill: "rgba(255,255,255,0.3)", fontSize: 10 }} tickFormatter={(v) => `${v.toFixed(1)}%`} />
-                  <RechartsTooltip contentStyle={{ backgroundColor: "rgba(10,10,26,0.95)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "8px", fontSize: "12px" }} />
-                  <Area type="monotone" dataKey="value" stroke="#ef4444" fill="url(#ddGrad)" strokeWidth={2} />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </ChartCard>
+          {/* No backend source: BacktestResultResponse (schemas.py:217-234) does
+              not send a drawdown series. The backend would have to add a
+              `drawdown_curve: list[float]` to the response to populate this. */}
+          <div className="text-center py-12 text-white/30">
+            <p>Drawdown curve not measured</p>
+            <p className="text-xs mt-1">GET /backtest/result/{"{id}"} returns no drawdown series. Max drawdown above is the one figure the engine does compute.</p>
+          </div>
         </TabsContent>
 
         <TabsContent value="metrics">
           <ChartCard title="Performance Metrics" subtitle="Detailed backtest statistics">
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
               {[
-                { label: "Total Return", value: formatPercent(result.totalReturn), color: "text-emerald-400" },
-                { label: "Sharpe Ratio", value: result.sharpe.toFixed(2), color: "text-blue-400" },
-                { label: "Max Drawdown", value: `${result.maxDrawdown}%`, color: "text-red-400" },
-                { label: "Win Rate", value: `${result.winRate}%`, color: "text-emerald-400" },
-                { label: "Total Trades", value: result.totalTrades.toString(), color: "text-white/70" },
-                { label: "Initial Capital", value: formatCurrency(result.initialCapital), color: "text-white/70" },
-                { label: "Final Value", value: formatCurrency(result.finalValue), color: "text-emerald-400" },
+                { label: "Total Return", value: em(result.totalReturn, (v) => `${(v * 100).toFixed(2)}%`), color: "text-emerald-400" },
+                { label: "Sharpe Ratio", value: em(result.sharpe, (v) => v.toFixed(2)), color: "text-blue-400" },
+                { label: "Max Drawdown", value: em(result.maxDrawdown, (v) => `${(Math.abs(v) * 100).toFixed(2)}%`), color: "text-red-400" },
+                { label: "Win Rate", value: em(result.winRate, (v) => `${(v * 100).toFixed(1)}%`), color: "text-emerald-400" },
+                { label: "Total Trades", value: em(result.totalTrades, (v) => v.toFixed(0)), color: "text-white/70" },
+                // ponytail: initial_capital and final_value are NOT in
+                // BacktestResultResponse — the page read them off a client type
+                // describing a response shape the backend never returns.
+                { label: "Initial Capital", value: "—", color: "text-white/30" },
+                { label: "Final Value", value: "—", color: "text-white/30" },
               ].map((metric, i) => (
                 <div key={i} className="bbg-cell">
                   <p className="text-[10px] text-white/30 mb-0.5">{metric.label}</p>
@@ -300,31 +472,28 @@ function BacktestContent() {
         </TabsContent>
 
         <TabsContent value="montecarlo">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3">
-            <StatusCard title="Simulations" value={result.monteCarlo.simulations.toLocaleString()} />
-            <StatusCard title="Mean Return" value={formatPercent(result.monteCarlo.meanReturn)} variant="success" />
-            <StatusCard title="5th Percentile" value={formatPercent(result.monteCarlo.p5Return)} variant="warning" />
-            <StatusCard title="Worst Case" value={formatPercent(result.monteCarlo.worstCase)} variant="danger" />
-          </div>
-          <ChartCard title="Monte Carlo Distribution" className="mt-3" subtitle={`${result.monteCarlo.simulations.toLocaleString()} simulations`}>
-            <div className="space-y-3">
-              {[
-                { label: "Best Case", value: result.monteCarlo.bestCase, color: "#10b981" },
-                { label: "95th Percentile", value: result.monteCarlo.p95Return, color: "#34d399" },
-                { label: "Mean", value: result.monteCarlo.meanReturn, color: "#3b82f6" },
-                { label: "5th Percentile", value: result.monteCarlo.p5Return, color: "#f59e0b" },
-                { label: "Worst Case", value: result.monteCarlo.worstCase, color: "#ef4444" },
-              ].map((item, i) => (
-                <div key={i} className="flex items-center gap-3">
-                  <span className="text-xs text-white/40 w-28">{item.label}</span>
-                  <div className="flex-1 h-2 bg-white/5 rounded-full overflow-hidden">
-                    <div className="h-full rounded-full transition-all duration-1000" style={{ width: `${Math.max(5, ((item.value + 10) / 70) * 100)}%`, backgroundColor: item.color }} />
-                  </div>
-                  <span className="text-xs font-mono text-white/60 w-16 text-right">{formatPercent(item.value)}</span>
-                </div>
-              ))}
+          {/* The API now sends a measured bootstrap block, or an explicit
+              NOT_MEASURED block when the run has too few priced trades. */}
+          {result.monteCarlo?.status === "MEASURED" ? (
+            <ChartCard title="Monte Carlo" subtitle={`${result.monteCarlo.num_simulations ?? 0} bootstrap resamples of ${result.monteCarlo.trade_count ?? 0} priced trades`} className="mt-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <StatusCard title="Mean Return" value={em(result.monteCarlo.mean_return ?? undefined, (v) => formatPercent(v * 100, 2, false))} variant="success" />
+                <StatusCard title="5th Percentile" value={em(result.monteCarlo.p5_return ?? undefined, (v) => formatPercent(v * 100, 2, false))} variant="danger" />
+                <StatusCard title="95th Percentile" value={em(result.monteCarlo.p95_return ?? undefined, (v) => formatPercent(v * 100, 2, false))} />
+                <StatusCard title="P(Loss)" value={em(result.monteCarlo.probability_of_loss ?? undefined, (v) => formatPercent(v * 100, 1, false))} variant="danger" />
+              </div>
+              <p className="text-[10px] text-white/30 mt-3">
+                Returns are fractions of initial capital, bootstrapped with replacement (seed {result.monteCarlo.random_seed ?? "not recorded"}). This estimates sampling error, not future performance.
+              </p>
+            </ChartCard>
+          ) : (
+            <div className="text-center py-12 text-white/30">
+              <p>Monte Carlo not measured</p>
+              <p className="text-xs mt-1">
+                {result.monteCarlo?.reason ?? "GET /backtest/result/{id} returned no simulation block for this run."}
+              </p>
             </div>
-          </ChartCard>
+          )}
         </TabsContent>
       </Tabs>
       )}
@@ -359,11 +528,15 @@ function BacktestContent() {
             {wfResult && (
               <div className="space-y-4 mt-4">
                 <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-                  <StatusCard title="Folds" value={String(wfResult.n_folds)} />
-                  <StatusCard title="Mean IS Sharpe" value={wfResult.aggregate.mean_is_sharpe.toFixed(2)} variant="info" />
-                  <StatusCard title="Mean OOS Sharpe" value={wfResult.aggregate.mean_oos_sharpe.toFixed(2)} variant={wfResult.aggregate.mean_oos_sharpe > 0 ? "success" : "danger"} />
-                  <StatusCard title="Degradation" value={`${(wfResult.aggregate.degradation_ratio * 100).toFixed(0)}%`} variant={wfResult.aggregate.degradation_ratio < 0.3 ? "success" : "warning"} />
-                  <StatusCard title="Stability" value={`${(wfResult.stability.overall_stability * 100).toFixed(0)}%`} variant={wfResult.stability.overall_stability > 0.6 ? "success" : "warning"} />
+                  <StatusCard title="Folds" value={em(wfResult.nFolds, (v) => v.toFixed(0))} />
+                  <StatusCard title="Mean IS Sharpe" value={em(wfResult.meanIsSharpe, (v) => v.toFixed(2))} variant="info" />
+                  <StatusCard title="Mean OOS Sharpe" value={em(wfResult.meanOosSharpe, (v) => v.toFixed(2))}
+                    variant={wfResult.meanOosSharpe === undefined ? "info" : wfResult.meanOosSharpe > 0 ? "success" : "danger"} />
+                  {/* ponytail: degradation_ratio and overall_stability are not in
+                      the response — these two cards rendered a confident 0%
+                      from fields the endpoint has never sent. */}
+                  <StatusCard title="Degradation" value="—" variant="info" />
+                  <StatusCard title="Stability" value="—" variant="info" />
                 </div>
 
                 <div className="overflow-x-auto">
@@ -378,13 +551,15 @@ function BacktestContent() {
                       </tr>
                     </thead>
                     <tbody>
-                      {wfResult.folds.map((fold) => (
+                      {wfResult.folds.length === 0 ? (
+                        <tr><td colSpan={5} className="p-4 text-center text-white/30">No folds returned by this walk-forward run.</td></tr>
+                      ) : wfResult.folds.map((fold) => (
                         <tr key={fold.fold} className="border-b border-white/5">
                           <td className="p-2 text-white/70">#{fold.fold}</td>
-                          <td className="p-2 text-right font-mono text-emerald-400">{fold.is_sharpe.toFixed(2)}</td>
-                          <td className="p-2 text-right font-mono text-blue-400">{fold.oos_sharpe.toFixed(2)}</td>
-                          <td className="p-2 text-right font-mono text-emerald-400">{(fold.is_return * 100).toFixed(1)}%</td>
-                          <td className="p-2 text-right font-mono text-blue-400">{(fold.oos_return * 100).toFixed(1)}%</td>
+                          <td className="p-2 text-right font-mono text-emerald-400">{em(fold.isSharpe, (v) => v.toFixed(2))}</td>
+                          <td className="p-2 text-right font-mono text-blue-400">{em(fold.oosSharpe, (v) => v.toFixed(2))}</td>
+                          <td className="p-2 text-right font-mono text-emerald-400">{em(fold.isReturn, (v) => `${(v * 100).toFixed(1)}%`)}</td>
+                          <td className="p-2 text-right font-mono text-blue-400">{em(fold.oosReturn, (v) => `${(v * 100).toFixed(1)}%`)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -427,34 +602,44 @@ function BacktestContent() {
               {tuneResult && (
                 <div className="space-y-4 mt-4">
                   <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-                    <StatusCard title="Evaluated" value={String(tuneResult.n_evaluated)} />
-                    <StatusCard title="Windows" value={String(tuneResult.n_windows)} />
-                    <StatusCard title="Best Sharpe" value={tuneResult.results.length > 0 ? tuneResult.results[0].sharpe.toFixed(2) : "—"} variant="success" />
+                    <StatusCard title="Combinations" value={em(tuneResult.evaluated, (v) => v.toFixed(0))} />
+                    {/* No backend source: /backtest/tune never reports a window
+                        count. It would have to add one to report this. */}
+                    <StatusCard title="Windows" value="—" variant="info" />
+                    <StatusCard title="Best Sharpe" value={em(tuneResult.results[0]?.sharpe, (v) => v.toFixed(2))} variant="success" />
                   </div>
 
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs">
                       <thead>
                         <tr className="border-b border-white/10">
-                          <th className="p-2 text-left text-white/40">Rank</th>
-                          <th className="p-2 text-left text-white/40">Parameters</th>
-                          <th className="p-2 text-right text-white/40">Sharpe</th>
-                          <th className="p-2 text-right text-white/40">Return</th>
-                          <th className="p-2 text-right text-white/40">Max DD</th>
-                          <th className="p-2 text-right text-white/40">Win Rate</th>
-                        </tr>
-                      </thead>
+                      <th className="p-2 text-left text-white/40">Rank</th>
+                      <th className="p-2 text-left text-white/40">Parameters</th>
+                      <th className="p-2 text-right text-white/40">Sharpe</th>
+                      <th className="p-2 text-right text-white/40">Return</th>
+                      <th className="p-2 text-right text-white/40">Trades</th>
+                      <th className="p-2 text-right text-white/40">Max DD</th>
+                      <th className="p-2 text-right text-white/40">Win Rate</th>
+                    </tr>
+                    </thead>
                       <tbody>
-                        {tuneResult.results.map((r, i) => (
+                        {tuneResult.results.length === 0 ? (
+                          <tr><td colSpan={6} className="p-4 text-center text-white/30">No combinations returned by this tune run.</td></tr>
+                        ) : tuneResult.results.map((r, i) => (
                           <tr key={i} className="border-b border-white/5">
-                            <td className="p-2 text-white/70">#{i + 1}</td>
+                            <td className="p-2 text-white/70">#{r.rank ?? i + 1}</td>
                             <td className="p-2 font-mono text-xs text-white/60">
-                              {Object.entries(r.params).map(([k, v]) => `${k}=${v}`).join(", ")}
+                              {Object.entries(r.params ?? {}).map(([k, v]) => `${k}=${v}`).join(", ")}
                             </td>
-                            <td className="p-2 text-right font-mono text-emerald-400">{r.sharpe.toFixed(2)}</td>
-                            <td className="p-2 text-right font-mono text-blue-400">{(r.return_pct * 100).toFixed(1)}%</td>
-                            <td className="p-2 text-right font-mono text-red-400">{(r.max_dd * 100).toFixed(1)}%</td>
-                            <td className="p-2 text-right font-mono text-white/70">{(r.win_rate * 100).toFixed(0)}%</td>
+                            <td className="p-2 text-right font-mono text-emerald-400">{em(r.sharpe, (v) => v.toFixed(2))}</td>
+                            {/* ponytail: top_results carries total_return and
+                                num_trades (backtest.py:619-624). return_pct,
+                                max_dd and win_rate are not in the payload — the
+                                old table multiplied undefined and printed NaN. */}
+                            <td className="p-2 text-right font-mono text-blue-400">{em(r.totalReturn, (v) => `${(v * 100).toFixed(1)}%`)}</td>
+                            <td className="p-2 text-right font-mono text-white/70">{em(r.numTrades, (v) => v.toFixed(0))}</td>
+                            <td className="p-2 text-right font-mono text-white/20">—</td>
+                            <td className="p-2 text-right font-mono text-white/20">—</td>
                           </tr>
                         ))}
                       </tbody>

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 import uuid
 from dataclasses import asdict
 from typing import Dict, List, Optional
@@ -57,7 +58,14 @@ class OrderManager:
             tmp = self._state_path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(data, f, default=str, indent=2)
-            os.replace(tmp, self._state_path)
+            for _ in range(5):
+                try:
+                    os.replace(tmp, self._state_path)
+                    break
+                except PermissionError:
+                    time.sleep(0.05)
+            else:
+                logger.warning("Failed to persist orders after retries")
         except Exception as exc:
             logger.warning("Failed to persist orders: %s", exc)
 

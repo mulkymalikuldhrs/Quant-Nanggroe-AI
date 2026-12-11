@@ -8,14 +8,23 @@ export function cn(...inputs: ClassValue[]) {
 // ── Number Formatting ─────────────────────────────────────────────
 
 export function formatCurrency(
-  value: number,
+  value: number | null | undefined,
   decimals = 2,
   prefix = "$",
 ): string {
-  if (!Number.isFinite(value)) return `${prefix}0.00`;
-
-  const abs = Math.abs(value);
-  const sign = value < 0 ? "-" : "";
+  // null/undefined means the backend did not measure this. It is NOT zero.
+  // `Number.isFinite(null)` is false, and returning `${prefix}0.00` here put a
+  // fabricated $0.00 on the dashboard for every unmeasured amount — an
+  // "unmeasured" balance reads exactly like a wiped-out account. `formatPrice`,
+  // `formatVolume` and `formatCompact` already render `—`; currency and
+  // percent must agree with them.
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return `${prefix}—`;
+  }
+  // The remaining narrowing is for the numeric comparisons below.
+  const v = value as number;
+  const abs = Math.abs(v);
+  const sign = v < 0 ? "-" : "";
 
   if (abs >= 1_000_000_000) {
     return `${sign}${prefix}${(abs / 1_000_000_000).toFixed(2)}B`;
@@ -31,50 +40,78 @@ export function formatCurrency(
 }
 
 export function formatPercent(
-  value: number,
+  value: number | null | undefined,
   decimals = 2,
   includeSign = true,
 ): string {
-  if (!Number.isFinite(value)) return "0.00%";
-
-  const prefix = includeSign && value > 0 ? "+" : "";
-  return `${prefix}${value.toFixed(decimals)}%`;
+  // Same rule as formatCurrency: an unmeasured percentage is unknown, not
+  // 0.00%. A realised 0.00% is a real number and still renders as one.
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "—";
+  }
+  const v = value as number;
+  // Round to display precision BEFORE deciding the sign. `(-0.01).toFixed(1)`
+  // is "-0.0" — a minus sign in front of a figure that rounds to zero, which
+  // reads as a small measured loss rather than "flat". A threshold on the raw
+  // value cannot catch this, because the rounding happens inside toFixed.
+  const rounded = Number(v.toFixed(decimals));
+  const display = rounded === 0 ? 0 : rounded;
+  const prefix = includeSign && display > 0 ? "+" : "";
+  return `${prefix}${display.toFixed(decimals)}%`;
 }
 
-export function formatChange(value: number): { text: string; className: string } {
-  if (value === 0 || !Number.isFinite(value)) {
+export function formatChange(
+  value: number | null | undefined,
+): { text: string; className: string } {
+  // Unmeasured is not "no change" — a neutral-coloured 0.00 says the value
+  // did not move, when in fact nobody measured it.
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return { text: "—", className: "text-neutral" };
+  }
+  const v = value as number;
+  if (v === 0) {
     return { text: "0.00", className: "text-neutral" };
   }
-  const positive = value > 0;
+  const positive = v > 0;
   return {
-    text: `${positive ? "+" : ""}${value.toFixed(2)}`,
+    text: `${positive ? "+" : ""}${v.toFixed(2)}`,
     className: positive ? "text-profit" : "text-loss",
   };
 }
 
+
 export function formatPrice(
-  price: number,
+  price: number | null | undefined,
   symbol = "$",
 ): string {
-  if (!Number.isFinite(price)) return `${symbol}—`;
-  if (price >= 1000) return `${symbol}${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  if (price >= 1) return `${symbol}${price.toFixed(2)}`;
-  return `${symbol}${price.toFixed(4)}`;
+  if (price === null || price === undefined || !Number.isFinite(price)) {
+    return `${symbol}—`;
+  }
+  const p = price as number;
+  if (p >= 1000) return `${symbol}${p.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (p >= 1) return `${symbol}${p.toFixed(2)}`;
+  return `${symbol}${p.toFixed(4)}`;
 }
 
-export function formatVolume(value: number): string {
-  if (!Number.isFinite(value)) return "—";
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
-  return value.toFixed(0);
+export function formatVolume(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "—";
+  }
+  const v = value as number;
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+  if (v >= 1_000) return `${(v / 1_000).toFixed(1)}K`;
+  return v.toFixed(0);
 }
 
-export function formatCompact(value: number): string {
-  if (!Number.isFinite(value)) return "—";
-  if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(2)}B`;
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
-  return value.toFixed(0);
+export function formatCompact(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "—";
+  }
+  const v = value as number;
+  if (v >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(2)}B`;
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
+  if (v >= 1_000) return `${(v / 1_000).toFixed(1)}K`;
+  return v.toFixed(0);
 }
 
 // ── Date Formatting ───────────────────────────────────────────────
@@ -195,4 +232,22 @@ export function winRateColor(rate: number): string {
   if (rate >= 0.6) return "text-profit";
   if (rate >= 0.4) return "text-warning";
   return "text-loss";
+}
+
+// ── Measurement Gate ───────────────────────────────────────────────
+
+/**
+ * True only for a value the backend actually sent as a finite number.
+ *
+ * This is the guard that has to run BEFORE any `.toFixed()`, any `* 100`,
+ * and any `>= 0` comparison on a field that may be absent. `null >= 0` is
+ * `true` in JavaScript and `null.toFixed(2)` throws, so a JSON null on a
+ * WebSocket or REST field reaches both a green badge and a crashed route.
+ * `Number.isFinite` alone is not enough: it is `true` for a real `0`, and it
+ * is `false` for `null` only because of the coercion — the explicit type
+ * check is what makes the intent readable and keeps `null` from sneaking
+ * through as `0`.
+ */
+export function isMeasured(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
 }

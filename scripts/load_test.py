@@ -114,7 +114,7 @@ class LoadTester:
                 status_code=resp.status_code,
                 latency_ms=latency,
                 response_size=len(resp.content),
-                error=None if resp.status_code < 500 else f"HTTP {resp.status_code}",
+                error=None if resp.status_code < 400 else f"HTTP {resp.status_code}",
             )
         except requests.exceptions.Timeout:
             return RequestResult(

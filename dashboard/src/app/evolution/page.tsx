@@ -120,6 +120,7 @@ function EvolutionContent() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [configError, setConfigError] = useState<string | null>(null);
 
   const loadAll = async () => {
     setLoading(true);
@@ -147,6 +148,7 @@ function EvolutionContent() {
   const updateConfig = async (key: string, value: string) => {
     setSaving(true);
     setSaved(false);
+    setConfigError(null);
     try {
       await apiRequest<{ success: boolean }>(`/api/evolution/config?key=${encodeURIComponent(key)}&value=${encodeURIComponent(value)}`, {
         method: "POST",
@@ -154,8 +156,14 @@ function EvolutionContent() {
       setConfig((prev) => ({ ...prev, [key]: value }));
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
-    } catch {
-      // silent
+    } catch (e: unknown) {
+      // A refused write must not look saved. Risk thresholds are deliberately
+      // not writable from the dashboard (_WRITABLE_KEYS in routes/evolution.py).
+      setConfigError(
+        e instanceof Error
+          ? `Write refused: ${e.message}`
+          : "Write refused by the backend",
+      );
     } finally {
       setSaving(false);
     }
@@ -209,8 +217,13 @@ function EvolutionContent() {
       key: "sharpe",
       header: "Sharpe",
       width: "100px",
+      // `(row.sharpe ?? 0) >= 0.5` rendered an ABSENT Sharpe RED — the same
+      // colour as a measured Sharpe below threshold. "We never measured this"
+      // is not "we measured this and it failed"; only the second one is a
+      // strategy problem. The cell already printed "—"; the colour did not
+      // agree with it.
       render: (row: StrategySnapshot) => (
-        <span className={cn("font-mono text-sm", (row.sharpe ?? 0) >= 0.5 ? "text-emerald-400" : "text-red-400")}>
+        <span className={cn("font-mono text-sm", row.sharpe == null ? "text-white/20" : row.sharpe >= 0.5 ? "text-emerald-400" : "text-red-400")}>
           {row.sharpe?.toFixed(2) ?? "—"}
         </span>
       ),
@@ -310,7 +323,7 @@ function EvolutionContent() {
             <GitBranch className="w-5 h-5 text-amber-400" />
           </div>
           <div>
-            <h1 className="text-lg font-bold text-white">Evolution</h1>
+            <h2 className="text-lg font-bold text-white">Evolution</h2>
             <p className="text-xs text-white/30">Strategy evolution loop — mutation, selection, scoring</p>
           </div>
         </div>
@@ -418,13 +431,15 @@ function EvolutionContent() {
               )}
             </CardHeader>
             <CardContent className="p-4 space-y-4">
+              {configError && (
+                <p className="text-xs text-red-300 border border-red-400/30 bg-red-500/10 rounded px-2 py-1">
+                  {configError}
+                </p>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                <ConfigField
+                <GovernedField
                   label="Drawdown Trigger (%)"
-                  value={String(config.drawdown_trigger ?? config.max_drawdown_allowed ?? "")}
-                  placeholder="5.0"
-                  onSave={(v) => updateConfig("drawdown_trigger", v)}
-                  saving={saving}
+                  value={String(config.drawdown_trigger ?? config.max_drawdown_allowed ?? "—")}
                 />
                 <ConfigField
                   label="Interval Trades"
@@ -440,28 +455,17 @@ function EvolutionContent() {
                   onSave={(v) => updateConfig("consecutive_loss", v)}
                   saving={saving}
                 />
-                <ConfigField
-                  label="Min Sharpe"
-                  value={String(config.min_sharpe ?? "")}
-                  placeholder="0.5"
-                  onSave={(v) => updateConfig("min_sharpe", v)}
-                  saving={saving}
-                />
-                <ConfigField
-                  label="Min Win Rate"
-                  value={String(config.min_win_rate ?? "")}
-                  placeholder="0.40"
-                  onSave={(v) => updateConfig("min_win_rate", v)}
-                  saving={saving}
-                />
-                <ConfigField
+                <GovernedField label="Min Sharpe" value={String(config.min_sharpe ?? "—")} />
+                <GovernedField label="Min Win Rate" value={String(config.min_win_rate ?? "—")} />
+                <GovernedField
                   label="Max Drawdown Allowed (%)"
-                  value={String(config.max_drawdown_allowed ?? "")}
-                  placeholder="15.0"
-                  onSave={(v) => updateConfig("max_drawdown_allowed", v)}
-                  saving={saving}
+                  value={String(config.max_drawdown_allowed ?? "—")}
                 />
               </div>
+              <p className="text-[11px] text-white/30">
+                Risk thresholds are human-governed and not writable from the
+                dashboard; changing them requires founder authorization.
+              </p>
             </CardContent>
           </Card>
         </TabsContent>
@@ -471,6 +475,18 @@ function EvolutionContent() {
 }
 
 // ── Config Field Sub-component ────────────────────────────────────────
+
+function GovernedField({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="space-y-1.5">
+      <label className="text-[11px] text-white/40 uppercase tracking-wider">{label}</label>
+      <div className="flex items-center gap-2">
+        <Input value={value} readOnly disabled className="h-8 text-sm font-mono" />
+        <Badge variant="default" className="text-[10px] text-white/40">governed</Badge>
+      </div>
+    </div>
+  );
+}
 
 function ConfigField({
   label,

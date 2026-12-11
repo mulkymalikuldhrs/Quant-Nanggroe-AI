@@ -1,256 +1,361 @@
-"""Market Scanner — Scan for strategy opportunities.
+"""Shadow Scanner — Shadow signal scanner for extracted strategies.
 
-Scans market data for strategy opportunities, backtests candidate
-strategies, and ranks them by expected performance.
-
-Ported from Vibe-Trading/agent/src/shadow_account/scanner.py
+Real-trade-ready: scans live market data against extracted strategy rules,
+produces shadow signals for paper validation before live admission.
 """
-
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Dict, List, Optional
 
 import numpy as np
 import pandas as pd
+
+from quant_nanggroe.engine.shadow.extractor import ExtractedRule, ExtractedStrategy, StrategyExtractor
 
 logger = logging.getLogger(__name__)
 
 
 @dataclass
-class ScanResult:
-    """Result from a market scan."""
-
+class ShadowSignal:
+    """Signal from shadow scanner."""
+    strategy_id: str
+    rule_id: str
     symbol: str
-    score: float
-    signal: str  # 'bullish', 'bearish', 'neutral'
-    strategy_match: str
+    direction: str  # 'long' or 'short'
+    entry_price: float
+    stop_loss: Optional[float]
+    take_profit: Optional[float]
     confidence: float
-    details: Dict[str, Any] = field(default_factory=dict)
+    timestamp: datetime
+    rule_text: str
 
 
 @dataclass
-class ScanConfig:
-    """Configuration for market scanning."""
-
-    min_score: float = 0.3
-    max_results: int = 20
-    lookback_periods: Tuple[int, ...] = (5, 10, 20, 50)
-    volume_threshold: float = 1.5  # Volume ratio threshold
-    momentum_threshold: float = 0.02  # 2% momentum threshold
-    volatility_window: int = 20
+class ShadowScanResult:
+    """Result of scanning a symbol against a strategy."""
+    strategy_id: str
+    symbol: str
+    signals: List[ShadowSignal]
+    scan_time: datetime
+    data_points: int
 
 
-class MarketScanner:
-    """Market Scanner.
+class ShadowScanner:
+    """Shadow signal scanner.
 
-    Scans market data for trading opportunities by analyzing:
-    - Trend strength and direction
-    - Volume anomalies
-    - Volatility regimes
-    - Support/resistance proximity
-    - Momentum signals
-
-    Ported from Vibe-Trading/agent/src/shadow_account/scanner.py
+    Takes extracted strategies and scans live market data to generate
+    paper signals for validation. No live execution — observation only.
     """
 
-    def __init__(self, config: Optional[ScanConfig] = None) -> None:
-        self._config = config or ScanConfig()
+    def __init__(self, extractor: Optional[StrategyExtractor] = None):
+        self.extractor = extractor or StrategyExtractor()
+        self._strategies: Dict[str, ExtractedStrategy] = {}
+        self._scan_history: List[ShadowScanResult] = []
 
-    def scan(
+    def register_strategy(self, strategy: ExtractedStrategy) -> None:
+        """Register an extracted strategy for scanning."""
+        self._strategies[strategy.strategy_id] = strategy
+        logger.info("Registered shadow strategy: %s (%d rules)", strategy.strategy_id, len(strategy.rules))
+
+    def register_strategy_from_text(self, text: str) -> ExtractedStrategy:
+        """Extract and register a strategy from text."""
+        strategy = self.extractor.extract(text)
+        is_valid, errors = self.extractor.validate_strategy(strategy)
+        if not is_valid:
+            logger.warning("Strategy validation failed: %s", errors)
+        self.register_strategy(strategy)
+        return strategy
+
+    def scan_symbol(
         self,
-        data: Dict[str, pd.DataFrame],
-        strategies: Optional[List[str]] = None,
-    ) -> List[ScanResult]:
-        """Scan market data for opportunities.
+        strategy_id: str,
+        symbol: str,
+        ohlcv: pd.DataFrame,
+        current_price: float,
+    ) -> ShadowScanResult:
+        """Scan a symbol against a registered strategy.
 
         Args:
-            data: Dict mapping symbol -> OHLCV DataFrame.
-            strategies: Optional list of strategy names to match.
+            strategy_id: ID of registered strategy
+            symbol: Trading symbol
+            ohlcv: DataFrame with columns [open, high, low, close, volume]
+            current_price: Current market price
 
         Returns:
-            List of ScanResult sorted by score (descending).
+            ShadowScanResult with any generated signals
         """
-        results = []
+        if strategy_id not in self._strategies:
+            return ShadowScanResult(
+                strategy_id=strategy_id,
+                symbol=symbol,
+                signals=[],
+                scan_time=datetime.now(),
+                data_points=len(ohlcv),
+            )
 
-        for symbol, df in data.items():
-            if df.empty or len(df) < self._config.lookback_periods[-1]:
-                continue
+        strategy = self._strategies[strategy_id]
+        signals: List[ShadowSignal] = []
 
-            try:
-                result = self._scan_symbol(symbol, df, strategies)
-                if result and result.score >= self._config.min_score:
-                    results.append(result)
-            except Exception as exc:
-                logger.warning("Scan failed for %s: %s", symbol, exc)
+        for rule in strategy.rules:
+            signal = self._evaluate_rule(strategy_id, rule, symbol, ohlcv, current_price)
+            if signal:
+                signals.append(signal)
 
-        # Sort by score
-        results.sort(key=lambda r: r.score, reverse=True)
-        return results[: self._config.max_results]
-
-    def _scan_symbol(
-        self,
-        symbol: str,
-        df: pd.DataFrame,
-        strategies: Optional[List[str]] = None,
-    ) -> Optional[ScanResult]:
-        """Scan a single symbol for opportunities."""
-        close = df["close"]
-        high = df["high"]
-        low = df["low"]
-        volume = df["volume"] if "volume" in df.columns else pd.Series(np.ones(len(df)), index=df.index)
-
-        # Calculate metrics
-        momentum_score = self._calc_momentum(close)
-        volume_score = self._calc_volume_anomaly(volume)
-        volatility_score = self._calc_volatility_regime(close)
-        sr_score = self._calc_support_resistance(high, low, close)
-        trend_score = self._calc_trend_strength(close)
-
-        # Composite score
-        composite = (
-            momentum_score * 0.25
-            + volume_score * 0.20
-            + volatility_score * 0.15
-            + sr_score * 0.20
-            + trend_score * 0.20
-        )
-
-        # Determine signal direction
-        if momentum_score > 0 and trend_score > 0:
-            signal = "bullish"
-        elif momentum_score < 0 and trend_score < 0:
-            signal = "bearish"
-        else:
-            signal = "neutral"
-
-        # Determine strategy match
-        strategy_match = self._match_strategy(
-            momentum_score, volume_score, volatility_score, sr_score, trend_score, strategies
-        )
-
-        # Confidence
-        confidence = min(1.0, abs(composite) * 0.5 + 0.3)
-
-        return ScanResult(
+        result = ShadowScanResult(
+            strategy_id=strategy_id,
             symbol=symbol,
-            score=composite,
-            signal=signal,
-            strategy_match=strategy_match,
-            confidence=confidence,
-            details={
-                "momentum_score": momentum_score,
-                "volume_score": volume_score,
-                "volatility_score": volatility_score,
-                "sr_score": sr_score,
-                "trend_score": trend_score,
-            },
+            signals=signals,
+            scan_time=datetime.now(),
+            data_points=len(ohlcv),
         )
 
-    def _calc_momentum(self, close: pd.Series) -> float:
-        """Calculate momentum score (-1 to 1)."""
-        if len(close) < 20:
-            return 0.0
+        self._scan_history.append(result)
+        return result
 
-        # Multi-timeframe momentum
-        mom_5d = float(close.iloc[-1] / close.iloc[-5] - 1) if len(close) >= 5 else 0
-        mom_20d = float(close.iloc[-1] / close.iloc[-20] - 1) if len(close) >= 20 else 0
-
-        score = (mom_5d * 0.6 + mom_20d * 0.4)
-        return max(-1.0, min(1.0, score / self._config.momentum_threshold))
-
-    def _calc_volume_anomaly(self, volume: pd.Series) -> float:
-        """Calculate volume anomaly score (-1 to 1)."""
-        if len(volume) < 20:
-            return 0.0
-
-        vol_ma = float(volume.rolling(20, min_periods=20).mean().iloc[-1])
-        current_vol = float(volume.iloc[-1])
-
-        if vol_ma == 0:
-            return 0.0
-
-        ratio = current_vol / vol_ma
-        if ratio > self._config.volume_threshold:
-            return min(1.0, (ratio - 1) / 2)
-        elif ratio < 1 / self._config.volume_threshold:
-            return max(-1.0, -(1 - ratio) / 2)
-        return 0.0
-
-    def _calc_volatility_regime(self, close: pd.Series) -> float:
-        """Calculate volatility regime score (0 to 1, higher = more volatile)."""
-        if len(close) < 20:
-            return 0.0
-
-        returns = close.pct_change().dropna()
-        vol = float(returns.rolling(20, min_periods=20).std().iloc[-1])
-
-        # Normalize: annualized vol > 40% is high, < 15% is low
-        annual_vol = vol * np.sqrt(252)
-        if annual_vol > 0.40:
-            return 1.0
-        elif annual_vol < 0.15:
-            return 0.2
-        else:
-            return 0.5 + (annual_vol - 0.15) / 0.25 * 0.5
-
-    def _calc_support_resistance(self, high: pd.Series, low: pd.Series, close: pd.Series) -> float:
-        """Calculate proximity to support/resistance (-1 to 1)."""
-        if len(close) < 20:
-            return 0.0
-
-        recent_high = float(high.iloc[-20:].max())
-        recent_low = float(low.iloc[-20:].min())
-        current = float(close.iloc[-1])
-
-        range_val = recent_high - recent_low
-        if range_val == 0:
-            return 0.0
-
-        position = (current - recent_low) / range_val
-
-        # Near support = bullish (+), near resistance = bearish (-)
-        if position < 0.3:
-            return 1.0 - position  # Strong buy near support
-        elif position > 0.7:
-            return -(position)  # Sell near resistance
-        return 0.0
-
-    def _calc_trend_strength(self, close: pd.Series) -> float:
-        """Calculate trend strength (-1 to 1)."""
-        if len(close) < 50:
-            return 0.0
-
-        # SMA crossover
-        sma_10 = float(close.rolling(10, min_periods=10).mean().iloc[-1])
-        sma_50 = float(close.rolling(50, min_periods=50).mean().iloc[-1]) if len(close) >= 50 else sma_10
-
-        if sma_50 == 0:
-            return 0.0
-
-        return max(-1.0, min(1.0, (sma_10 - sma_50) / sma_50 * 10))
-
-    def _match_strategy(
+    def _evaluate_rule(
         self,
-        momentum: float,
-        volume: float,
-        volatility: float,
-        sr: float,
-        trend: float,
-        strategies: Optional[List[str]] = None,
-    ) -> str:
-        """Match scan result to a strategy type."""
-        if strategies and len(strategies) > 0:
-            return strategies[0]
+        strategy_id: str,
+        rule: ExtractedRule,
+        symbol: str,
+        ohlcv: pd.DataFrame,
+        current_price: float,
+    ) -> Optional[ShadowSignal]:
+        """Evaluate a single rule against market data."""
+        if len(ohlcv) < 2:
+            return None
 
-        if momentum > 0.5 and trend > 0.3:
-            return "momentum"
-        elif abs(momentum) < 0.2 and volatility > 0.5:
-            return "breakout"
-        elif sr > 0.5:
-            return "mean_reversion"
-        elif volume > 0.5:
-            return "volume_profile"
-        else:
-            return "general"
+        # Get latest values
+        latest = ohlcv.iloc[-1]
+        prev = ohlcv.iloc[-2]
+
+        close = latest["close"]
+        high = latest["high"]
+        low = latest["low"]
+        open_ = latest["open"]
+        volume = latest["volume"]
+
+        # Check entry conditions
+        entry_met = self._check_conditions(rule.entry_conditions, ohlcv, close, high, low, open_, volume)
+        if not entry_met:
+            return None
+
+        # Calculate SL/TP from exit conditions
+        stop_loss = None
+        take_profit = None
+
+        for cond_name, cond_data in rule.exit_conditions.items():
+            value = cond_data.get("value")
+            if cond_name == "stop_loss" and value:
+                if rule.direction == "long":
+                    stop_loss = float(value)
+                else:
+                    stop_loss = float(value)
+            elif cond_name == "take_profit" and value:
+                if rule.direction == "long":
+                    take_profit = float(value)
+                else:
+                    take_profit = float(value)
+
+        # Default SL/TP if not specified (ATR-based)
+        if stop_loss is None or take_profit is None:
+            atr = self._calculate_atr(ohlcv, 14)
+            if atr:
+                if rule.direction == "long":
+                    if stop_loss is None:
+                        stop_loss = close - 2 * atr
+                    if take_profit is None:
+                        take_profit = close + 3 * atr
+                else:
+                    if stop_loss is None:
+                        stop_loss = close + 2 * atr
+                    if take_profit is None:
+                        take_profit = close - 3 * atr
+
+        return ShadowSignal(
+            strategy_id=strategy_id,
+            rule_id=rule.rule_id,
+            symbol=symbol,
+            direction=rule.direction,
+            entry_price=close,
+            stop_loss=stop_loss,
+            take_profit=take_profit,
+            confidence=rule.confidence,
+            timestamp=datetime.now(),
+            rule_text=rule.human_text,
+        )
+
+    def _check_conditions(
+        self,
+        conditions: Dict[str, Dict],
+        ohlcv: pd.DataFrame,
+        close: float,
+        high: float,
+        low: float,
+        open_: float,
+        volume: float,
+    ) -> bool:
+        """Check if all entry conditions are met."""
+        if not conditions:
+            return False
+
+        for indicator, cond_data in conditions.items():
+            operator = cond_data.get("operator", "gt")
+            value = cond_data.get("value")
+
+            if indicator == "rsi":
+                rsi = self._calculate_rsi(ohlcv, 14)
+                if rsi is None:
+                    return False
+                if operator == "lt" and rsi >= value:
+                    return False
+                if operator == "gt" and rsi <= value:
+                    return False
+
+            elif indicator in ("sma_cross_above", "sma_cross_below"):
+                period = int(value) if isinstance(value, (int, float)) else 20
+                sma = self._calculate_sma(ohlcv, period)
+                if sma is None:
+                    return False
+                prev_close = ohlcv.iloc[-2]["close"]
+                if indicator == "sma_cross_above":
+                    if not (prev_close <= sma and close > sma):
+                        return False
+                else:
+                    if not (prev_close >= sma and close < sma):
+                        return False
+
+            elif indicator == "volume_ratio":
+                avg_volume = ohlcv["volume"].rolling(20).mean().iloc[-1]
+                if avg_volume == 0:
+                    return False
+                ratio = volume / avg_volume
+                if operator == "gt" and ratio <= value:
+                    return False
+
+            elif indicator == "macd_crossover":
+                macd, signal = self._calculate_macd(ohlcv)
+                if macd is None or signal is None:
+                    return False
+                prev_macd = self._calculate_macd(ohlcv.iloc[:-1])[0]
+                if prev_macd is None:
+                    return False
+                if operator == "gt":
+                    if not (prev_macd <= signal and macd > signal):
+                        return False
+                else:
+                    if not (prev_macd >= signal and macd < signal):
+                        return False
+
+            elif indicator in ("breakout_above", "breakdown_below"):
+                level = float(value)
+                if indicator == "breakout_above" and high <= level:
+                    return False
+                if indicator == "breakdown_below" and low >= level:
+                    return False
+
+            elif indicator in ("support", "resistance"):
+                level = float(value)
+                tolerance = 0.001 * close  # 0.1% tolerance
+                if abs(close - level) > tolerance:
+                    return False
+
+        return True
+
+    def _calculate_rsi(self, ohlcv: pd.DataFrame, period: int = 14) -> Optional[float]:
+        """Calculate RSI."""
+        if len(ohlcv) < period + 1:
+            return None
+        delta = ohlcv["close"].diff()
+        gain = delta.where(delta > 0, 0).rolling(period).mean()
+        loss = -delta.where(delta < 0, 0).rolling(period).mean()
+        rs = gain / loss
+        rsi = 100 - (100 / (1 + rs))
+        return float(rsi.iloc[-1]) if not np.isnan(rsi.iloc[-1]) else None
+
+    def _calculate_sma(self, ohlcv: pd.DataFrame, period: int) -> Optional[float]:
+        """Calculate SMA."""
+        if len(ohlcv) < period:
+            return None
+        sma = ohlcv["close"].rolling(period).mean()
+        return float(sma.iloc[-1]) if not np.isnan(sma.iloc[-1]) else None
+
+    def _calculate_macd(self, ohlcv: pd.DataFrame) -> tuple[Optional[float], Optional[float]]:
+        """Calculate MACD and signal line."""
+        if len(ohlcv) < 26:
+            return None, None
+        ema12 = ohlcv["close"].ewm(span=12, adjust=False).mean()
+        ema26 = ohlcv["close"].ewm(span=26, adjust=False).mean()
+        macd_line = ema12 - ema26
+        signal_line = macd_line.ewm(span=9, adjust=False).mean()
+        return (
+            float(macd_line.iloc[-1]) if not np.isnan(macd_line.iloc[-1]) else None,
+            float(signal_line.iloc[-1]) if not np.isnan(signal_line.iloc[-1]) else None,
+        )
+
+    def _calculate_atr(self, ohlcv: pd.DataFrame, period: int = 14) -> Optional[float]:
+        """Calculate ATR."""
+        if len(ohlcv) < period + 1:
+            return None
+        high = ohlcv["high"]
+        low = ohlcv["low"]
+        close = ohlcv["close"]
+
+        tr1 = high - low
+        tr2 = abs(high - close.shift(1))
+        tr3 = abs(low - close.shift(1))
+
+        tr = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
+        atr = tr.rolling(period).mean()
+        return float(atr.iloc[-1]) if not np.isnan(atr.iloc[-1]) else None
+
+    def scan_all_symbols(
+        self,
+        strategy_id: str,
+        market_data: Dict[str, pd.DataFrame],
+        current_prices: Dict[str, float],
+    ) -> List[ShadowScanResult]:
+        """Scan all symbols against a strategy."""
+        results: List[ShadowScanResult] = []
+        for symbol, ohlcv in market_data.items():
+            if symbol in current_prices:
+                result = self.scan_symbol(strategy_id, symbol, ohlcv, current_prices[symbol])
+                results.append(result)
+        return results
+
+    def get_signals_summary(self, strategy_id: str, hours: int = 24) -> Dict:
+        """Get summary of signals for a strategy in the last N hours."""
+        cutoff = datetime.now().timestamp() - (hours * 3600)
+        recent = [r for r in self._scan_history if r.scan_time.timestamp() > cutoff and r.strategy_id == strategy_id]
+
+        total_signals = sum(len(r.signals) for r in recent)
+        long_signals = sum(1 for r in recent for s in r.signals if s.direction == "long")
+        short_signals = sum(1 for r in recent for s in r.signals if s.direction == "short")
+
+        return {
+            "strategy_id": strategy_id,
+            "hours": hours,
+            "scans": len(recent),
+            "total_signals": total_signals,
+            "long_signals": long_signals,
+            "short_signals": short_signals,
+        }
+
+
+def scan_shadow_strategies(
+    strategies_text: List[str],
+    market_data: Dict[str, pd.DataFrame],
+    current_prices: Dict[str, float],
+) -> List[ShadowScanResult]:
+    """Convenience function to extract and scan multiple strategies."""
+    scanner = ShadowScanner()
+    all_results: List[ShadowScanResult] = []
+
+    for text in strategies_text:
+        strategy = scanner.register_strategy_from_text(text)
+        results = scanner.scan_all_symbols(strategy.strategy_id, market_data, current_prices)
+        all_results.extend(results)
+
+    return all_results

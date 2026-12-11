@@ -1,9 +1,11 @@
 """Scan live strategies for vectorized entry columns."""
 import os
 import sys
+from pathlib import Path
 
-sys.path.insert(0, r"D:\repositories\Quant-Nanggroe-AI-worktree")
-os.environ["PYTHONPATH"] = r"D:\repositories\Quant-Nanggroe-AI-worktree"
+_ROOT = str(Path(__file__).resolve().parents[1])
+sys.path.insert(0, _ROOT)
+os.environ["PYTHONPATH"] = _ROOT
 import numpy as np
 import yfinance as yf
 

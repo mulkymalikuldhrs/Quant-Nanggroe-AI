@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, useCallback } from "react";
+import { applyAppearance } from "@/lib/appearance";
 
 type Theme = "dark" | "light" | "system";
 
@@ -43,11 +44,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [resolved, setResolved] = useState<"dark" | "light">("dark");
   const [mounted, setMounted] = useState(false);
 
-  // Init from storage
+  // Init from storage (+ font scale / density, applied before first content paint)
   useEffect(() => {
     const stored = getStoredTheme();
     setThemeState(stored);
     setResolved(stored === "system" ? getSystemTheme() : stored);
+    applyAppearance();
     setMounted(true);
   }, []);
 

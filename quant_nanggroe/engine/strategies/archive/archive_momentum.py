@@ -11,7 +11,6 @@ from quant_nanggroe.engine.strategies.base import (
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
 
 
-@StrategyRegistry.register
 class ArchiveMomentumStrategy(Strategy):
     """Archive wrapper for momentum strategy (pre-consolidation)."""
 

@@ -1,0 +1,7 @@
+Q9 GATE: FAIL
+  - Q9.1: status=blocked is not done/deferred
+  - Q9.1: no done_evidence
+  - Q9.2: status=blocked is not done/deferred
+  - Q9.2: no done_evidence
+  - Q9.3: status=blocked is not done/deferred
+  - Q9.3: no done_evidence

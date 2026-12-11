@@ -35,9 +35,15 @@ from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 
-# File-backed token revocation store (survives restarts)
-_REVOCATION_DIR = Path(__file__).resolve().parent.parent / "paper_state"
-_REVOCATION_FILE = _REVOCATION_DIR / "revoked_tokens.json"
+# File-backed token revocation store (survives restarts).
+# Canonical location: data/ (persisted runtime, gitignored via /data/).
+# QNA_REVOCATION_FILE overrides. Legacy paper_state/ path read once for migration.
+import os as _os
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+_REVOCATION_DIR = Path(_os.environ.get("QNA_REVOCATION_DIR", str(_REPO_ROOT / "data")))
+_REVOCATION_FILE = Path(_os.environ.get("QNA_REVOCATION_FILE", str(_REVOCATION_DIR / "revoked_tokens.json")))
+_LEGACY_REVOCATION_FILE = _REPO_ROOT / "quant_nanggroe" / "paper_state" / "revoked_tokens.json"
 
 # ---------------------------------------------------------------------------
 # Role definitions
@@ -504,17 +510,23 @@ class JWTAuth:
         Returns
         -------
         bool
+            True if the role's hierarchy level meets or exceeds the minimum.
         """
         return _ROLE_HIERARCHY.get(role, 0) >= _ROLE_HIERARCHY.get(minimum, 0)
 
     # ----- Internal -----
 
     def _load_revoked_tokens(self) -> None:
-        """Load revoked tokens from file-backed store."""
+        """Load revoked tokens from file-backed store (with legacy fallback)."""
         try:
-            if _REVOCATION_FILE.exists():
-                data = json.loads(_REVOCATION_FILE.read_text(encoding="utf-8"))
+            src = _REVOCATION_FILE
+            if not src.exists() and _LEGACY_REVOCATION_FILE.exists():
+                src = _LEGACY_REVOCATION_FILE
+            if src.exists():
+                data = json.loads(src.read_text(encoding="utf-8"))
                 self._revoked_tokens = set(data.get("revoked", []))
+                if src != _REVOCATION_FILE:
+                    self._save_revoked_tokens()  # migrate to canonical location
         except Exception:
             logger.warning("Failed to load revoked tokens from %s", _REVOCATION_FILE)
 
@@ -550,3 +562,20 @@ class JWTAuth:
 
     def __repr__(self) -> str:
         return f"JWTAuth(algorithm={self._algorithm}, revoked={len(self._revoked_tokens)})"
+
+
+def require_role(request: Any, minimum: UserRole = UserRole.TRADER) -> UserRole:
+    """Fail-closed role gate for route handlers (no hasattr escape hatch).
+
+    Reads ``request.state.user_role`` set by AuthMiddleware. Missing or
+    insufficient role raises HTTP 403 — never passes silently.
+    """
+    from fastapi import HTTPException
+
+    role = getattr(getattr(request, "state", None), "user_role", None)
+    if not isinstance(role, UserRole) or not JWTAuth.is_role_at_least(role, minimum):
+        raise HTTPException(
+            status_code=403,
+            detail=f"{minimum.value.capitalize()}+ role required",
+        )
+    return role

@@ -16,6 +16,7 @@ All checks are ENFORCED (not advisory). A single veto blocks the order.
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass
 
 from quant_nanggroe.engine.execution.base import Order
@@ -102,11 +103,44 @@ class GovernanceVetoGuard:
 
     def check(self, order: Order) -> GovernanceVetoResult:
         self._refresh_limits()
+
+        # A close, stop tighten, or pending cancel cannot add exposure. The
+        # loss-budget vetoes below exist to stop NEW risk, not to trap the
+        # operator inside an already-losing position. `reduce_only` is the
+        # order-level contract the execution gateway already uses for the same
+        # exemption; structural validation stays upstream.
+        _risk_reducing = bool((getattr(order, "metadata", None) or {}).get("reduce_only", False))
+        if _risk_reducing:
+            return GovernanceVetoResult(
+                allowed=True,
+                reason="risk-reducing order exempt from loss-budget vetoes",
+            )
+
         if self._kill_switch_active:
             return GovernanceVetoResult(
                 allowed=False,
                 reason="Kill switch is active — all trading halted",
             )
+
+        # A non-finite reading is an unmeasurable book, not a healthy one.
+        # `nan >= 0.10` and `nan <= -0.05` are both False, so a NaN silently
+        # disables ALL THREE comparisons below -- the exact fail-open the
+        # drawdown gate was hardened against at risk/manager.py:708-724. The
+        # `float(x or 0.0)` idiom upstream does not help: `float('nan')` is
+        # truthy, so NaN survives it untouched. Fail closed and name the figure.
+        for _label, _value in (
+            ("daily pnl", self._daily_pnl_pct),
+            ("weekly pnl", self._weekly_pnl_pct),
+            ("drawdown", self._current_drawdown_pct),
+        ):
+            if not math.isfinite(_value):
+                return GovernanceVetoResult(
+                    allowed=False,
+                    reason=(
+                        f"Non-finite {_label} ({_value!r}) - risk limits cannot be "
+                        f"evaluated, refusing the order rather than assuming a clean book"
+                    ),
+                )
 
         if self._daily_pnl_pct <= -self._max_daily_loss:
             return GovernanceVetoResult(
@@ -126,11 +160,6 @@ class GovernanceVetoGuard:
                 reason=f"Max drawdown breached: {self._current_drawdown_pct:.2%} >= {self._max_drawdown:.2%}",
             )
 
-        risk_per_trade = abs(order.quantity * (order.price or 0.0))
-        if risk_per_trade > 0 and risk_per_trade / self._max_risk_per_trade > 1.0:
-            return GovernanceVetoResult(
-                allowed=False,
-                reason="Per-trade risk exceeds limit",
-            )
-
+        # Per-trade sizing is owned by RiskManager.check_trade (equity-aware lot math).
+        # The old notional/limit division vetoed every priced order — removed.
         return GovernanceVetoResult(allowed=True)

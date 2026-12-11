@@ -1,10 +1,11 @@
-"""Legacy strategy engine package — most modules removed in path consolidation.
+"""Walk-forward strategy registry package.
 
-Only ``strategies`` sub-package remains as a backward-compat shim
-(``quant_nanggroe.engine.strategy.strategies``). All strategy logic lives
-in ``quant_nanggroe.engine.strategies``.
+This package contains one concern: the walk-forward metadata registry
+(``WalkForwardRegistry`` and its result/metadata types). It is not a strategy
+implementation tree; every strategy class lives in
+``quant_nanggroe.engine.strategies``.
+
+The historical ``engine.strategy.strategies`` re-export shim was removed:
+runtime importers were repointed to ``quant_nanggroe.engine.strategies`` and
+operational scripts to the same package, so no compatibility layer remains.
 """
-
-# Backward-compat: anything that was imported from this package before
-# cleanup will get the strategies shim.
-from . import strategies  # noqa: F401

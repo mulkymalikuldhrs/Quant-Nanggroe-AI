@@ -1,7 +1,7 @@
 """
 Debate Engine - Multi-agent structured investment debate system.
 
-Provides Signal, AgentOpinion, RiskMetrics, RiskManager, DebateResult, DebateEngine
+Provides Signal, AgentOpinion, RiskMetrics, DebateRiskManager, DebateResult, DebateEngine
 for conducting weighted multi-agent debates on trading decisions.
 """
 from __future__ import annotations
@@ -50,7 +50,7 @@ DEFAULT_RISK_CONFIG: Dict[str, float] = {
 }
 
 
-class RiskManager:
+class DebateRiskManager:
     """Risk manager for debate-driven trading decisions."""
 
     def __init__(self, config: Optional[Dict[str, float]] = None):
@@ -109,10 +109,10 @@ class DebateEngine:
     def __init__(
         self,
         min_agents: int = 2,
-        risk_manager: Optional[RiskManager] = None,
+        risk_manager: Optional[DebateRiskManager] = None,
     ):
         self.min_agents = min_agents
-        self.risk_manager = risk_manager or RiskManager()
+        self.risk_manager = risk_manager or DebateRiskManager()
 
     def debate(
         self,
@@ -170,7 +170,7 @@ __all__ = [
     "Signal",
     "AgentOpinion",
     "RiskMetrics",
-    "RiskManager",
+    "DebateRiskManager",
     "DebateResult",
     "DebateEngine",
 ]

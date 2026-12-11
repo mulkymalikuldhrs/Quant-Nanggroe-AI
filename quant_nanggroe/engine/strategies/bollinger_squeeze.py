@@ -14,6 +14,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class BollingerSqueezeStrategy(Strategy):
     """Bollinger Band squeeze — low vol precedes breakout."""
+    required_indicators = ["close"]
 
     name = "bollinger_squeeze"
     description = "Bollinger band squeeze: low volatility precedes breakout"

@@ -10,8 +10,9 @@ Renews all 49 documentation files based on:
 import os
 import shutil
 from datetime import datetime
+from pathlib import Path
 
-BASE = r"D:\repositories\Quant-Nanggroe-AI-worktree"
+BASE = str(Path(__file__).resolve().parents[1])
 DOCS_DIR = os.path.join(BASE, "docs")
 BACKUP_DIR = os.path.join(BASE, "docs_backup_" + datetime.now().strftime("%Y%m%d_%H%M%S"))
 

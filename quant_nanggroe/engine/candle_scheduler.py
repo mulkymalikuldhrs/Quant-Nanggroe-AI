@@ -28,6 +28,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
 
+from quant_nanggroe.utils import tool_paths
+
 logger = logging.getLogger(__name__)
 
 # ── Timeframe definitions ────────────────────────────────────────────
@@ -45,6 +47,22 @@ MT5_TF_MAP = {
     "M1": 1, "M5": 5, "M15": 15, "M30": 30,
     "H1": 16385, "H4": 16388, "D1": 16408, "W1": 32769, "MN1": 49153,
 }
+
+# T1 tick tape: quote snapshots into engine/data/tick_store.py. Throttled so
+# the 1s close-detection loop never pays per-tick cost. Disable with
+# QNA_TICK_STORE=0. Recording must NEVER break the loop (guarded at call site).
+_TICK_STORE_ON = os.environ.get("QNA_TICK_STORE", "1") == "1"
+
+# End-of-session flatten cadence (G-11). The broker's trade day rolls over
+# once per day, so a 5-minute probe is far finer than the boundary it watches
+# and costs one D1 bar read. It is NOT a clock the flatten keys off — the
+# boundary itself comes from the broker; this only decides how often we ASK.
+_SESSION_FLATTEN_INTERVAL_S: float = 300.0
+
+try:
+    _TICK_EVERY = max(1, int(os.environ.get("QNA_TICK_INTERVAL_SEC", "5")))
+except ValueError:
+    _TICK_EVERY = 5
 
 
 @dataclass
@@ -104,8 +122,18 @@ class CandleScheduler:
         self._thread: Optional[threading.Thread] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._task: Optional[asyncio.Task] = None
+        self._session_flatten_thread: Optional[threading.Thread] = None
+        self._session_flatten_stop = threading.Event()
         self._candle_states: dict[str, CandleState] = {}
         self._results: list[CycleResult] = []
+
+        # ONE KillSwitch instance for the scheduler's lifetime. The scheduled
+        # end-of-session flatten keys off the boundary it has already handled,
+        # so it must survive across runs — a fresh instance per poll would
+        # re-take the baseline forever and never flatten anything.
+        from quant_nanggroe.engine.risk.kill_switch import KillSwitch
+
+        self._session_kill_switch = KillSwitch()
         self._max_results = 500
 
     @property
@@ -127,12 +155,48 @@ class CandleScheduler:
 
     # ── Public API ──────────────────────────────────────────────────
 
+    def _start_session_flatten_thread(self) -> None:
+        """Run the session-boundary flatten in a dedicated SYNC thread.
+
+        `KillSwitch.run_session_flatten` bridges to `execute_order` with
+        `asyncio.run`, and it explicitly refuses when called under a running
+        event loop (the close would either deadlock or be fired and forgotten).
+        Calling it from `_tick_loop` therefore recorded FLATTEN_FAILED every
+        interval and closed nothing. This mirrors PipelineScheduler's thread.
+        """
+        if self._session_flatten_thread is not None and self._session_flatten_thread.is_alive():
+            return
+        self._session_flatten_stop.clear()
+
+        def _loop() -> None:
+            while not self._session_flatten_stop.wait(_SESSION_FLATTEN_INTERVAL_S):
+                try:
+                    self._session_kill_switch.run_session_flatten()
+                    self._session_kill_switch.retry_flatten_if_needed()
+                except Exception as exc:
+                    logger.error("Session flatten cycle failed: %s", exc)
+
+        self._session_flatten_thread = threading.Thread(
+            target=_loop, daemon=True, name="candle-session-flatten"
+        )
+        self._session_flatten_thread.start()
+        logger.info(
+            "Session flatten scheduled on its own thread (every %.0fs)",
+            _SESSION_FLATTEN_INTERVAL_S,
+        )
+
     def start(self) -> None:
         """Start the candle scheduler in a background daemon thread."""
         if self._running:
             logger.warning("CandleScheduler already running")
             return
+        # Cross-process lock: prevent daemon + API from both running schedulers.
+        from quant_nanggroe.utils.scheduler_lock import acquire_scheduler_lock
+        if not acquire_scheduler_lock():
+            logger.error("CandleScheduler refused to start — scheduler lock held by another process")
+            return
         self._running = True
+        self._start_session_flatten_thread()
         self._thread = threading.Thread(
             target=self._run_event_loop,
             daemon=True,
@@ -147,6 +211,9 @@ class CandleScheduler:
     def stop(self, timeout: float = 5.0) -> None:
         """Stop the scheduler gracefully."""
         self._running = False
+        self._session_flatten_stop.set()
+        if self._session_flatten_thread and self._session_flatten_thread.is_alive():
+            self._session_flatten_thread.join(timeout=timeout)
         if self._loop and not self._loop.is_closed():
             future = asyncio.run_coroutine_threadsafe(
                 self._cancel_task(), self._loop,
@@ -157,6 +224,8 @@ class CandleScheduler:
                 pass
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=timeout)
+        from quant_nanggroe.utils.scheduler_lock import release_scheduler_lock
+        release_scheduler_lock()
         logger.info("CandleScheduler stopped")
 
     # ── Event loop ──────────────────────────────────────────────────
@@ -170,6 +239,7 @@ class CandleScheduler:
             logger.exception("CandleScheduler event loop failed")
         finally:
             self._running = False
+            self._session_flatten_stop.set()
             try:
                 self._loop.close()
             except Exception:
@@ -223,34 +293,46 @@ class CandleScheduler:
         # the IPC channel — every copy_rates_from_pos then returned empty
         # ("Bar probe returning EMPTY for 64/64 pairs") and ZERO candle closes
         # were ever detected. The MetaTrader5 module is process-global.
-        try:
-            import MetaTrader5 as mt5
+        #
+        # Boot without a terminal used to set `_mt5_unavailable` and then spin
+        # on `continue` forever with `is_running` True, so the daemon watchdog
+        # never replaced it: trading and flatten silently off for the process
+        # lifetime. Wait for the terminal in THIS loop instead, and never leave
+        # a "running but disabled" state behind.
+        while self._running:
+            try:
+                import MetaTrader5 as mt5
 
-            info = mt5.account_info()
-            if info is None:
-                term = os.environ.get(
-                    "MT5_TERMINAL_PATH",
-                    r"C:\Program Files\MetaTrader 5\terminal64.exe")
-                if not mt5.initialize(path=term, timeout=15000):
-                    logger.error("MT5 initialize failed in scheduler thread — retrying in 10s")
-                    await asyncio.sleep(10)
-                    if not mt5.initialize(path=term, timeout=15000):
-                        logger.error("MT5 initialize failed again — scheduler idle")
-                        return
                 info = mt5.account_info()
-            if info:
-                logger.info("MT5 ready in scheduler thread: login=%s server=%s",
-                            info.login, info.server)
-            else:
-                logger.warning("MT5 initialized but no account info — proceeding anyway")
-        except Exception as exc:
-            logger.error("MT5 init in scheduler thread failed: %s", exc)
+                if info is None:
+                    init_kwargs = tool_paths.mt5_initialize_kwargs(15000)
+                    if not bool(mt5.initialize(**init_kwargs)):
+                        raise RuntimeError(
+                            f"mt5.initialize failed (last_error={mt5.last_error()})"
+                        )
+                    info = mt5.account_info()
+                if info is not None:
+                    logger.info(
+                        "MT5 ready in scheduler thread: login=%s server=%s",
+                        info.login, info.server,
+                    )
+                    break
+                logger.warning("MT5 initialized but no account info — retrying in 10s")
+            except Exception as exc:
+                logger.error("MT5 init in scheduler thread failed: %s — retrying in 10s", exc)
+            await asyncio.sleep(10)
+        if not self._running:
             return
 
-        # Initial discovery
-        symbols = await self._discover_symbols()
-        if not symbols:
-            logger.error("No tradable symbols found — scheduler idle")
+        # Initial discovery — retry rather than return, for the same reason:
+        # an empty discovery at boot must not permanently idle the scheduler.
+        symbols: list[str] = []
+        while self._running and not symbols:
+            symbols = await self._discover_symbols()
+            if not symbols:
+                logger.error("No tradable symbols found — retrying in 30s")
+                await asyncio.sleep(30)
+        if not self._running:
             return
 
         # Initialize candle states
@@ -280,6 +362,13 @@ class CandleScheduler:
                     reverse=True,
                 ):
                     await self._on_candle_close(sym, tf, bar_time)
+                # T1: throttled quote snapshot for the tick tape.
+                if _TICK_STORE_ON and tick_count % _TICK_EVERY == 0:
+                    try:
+                        self._record_ticks(symbols)
+                    except Exception as exc:
+                        if tick_count % (_TICK_EVERY * 60) == 0:
+                            logger.warning("Tick tape record failed: %s", exc)
             except Exception as exc:
                 now_mono = time.monotonic()
                 if now_mono - last_error_log > 300:
@@ -305,6 +394,19 @@ class CandleScheduler:
                     logger.info("JournalSync: %s", res)
                 except Exception as _je:
                     logger.warning("JournalSync failed: %s", _je)
+                # Strategy evaluator review — same cadence as journal (feeds outcomes).
+                try:
+                    from quant_nanggroe.engine.agentic.strategy_evaluator import StrategyEvaluator
+                    _report = StrategyEvaluator().review_all()
+                    _disabled = [s for s in _report if not s.get("enabled")]
+                    if _disabled:
+                        logger.warning(
+                            "EVALUATOR: %d strategy(ies) auto-disabled: %s",
+                            len(_disabled),
+                            [(s["strategy"], s["disable_reason"]) for s in _disabled],
+                        )
+                except Exception as _ev_err:
+                    logger.warning("Evaluator review failed: %s", _ev_err)
             await asyncio.sleep(self.tick_interval)
 
     def _get_broker_mt5(self):
@@ -327,6 +429,37 @@ class CandleScheduler:
         except Exception:
             pass
         return None
+
+    def _record_ticks(self, symbols: list[str]) -> int:
+        """Snapshot one quote per symbol into the T1 tick tape.
+
+        Scheduler-thread only (same MT5 handle as the close probe). Per-symbol
+        guarded: one dead symbol never blocks the rest. Returns ticks stored.
+        """
+        from quant_nanggroe.engine.data.tick_store import Tick, TickStore
+
+        store = getattr(self, "_tick_store", None)
+        if store is None:
+            store = TickStore()
+            self._tick_store = store
+        # Bare MT5 in this thread (same handle as the close probe).
+        # No broker call: broker tickers are async; this loop is sync.
+        import MetaTrader5 as mt5
+
+        now = time.time()
+        stored = 0
+        for sym in symbols:
+            try:
+                tick = mt5.symbol_info_tick(sym)
+                if tick is None:
+                    continue
+                bid, ask = float(tick.bid), float(tick.ask)
+                if bid > 0 and ask > 0:
+                    store.record_tick(Tick(sym, bid, ask, ts=now))
+                    stored += 1
+            except Exception:
+                continue
+        return stored
 
     def _check_all_closes_sync(self, symbols: list[str]) -> list[tuple[str, str, float]]:
         """Synchronous bar-time scan returning detected closes.
@@ -409,8 +542,8 @@ class CandleScheduler:
         """Discover tradable symbols from the connected MT5 terminal.
 
         Auto-detects broker suffix (.vx, .vxc, bare, etc.) by scanning
-        ALL symbols and preferring trade_mode=0 (fully tradeable) over
-        trade_mode=4 (market watch only).
+        ALL symbols. MT5 semantics: 0=DISABLED, 4=FULL — prefer
+        trade_mode>=3, skip 0 entirely (matches connectors/mt5_broker.py).
         """
         if self.symbols:
             return self.symbols
@@ -429,15 +562,15 @@ class CandleScheduler:
                     candidates.setdefault(base.upper(), []).append((s.name, s.trade_mode))
             found = []
             for base, names in candidates.items():
-                # Prefer trade_mode=0 (tradeable) over trade_mode=4 (disabled)
-                tradeable = [n for n, tm in names if tm == 0]
-                disabled = [n for n, tm in names if tm != 0]
-                if tradeable:
-                    # Among tradeable, prefer bare (no suffix)
-                    bare = [n for n in tradeable if "." not in n]
-                    found.append(bare[0] if bare else tradeable[0])
-                elif disabled:
-                    found.append(disabled[0])
+                # 0=DISABLED skip; prefer FULL/CLOSE (tm>=3); else any tm>0
+                full = [n for n, tm in names if tm >= 3]
+                partial = [n for n, tm in names if 0 < tm < 3]
+                pool = full or partial
+                if pool:
+                    # Among tradeable, prefer broker-suffixed over bare
+                    # (bare EURUSD is trade_mode=4 market-watch-only on Valetax)
+                    suffixed = [n for n in pool if "." in n]
+                    found.append(suffixed[0] if suffixed else pool[0])
             if found:
                 logger.info("CandleScheduler discovered %d symbols: %s", len(found), found)
                 return found
@@ -480,46 +613,7 @@ class CandleScheduler:
                         symbol=sym, timeframe=tf, last_close_time=0,
                     )
         logger.info("Initialized %d/%d candle states (broker=%s)",
-                     init_count, len(symbols) * len(self.timeframes), use_broker)
-
-    async def _check_all_closes(self, symbols: list[str]) -> None:
-        """Check all symbol+TF pairs for candle closes."""
-        import MetaTrader5 as mt5
-
-        now = time.time()
-        closes_detected = []
-
-        for sym in symbols:
-            for tf in self.timeframes:
-                key = f"{sym}:{tf}"
-                state = self._candle_states.get(key)
-                if state is None:
-                    continue
-
-                tf_enum = MT5_TF_MAP.get(tf, 16408)
-                try:
-                    rates = mt5.copy_rates_from_pos(sym, tf_enum, 0, 2)
-                    if not rates or len(rates) < 1:
-                        logger.debug("No rates for %s %s — MT5 returned empty", sym, tf)
-                        continue
-                    current_bar_time = float(rates[-1][0])
-                    # New candle closed if bar time changed
-                    if current_bar_time > state.last_close_time and state.last_close_time > 0:
-                        closes_detected.append((sym, tf, current_bar_time))
-                    state.last_close_time = current_bar_time
-                    state.last_check = now
-                except Exception as exc:
-                    logger.debug("Rate fetch failed %s %s: %s", sym, tf, exc)
-
-        # Process closes (higher TFs first for context)
-        for sym, tf, bar_time in sorted(
-            closes_detected,
-            key=lambda x: TIMEFRAME_SECONDS.get(x[1], 0),
-            reverse=True,
-        ):
-            await self._on_candle_close(sym, tf, bar_time)
-
-        return len(closes_detected)
+                      init_count, len(symbols) * len(self.timeframes), use_broker)
 
     async def _on_candle_close(self, symbol: str, timeframe: str, bar_time: float) -> None:
         """Handle a candle close event — run full analysis pipeline."""
@@ -697,8 +791,16 @@ class CandleScheduler:
             return signal, confidence, traded
 
         except Exception as exc:
-            logger.debug("Pipeline failed for %s %s: %s", symbol, timeframe, exc)
-            return "hold", 0.0, False
+            # Returning ("hold", 0.0, False) made a broken pipeline
+            # indistinguishable from a strategy that chose not to trade: the
+            # cycle looked successful, no alert fired, and the failure was
+            # logged at debug. The caller records CycleResult.error and logs a
+            # warning, so the failure stays visible without taking down the
+            # scheduler loop.
+            logger.warning(
+                "Pipeline failed for %s %s: %s", symbol, timeframe, exc,
+            )
+            raise
 
     def _check_mtf_alignment(
         self, tf_data: dict, primary_tf: str,
@@ -766,12 +868,28 @@ def start_candle_scheduler(
     symbols: Optional[list[str]] = None,
     timeframes: Optional[list[str]] = None,
     tick_interval: float = 1.0,
-) -> CandleScheduler:
-    """Create and start the default candle-close scheduler."""
+) -> Optional[CandleScheduler]:
+    """Create and start the default candle-close scheduler.
+
+    Acquires a process-level lock so that if another process (e.g. the API
+    with QNA_SCHEDULER_ENABLED=1) already owns the trading cycle, this
+    scheduler does NOT start (fail-closed: one scheduler, never two).
+
+    Returns ``None`` when the lock is held elsewhere; callers must not report
+    that the scheduler started.
+    """
+    from quant_nanggroe.utils.scheduler_lock import acquire_scheduler_lock
+
     global _default_scheduler
     if _default_scheduler is not None and _default_scheduler.is_running:
         logger.warning("Default candle scheduler already running")
         return _default_scheduler
+    if not acquire_scheduler_lock():
+        logger.warning(
+            "Scheduler lock held by another process — "
+            "candle scheduler NOT started to prevent duplicate execution.",
+        )
+        return None
     _default_scheduler = CandleScheduler(
         symbols=symbols,
         timeframes=timeframes,
@@ -787,6 +905,8 @@ def stop_candle_scheduler(timeout: float = 5.0) -> None:
     if _default_scheduler is not None:
         _default_scheduler.stop(timeout=timeout)
         _default_scheduler = None
+    from quant_nanggroe.utils.scheduler_lock import release_scheduler_lock
+    release_scheduler_lock()
 
 
 __all__ = [

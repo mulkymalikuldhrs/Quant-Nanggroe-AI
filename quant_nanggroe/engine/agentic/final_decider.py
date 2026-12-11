@@ -85,8 +85,20 @@ class FinalDecider:
             return _veto(Action.HOLD, "Kill switch active", ["kill_switch"])
         if risk.current_drawdown >= risk.max_drawdown:
             return _veto(Action.HOLD, f"Max drawdown {risk.max_drawdown:.0%}", ["drawdown"])
-        if risk.daily_loss_pct <= -risk.max_daily_loss_pct:
-            return _veto(Action.HOLD, f"Daily loss {risk.max_daily_loss_pct:.0%}", ["daily_loss"])
+        # `daily_loss_pct` is produced as a MAGNITUDE (abs(min(0, pnl))/peak),
+        # so it is non-negative by construction. Comparing it against a
+        # NEGATIVE threshold made the veto unfireable for every account
+        # state: 0.50 <= -0.05 is False at a 50% daily loss. This layer is
+        # documented as the "one final veto" and its output overwrites the
+        # ensemble signal, so a veto that reads as armed and cannot fire is
+        # worse than no veto at all.
+        #
+        # The threshold itself is unchanged (0.05 is still 5%). Only the
+        # comparison is corrected to match the sign the producer emits.
+        if risk.daily_loss_pct >= risk.max_daily_loss_pct:
+            return _veto(Action.HOLD, f"Daily loss {risk.daily_loss_pct:.1%}>={risk.max_daily_loss_pct:.1%}", ["daily_loss"])
+        if risk.weekly_loss_pct >= risk.max_weekly_loss_pct:
+            return _veto(Action.HOLD, f"Weekly loss {risk.weekly_loss_pct:.1%}>={risk.max_weekly_loss_pct:.1%}", ["weekly_loss"])
         regime_mult = _REGIME_VETO_MAP.get(regime.regime.lower(), 0.3)
         if regime_mult < self.min_regime_compat:
             return _veto(Action.HOLD, f"Regime {regime.regime} blocked", ["regime"])
@@ -99,12 +111,65 @@ class FinalDecider:
             return _veto(Action.HOLD, "Max exposure", ["exposure"])
         if portfolio.position_count >= portfolio.max_positions:
             return _veto(Action.HOLD, "Max positions", ["positions"])
+        # This block never computed anything. The original import was
+        #   from quant_nanggroe.engine.kelly.base import KellyMethod, KellyParameters, compute_kelly
+        # and engine/kelly/base.py has no compute_kelly -- it holds KellyMethod,
+        # KellyParameters, KellyResult and an abstract BaseKelly. So the import
+        # raised on every decision and the handler below substituted a FLAT 2%
+        # fraction. That flat number was the position size for every trade this
+        # decider approved, produced by an except clause rather than by Kelly,
+        # with nothing logged.
+        #
+        # The working implementation is engine.risk.kelly.KellyCriterion, whose
+        # result exposes optimal_fraction / adjusted_fraction -- not `f_star`.
+        # Engine KellyParameters is a different dataclass: win_rate, avg_win,
+        # avg_loss, max_loss, confidence, volatility.
+        #
+        # BEHAVIOUR CHANGE, measured 2026-10-01, stated deliberately:
+        # this block used to hand every approved trade a flat 2% fraction.
+        # Real Kelly returns 0 whenever win_rate**1.5 sits below the breakeven
+        # (1/3), because edge = p*b - (1-p) goes negative. Measured:
+        #
+        #     confidence 0.20 -> win_rate 0.089 -> adjusted 0.000000 -> kf 0.0000
+        #     confidence 0.46 -> win_rate 0.312 -> adjusted 0.000000 -> kf 0.0000
+        #     confidence 0.80 -> win_rate 0.716 -> adjusted 0.286656 -> kf 0.0100
+        #
+        # So for any confidence below ~0.48 this vetoes the trade outright where
+        # it previously sized one. That is the correct reading of the inputs
+        # -- confidence**1.5 was always a probability ESTIMATE being fed to a
+        # sizing formula, and 0.46**1.5 simply is not an edge -- but it is a
+        # real change in what gets traded, so it is written down here rather
+        # than discovered later from a quiet P&L series.
+        #
+        # The min(kf, 0.01) cap binds only on the high-confidence branch, where
+        # Kelly returns 0.10-0.29, i.e. 10x-29x the cap. On that branch the
+        # trade is genuinely Kelly-sized and then deliberately clipped to 1%.
         try:
-            from quant_nanggroe.engine.kelly.base import KellyMethod, KellyParameters, compute_kelly
-            kp = KellyParameters(win_rate=best.confidence**1.5, avg_win=0.02, avg_loss=0.01, fraction=0.0025, max_drawdown=risk.max_drawdown, current_drawdown=risk.current_drawdown)
-            kf = compute_kelly(kp, method=KellyMethod.FRACTIONAL).f_star * regime_mult
-            kf = min(kf, 0.01)
-        except Exception:
+            from quant_nanggroe.engine.risk.kelly import (
+                KellyCriterion,
+                KellyMethod,
+                KellyParameters,
+            )
+            kp = KellyParameters(
+                win_rate=best.confidence**1.5,
+                avg_win=0.02,
+                avg_loss=0.01,
+                confidence=best.confidence,
+            )
+            kelly = KellyCriterion().calculate_kelly(
+                kp, method=KellyMethod.FRACTIONAL_KELLY
+            )
+            kf = min(float(kelly.adjusted_fraction) * regime_mult, 0.01)
+        except Exception as exc:
+            # Still falls back to a flat fraction, but now says so. The old bare
+            # `except Exception` made a broken Kelly path indistinguishable from
+            # a deliberate default -- which is how a flat 2% came to look like a
+            # computed Kelly number for months.
+            logger.warning(
+                "Kelly sizing unavailable (%s); using flat 0.02 fraction. "
+                "This is NOT a Kelly fraction.",
+                exc,
+            )
             kf = 0.02 * regime_mult
         pct = min(kf, portfolio.max_exposure - portfolio.total_exposure)
         slp, tpp = 0.0, 0.0

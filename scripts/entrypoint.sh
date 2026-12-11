@@ -5,6 +5,19 @@
 # =============================================================
 set -euo pipefail
 
+# Fail before migrations if the API cannot boot anyway. Keep this identical to
+# the check in quant_nanggroe/api/app.py (weak values are refused there too).
+if [ -z "${QNAI_JWT_SECRET:-}" ]; then
+    echo "ERROR: QNAI_JWT_SECRET is not set"
+    exit 1
+fi
+case "${QNAI_JWT_SECRET}" in
+    "__UNSET_QNAI_JWT_SECRET__"|"change-me-in-production"|"qna-local-jwt-secret-change-me")
+        echo "ERROR: QNAI_JWT_SECRET holds a known placeholder"
+        exit 1
+        ;;
+esac
+
 echo "╔══════════════════════════════════════════════════════════╗"
 echo "║   Quant-Nanggroe-AI — Container Starting               ║"
 echo "╚══════════════════════════════════════════════════════════╝"

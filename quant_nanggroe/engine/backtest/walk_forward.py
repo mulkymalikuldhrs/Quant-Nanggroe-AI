@@ -344,11 +344,13 @@ class WalkForwardAnalyzer:
         embargo: int = 5,
         **kwargs: Any,
     ) -> Dict[str, Any]:
-        """Run walk-forward with per-fold strategy re-fitting.
+        """Run walk-forward with a fresh strategy instance for each fold.
 
-        Unlike :meth:`analyze`, this method re-instantiates and re-fits the
-        strategy on each training fold, eliminating lookahead bias from
-        pre-computed signals.
+        Signals are generated bar-by-bar from each fold's data, avoiding
+        pre-computed full-sample signals. If the strategy implements a ``fit``
+        method, it is called on the training fold before signal generation
+        (per-fold refit). Stateless strategies (no ``fit``) are unaffected and
+        use frozen ``strategy_params``.
 
         Args:
             prices: Price data with DatetimeIndex.
@@ -383,6 +385,7 @@ class WalkForwardAnalyzer:
                 "windows": [], "aggregate": {}, "degradation_stats": {},
                 "stability": WalkForwardStability(), "mode": self.mode,
                 "oos_equity_curve": pd.Series(dtype=float),
+                "per_fold_fit": [],
             }
 
         windows: List[WalkForwardResult] = []
@@ -390,6 +393,7 @@ class WalkForwardAnalyzer:
         oos_sharpes: List[float] = []
         oos_trade_counts: List[int] = []  # ponytail: per-fold trade count for return-per-trade
         oos_equity_parts: List[pd.Series] = []
+        fit_records: List[Dict[str, Any]] = []  # what each fold was fitted on
 
         start = 0
         fold = 0
@@ -423,8 +427,22 @@ class WalkForwardAnalyzer:
 
             try:
                 strategy = strategy_class(**params)
+                # Per-fold refit on THIS fold's purged training window. The
+                # window is passed explicitly; the strategy never sees the
+                # full series, so a fold cannot be trained on its test bars.
+                fitted, fit_reason = self._fit_strategy_on_fold(
+                    strategy, train_prices, label=f"fold {fold}")
+                if not fitted:
+                    logger.warning(
+                        "Fold %d fit() failed (%s) — dropping the fold; an "
+                        "unfitted fold must not be recorded as trained",
+                        fold, fit_reason)
+                    start += self.test_window + embargo
+                    continue
                 train_signals = self._generate_strategy_signals(strategy, train_prices)
                 test_signals = self._generate_strategy_signals(strategy, test_prices)
+                fit_records.append(
+                    self._fold_fit_record(f"fold {fold}", train_prices))
             except Exception as e:
                 logger.warning("Fold %d strategy execution failed: %s", fold, e)
                 start += self.test_window + embargo
@@ -492,6 +510,47 @@ class WalkForwardAnalyzer:
             "mode": self.mode,
             "oos_equity_curve": oos_equity_curve,
             "n_folds": fold,
+            "per_fold_fit": fit_records,
+        }
+
+    @staticmethod
+    def _fit_strategy_on_fold(
+        strategy: Any,
+        fit_prices: pd.DataFrame,
+        *,
+        label: str,
+    ) -> tuple[bool, Optional[str]]:
+        """Fit ``strategy`` on an EXPLICIT in-sample window.
+
+        The fit window is an argument, never module state and never the full
+        series: callers pass the fold's own (already purged) training slice,
+        so a fold cannot be trained on bars it is later tested on.
+
+        Returns ``(ok, reason)``. ``ok`` is True for stateless strategies that
+        expose no ``fit`` hook -- there is nothing to train. A ``fit`` that
+        raises leaves the strategy untrained; an untrained fold is not a
+        trained fold, so the caller must drop it rather than proceed on frozen
+        parameters and record the result as fitted.
+        """
+        fit = getattr(strategy, "fit", None)
+        if not callable(fit):
+            return True, None
+        if fit_prices is None or len(fit_prices) == 0:
+            return False, f"{label}: empty fit window"
+        try:
+            fit(fit_prices)
+        except Exception as exc:  # noqa: BLE001 - surfaced as a fold fault
+            return False, f"{label}: {type(exc).__name__}: {exc}"
+        return True, None
+
+    @staticmethod
+    def _fold_fit_record(label: str, fit_prices: pd.DataFrame) -> Dict[str, Any]:
+        """Audit record of WHAT a fold was fitted on (not merely that it was)."""
+        return {
+            "fold": label,
+            "fit_start": fit_prices.index[0],
+            "fit_end": fit_prices.index[-1],
+            "n_fit_bars": len(fit_prices),
         }
 
     @staticmethod
@@ -581,13 +640,20 @@ class WalkForwardAnalyzer:
         params: Dict[str, Any],
         **kwargs: Any,
     ) -> Dict[str, Any]:
-        """CPCV with per-combination strategy refit — no lookahead.
+        """CPCV with a fresh, PER-FOLD-FITTED instance for each combination.
 
-        Splits bars into ``n_groups``; for EVERY combination of
-        ``n_test_groups`` held-out groups: refits the strategy on the
-        remaining (purged) bars, generates signals bar-by-bar on test bars
-        only, and backtests the OOS slice. Returns one WalkForwardResult per
-        combination so downstream aggregate/stability math works unchanged.
+        Splits bars into ``n_groups`` and evaluates every combination of
+        ``n_test_groups`` held-out groups. For each combination a fresh
+        strategy instance is constructed and fitted on that combination's
+        purged training slice alone (``train_prices``), then asked for signals
+        on the held-out bars. The fit window is therefore exactly the
+        in-sample window of the fold: it excludes every held-out bar, the
+        ``purge_gap`` bars before them and the ``embargo`` bars after them.
+
+        Until 2026-11-24 this method constructed the instance and generated
+        test signals WITHOUT calling ``fit``, so ``train_prices`` was computed
+        and discarded. A strategy with learned state was either untrained or
+        carried parameters fitted on data that included the fold's test bars.
         """
         n_bars = len(prices)
         group_size = max(1, n_bars // self.n_groups)
@@ -596,7 +662,8 @@ class WalkForwardAnalyzer:
                 "CPCV: %d bars too few for %d groups", n_bars, self.n_groups)
             return {"windows": [], "aggregate": {}, "degradation_stats": {},
                     "stability": WalkForwardStability(), "mode": "cpcv",
-                    "oos_equity_curve": pd.Series(dtype=float), "n_folds": 0}
+                    "oos_equity_curve": pd.Series(dtype=float), "n_folds": 0,
+                    "per_fold_fit": []}
 
         from itertools import combinations
         groups = [list(range(g * group_size, min((g + 1) * group_size, n_bars)))
@@ -608,6 +675,7 @@ class WalkForwardAnalyzer:
         oos_sharpes: List[float] = []
         oos_trade_counts: List[int] = []
         oos_equity_parts: List[pd.Series] = []
+        fit_records: List[Dict[str, Any]] = []
 
         for combo_i, test_groups in enumerate(combos, 1):
             test_idx = sorted(idx for g in test_groups for idx in groups[g])
@@ -632,12 +700,24 @@ class WalkForwardAnalyzer:
 
             try:
                 strategy = strategy_class(**params)
+                # Fit on the purged in-sample slice ONLY. This is the fold's
+                # explicit fit window; test_prices is never passed here.
+                fitted, fit_reason = self._fit_strategy_on_fold(
+                    strategy, train_prices, label=f"combo {combo_i}")
+                if not fitted:
+                    logger.warning(
+                        "CPCV combo %d fit() failed (%s) — dropping the fold; "
+                        "an unfitted combination must not be recorded as "
+                        "trained CPCV evidence", combo_i, fit_reason)
+                    continue
                 test_signals = self._generate_strategy_signals(strategy, test_prices)
             except Exception as e:
                 logger.warning("CPCV combo %d refit failed: %s", combo_i, e)
                 continue
             if test_signals is None or test_signals.empty:
                 continue
+            fit_records.append(
+                self._fold_fit_record(f"combo {combo_i}:{test_groups}", train_prices))
 
             oos_result = self.engine.run(test_prices, test_signals, **kwargs)
             oos_metrics = oos_result.get("metrics", {})
@@ -682,6 +762,7 @@ class WalkForwardAnalyzer:
             "oos_equity_curve": self._combine_oos_equity(oos_equity_parts),
             "n_folds": len(windows),
             "n_combinations": len(combos),
+            "per_fold_fit": fit_records,
         }
 
     def _analyze_cpcv(
@@ -749,6 +830,7 @@ class WalkForwardAnalyzer:
         oos_sharpes: List[float] = []
         oos_trade_counts: List[int] = []
         oos_equity_parts: List[pd.Series] = []
+        fit_records: List[Dict[str, Any]] = []
 
         for split_info in detailed_splits:
             train_indices = split_info.train_indices
@@ -764,8 +846,21 @@ class WalkForwardAnalyzer:
             if strategy_class is not None:
                 try:
                     strategy = strategy_class(**(strategy_params or {}))
+                    # This fold's explicit fit window: its purged in-sample
+                    # slice, never the full series and never test_prices.
+                    fitted, fit_reason = self._fit_strategy_on_fold(
+                        strategy, train_prices,
+                        label=f"cpcv {split_info.test_groups}")
+                    if not fitted:
+                        logger.warning(
+                            "CPCV fold fit() failed (%s) — dropping the fold; "
+                            "an unfitted fold must not be recorded as trained",
+                            fit_reason)
+                        continue
                     train_signals = self._generate_strategy_signals(strategy, train_prices)
                     test_signals = self._generate_strategy_signals(strategy, test_prices)
+                    fit_records.append(self._fold_fit_record(
+                        f"cpcv {split_info.test_groups}", train_prices))
                 except Exception as e:
                     logger.warning("CPCV fold strategy generation failed: %s", e)
                     continue
@@ -831,6 +926,7 @@ class WalkForwardAnalyzer:
             "n_test_groups": self.n_test_groups,
             "n_combinations": len(detailed_splits),
             "oos_equity_curve": oos_equity_curve,
+            "per_fold_fit": fit_records,
         }
 
     def _calculate_aggregate(
@@ -1018,7 +1114,7 @@ class WalkForwardAnalyzer:
         return pd.Series(combined_values, index=combined_index[:len(combined_values)])
 
 
-_WALK_FORWARD_REGISTRY_PATH = Path("data/walk_forward_registry.json")
+_WALK_FORWARD_REGISTRY_PATH = Path(__file__).resolve().parents[3] / "data" / "walk_forward_registry.json"
 
 
 def get_viable_strategies(symbol: str = "", min_oos_sharpe: float = 0.5) -> list[dict]:

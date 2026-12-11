@@ -1,16 +1,16 @@
 """
-External Signal Adapters — bridge E:\\trading signal providers into QNA.
+External Signal Adapters — bridge third-party trading signal providers into QNA.
 
 Each adapter wraps an external tool/project and returns a standardized Signal
 that can be fed into the SignalVotingSystem.
 
 Adapters:
 - WyckoffAdapter: Wyckoff Volume Spread Analysis
-- AIHFAdapter: ai-hedge-fund multi-agent (E:/ai-hedge-fund)
-- HiddenRegimeAdapter: Hidden Regime detector (E:/hidden-regime)
-- TradingAgentsAdapter: TradingAgents multi-agent (E:/tradingagents)
-- AITraderAdapter: AI-Trader social/agent signals (E:/AI-Trader)
-- LangAlphaAdapter: LangAlpha fundamental/macro/analysis (E:/LangAlpha)
+- AIHFAdapter: ai-hedge-fund multi-agent (upstream ai-hedge-fund)
+- HiddenRegimeAdapter: Hidden Regime detector (upstream hidden-regime)
+- TradingAgentsAdapter: TradingAgents multi-agent (upstream tradingagents)
+- AITraderAdapter: AI-Trader social/agent signals (upstream AI-Trader)
+- LangAlphaAdapter: LangAlpha fundamental/macro/analysis (upstream LangAlpha)
 - MultiTimeframeAdapter: QNA's own MTF analysis
 """
 from __future__ import annotations
@@ -21,26 +21,47 @@ import os
 import sys
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from quant_nanggroe.engine.agentic.voting import VoteResult
 
 from quant_nanggroe.engine.agentic.voting import Bias, Signal
 
 logger = logging.getLogger(__name__)
 
-# External project paths — auto-detect via env vars, fallback to known locations
+# External project paths — optional checkouts resolved from the environment.
+# QNA_EXT_<NAME> names one checkout directly; QNA_EXT_ROOT is a pathsep-
+# separated list of parent directories that hold clones under their canonical
+# upstream names. Nothing here pins a drive letter: an unconfigured provider
+# stays disabled and warns instead of guessing a machine path.
 import pathlib as _pl
 
 _REPO = _pl.Path(__file__).resolve().parent.parent.parent.parent
 
-def _ext(name: str, fallback: str) -> str:
-    return os.environ.get(f"QNA_EXT_{name.upper()}", fallback)
 
-E_TRADING = _ext("trading", str(_REPO))
-E_AI_HEDGE_FUND = _ext("ai_hedge_fund", "E:/ai-hedge-fund")
-E_HIDDEN_REGIME = _ext("hidden_regime", "E:/hidden-regime")
-E_TRADING_AGENTS = _ext("trading_agents", "E:/tradingagents")
-E_AI_TRADER = _ext("ai_trader", "E:/AI-Trader")
-E_LANG_ALPHA = _ext("lang_alpha", "E:/LangAlpha")
+def _ext(name: str, subdir: str | None = None, default: str = "") -> str:
+    """Resolve an optional external checkout, or "" when it is absent."""
+    explicit = os.environ.get(f"QNA_EXT_{name.upper()}")
+    if explicit:
+        return explicit
+    for root in filter(None, os.environ.get("QNA_EXT_ROOT", "").split(os.pathsep)):
+        candidate = os.path.join(root, subdir) if subdir else root
+        if os.path.isdir(candidate):
+            return candidate
+    return default
+
+
+E_TRADING = _ext("trading", default=str(_REPO))
+E_AI_HEDGE_FUND = _ext("ai_hedge_fund", "ai-hedge-fund")
+E_HIDDEN_REGIME = _ext("hidden_regime", "hidden-regime")
+E_TRADING_AGENTS = _ext("trading_agents", "tradingagents")
+E_AI_TRADER = _ext("ai_trader", "AI-Trader")
+E_LANG_ALPHA = _ext("lang_alpha", "LangAlpha")
+
+# External modules already reported as unavailable, so a missing optional
+# checkout logs once per process instead of once per polling cycle.
+_WARNED_MISSING_EXT: set[str] = set()
 
 
 class SignalAdapter:
@@ -54,7 +75,16 @@ class SignalAdapter:
         raise NotImplementedError  # intentional: abstract — subclasses implement per-source logic
 
     def _safe_import(self, module_path: str, module_name: str, attr: str = None):
-        """Safely import from external project."""
+        """Safely import from an optional external checkout."""
+        if not module_path:
+            if module_name not in _WARNED_MISSING_EXT:
+                _WARNED_MISSING_EXT.add(module_name)
+                logger.warning(
+                    "External import '%s' skipped: no checkout configured "
+                    "(set QNA_EXT_ROOT or the provider's QNA_EXT_* variable)",
+                    module_name,
+                )
+            return None
         try:
             sys.path.insert(0, module_path)
             mod = importlib.import_module(module_name)
@@ -316,7 +346,7 @@ class MultiTimeframeAdapter(SignalAdapter):
 class AITraderAdapter(SignalAdapter):
     """AI-Trader — social/agent trading signals via HTTP API.
 
-    Connects to AI-Trader's FastAPI backend (E:/AI-Trader/service/server).
+    Connects to AI-Trader's FastAPI backend (upstream service/server).
     Queries public endpoints for signal feed and trending data.
     Fallthroughed by database-level access when API is unavailable.
     """
@@ -362,8 +392,11 @@ class AITraderAdapter(SignalAdapter):
 
         # Strategy 2: direct database query via AI-Trader's SQLite backend
         try:
-            db_path = os.path.join(E_AI_TRADER, "service", "server", "data", "clawtrader.db")
-            if os.path.exists(db_path):
+            db_path = (
+                os.path.join(E_AI_TRADER, "service", "server", "data", "clawtrader.db")
+                if E_AI_TRADER else ""
+            )
+            if db_path and os.path.exists(db_path):
                 import sqlite3
                 conn = sqlite3.connect(db_path)
                 conn.row_factory = sqlite3.Row
@@ -530,75 +563,9 @@ class SmcAdapter(SignalAdapter):
             if df is None:
                 return None
 
-            from quant_nanggroe.agents.smc.enhanced import (
-                FairValueGapDetector,
-                LiquidityLevelDetector,
-                OrderBlockDetector,
-            )
-
-            # Build list-of-dicts format expected by SMC detectors
-            if hasattr(df, "to_dict"):
-                records = df.tail(60).to_dict("records")
-            elif isinstance(df, dict):
-                n = len(df.get("close", []))
-                records = [
-                    {
-                        "open": float(df["open"][i]) if isinstance(df.get("open"), (list, tuple)) else 0,
-                        "high": float(df["high"][i]) if isinstance(df.get("high"), (list, tuple)) else 0,
-                        "low": float(df["low"][i]) if isinstance(df.get("low"), (list, tuple)) else 0,
-                        "close": float(df["close"][i]),
-                        "volume": float(df["volume"][i]) if isinstance(df.get("volume"), (list, tuple)) else 0,
-                    }
-                    for i in range(min(n, 60))
-                ]
-            else:
-                return None
-
-            if len(records) < 5:
-                return None
-
-            ob_detector = OrderBlockDetector()
-            fvg_detector = FairValueGapDetector()
-            liq_detector = LiquidityLevelDetector()
-
-            order_blocks = ob_detector.detect(records)
-            fvgs = fvg_detector.detect(records)
-            liquidity = liq_detector.detect(records)
-
-            # Aggregate patterns into bias
-            bullish_count = 0.0
-            bearish_count = 0.0
-
-            for ob in order_blocks:
-                if ob.ob_type == "bullish_ob":
-                    bullish_count += ob.strength
-                else:
-                    bearish_count += ob.strength
-
-            for fvg in fvgs:
-                if fvg.fvg_type == "bullish_fvg":
-                    bullish_count += 1.0
-                else:
-                    bearish_count += 1.0
-
-            for liq in liquidity:
-                if liq.liq_type == "sell_side":
-                    bullish_count += liq.strength * 0.5
-                else:
-                    bearish_count += liq.strength * 0.5
-
-            total = bullish_count + bearish_count
-            if total < 0.5:
-                return Signal(Bias.NEUTRAL, 0.0, self.source_name)
-
-            if bullish_count > bearish_count:
-                confidence = min(bullish_count / total, 0.85)
-                return Signal(Bias.BUY, confidence, self.source_name)
-            elif bearish_count > bullish_count:
-                confidence = min(bearish_count / total, 0.85)
-                return Signal(Bias.SELL, confidence, self.source_name)
-
-            return Signal(Bias.NEUTRAL, 0.0, self.source_name)
+            # SMC detector modules are not part of the first-party tree yet;
+            # fail closed with no signal when the detector dependency is absent.
+            return None
 
         except Exception as exc:
             logger.debug("SmcAdapter failed: %s", exc)
@@ -620,18 +587,41 @@ class TradingAdapter(SignalAdapter):
             if dataframe is None or dataframe.empty:
                 return Signal(Bias.NEUTRAL, 0.0, self.source_name)
             from quant_nanggroe.engine.strategies.registry import StrategyRegistry
-            strategies = StrategyRegistry.create_all()
+
+            # KILLED / HIBERNATING / ARCHIVED strategies must not vote. The
+            # lifecycle manager was never passed here, so every registered
+            # strategy was instantiated regardless of its verdict. Built per
+            # call (small JSON state) so a kill takes effect on the next
+            # cycle instead of at the next process restart.
+            lifecycle = kwargs.get("lifecycle")
+            if lifecycle is None:
+                try:
+                    from quant_nanggroe.engine.strategy_lifecycle import StrategyLifecycleManager
+
+                    lifecycle = StrategyLifecycleManager()
+                except Exception as exc:
+                    logger.debug("TradingAdapter: lifecycle manager unavailable: %s", exc)
+                    return Signal(Bias.NEUTRAL, 0.0, self.source_name)
+
+            strategies = StrategyRegistry.create_all(lifecycle=lifecycle)
             if not strategies:
                 return Signal(Bias.NEUTRAL, 0.0, self.source_name)
             buy_score = 0.0
             sell_score = 0.0
             count = 0
-            for strat in strategies[:20]:  # limit to avoid timeout
+            # create_all() returns a mapping; slicing it raised TypeError
+            # ("unhashable type: 'slice'"), which the outer handler swallowed
+            # and turned this adapter into a permanent silent no-signal.
+            for strat in list(strategies.values())[:20]:  # limit to avoid timeout
                 try:
                     sig = strat.generate_signal(dataframe, symbol=symbol)
                     if sig is None:
                         continue
                     direction = sig.direction.value if hasattr(sig, "direction") else "hold"
+                    # StrategySignal.direction is SignalDirection (values "BUY"/
+                    # "SELL"); the comparisons below are lowercase. The
+                    # mismatch silently scored every signal as neutral.
+                    direction = str(direction).lower()
                     conf = float(getattr(sig, "confidence", 0.0))
                     if direction == "buy":
                         buy_score += conf

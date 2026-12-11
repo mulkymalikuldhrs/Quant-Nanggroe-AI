@@ -1,0 +1,5 @@
+PHANTOM GATE: 101 phantom module name(s) across 1346 file(s); 302 orphan(s)
+  baseline = 101  |  new = 0  |  resolved since baseline = 0
+  first-party symbol scan: 0 phantom symbol import(s), 9 unevaluable (dynamic re-export)
+  first-party MODULE scan: 0 phantom first-party module name(s), 0 not accepted in the baseline
+PHANTOM GATE: PASS - no new phantom imports

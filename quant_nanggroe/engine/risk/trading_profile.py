@@ -88,6 +88,21 @@ def detect_profile(timeframe: str) -> TradingProfile:
     return PROFILES["day"]
 
 
+def max_hold_hours_for(timeframe: str) -> float:
+    """Time-based exit budget for a timeframe, in hours.
+
+    This value has existed in PROFILES since the profile table was written and
+    was emitted by compute_sl_tp(), but nothing ever consumed it: the caller at
+    autonomous.py took only (sl, tp) and dropped the rest of the dict. The
+    result was that QNA had a configured time exit and no time exit.
+
+    Single source of truth: PROFILES. Note profile_mapper.py carries a SECOND,
+    disagreeing copy of the same numbers (swing is 168h there, 120h here).
+    Do not read that module; it is scheduled for removal.
+    """
+    return float(detect_profile(timeframe).max_hold_hours)
+
+
 def compute_sl_tp(
     side: str,
     entry_price: float,
@@ -150,3 +165,26 @@ def symbol_hint(price: float) -> str:
     if price < 10:
         return "forex-like"
     return "mid-price"
+# >>> rust-anything: qna-trading-profile is on. `rust-anything disable ../../../rust/qna-trading-profile` removes this block.
+def _rust_anything_qna_trading_profile():
+    import importlib, os, sys
+    mode = os.environ.get("RUST_ANYTHING_MODE")
+    if mode == "old" or os.environ.get("RUST_ANYTHING_UNIT_QNA_TRADING_PROFILE") == "original":
+        return
+    from quant_nanggroe.rust_runtime import rust_python_path
+    at = os.path.normpath(str(rust_python_path("qna-trading-profile")))
+    sys.path.insert(0, at)
+    try:
+        native = importlib.import_module("qna_trading_profile")
+    except ImportError:
+        if mode == "new":
+            raise
+        return
+    finally:
+        sys.path.remove(at)
+    globals().update({name: getattr(native, name) for name in ["max_hold_hours_for", "compute_sl_tp", "symbol_hint"]})
+
+
+_rust_anything_qna_trading_profile()
+del _rust_anything_qna_trading_profile
+# <<< rust-anything: qna-trading-profile

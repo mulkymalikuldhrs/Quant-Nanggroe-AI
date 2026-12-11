@@ -1,4 +1,4 @@
-"""Data freshness monitoring for Quant Nanggroe AI.
+"""Data freshness monitoring for Quant Nanggroe Algorithmics.
 
 Tracks when each symbol/timeframe was last updated and reports stale data.
 Integrates with the DataManager to provide per-symbol staleness checks.

@@ -13,6 +13,7 @@ dist/
 build/
 .eggs/
 *.whl
+.pytest_tmp/
 
 # ── Virtual Environments ─────────────────────────────────────────────
 .venv/
@@ -36,7 +37,7 @@ htmlcov/
 
 # ── Data & Logs ───────────────────────────────────────────────────────
 /data/
-logs/
+/logs/
 *.log
 *.db
 *.sqlite3
@@ -44,6 +45,33 @@ dev_qna.db
 test_qna.db
 paper_state/
 /data/cached_ohlcv/
+# lessons.json is an append-only runtime audit log written by the
+# self-correction/lesson system on every test run. It was accidentally
+# tracked, so the working tree was permanently dirty after any test.
+# Anchored at the specific path so other data/ files stay tracked.
+quant_nanggroe/data/lessons.json
+
+# SQLite sidecars are live runtime state, never fixtures. The `*.db` rule
+# above does not match them (their suffix is -wal/-shm/-journal), so before
+# this rule six of them were TRACKED: cache/data_cache.sqlite-{wal,shm},
+# quant_nanggroe/data/evolution_journal.db-{wal,shm}, and
+# quant_nanggroe/data/ticks.db-journal. Committing a stale sidecar is worse
+# than committing the .db it belongs to: a checkout gets a journal that
+# replays against a database file that is not in the tree. WAL mode is set
+# in quant_nanggroe/data/cache.py:74 and
+# quant_nanggroe/engine/evolution/evolution_journal.py:93, so these
+# reappear on every run and must stay untracked.
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite-journal
+# Root-level state file written by the tuner; runtime, not source.
+/unused
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
 
 # ── Secrets & Credentials ────────────────────────────────────────────
 .env
@@ -55,11 +83,15 @@ config/mt5_accounts.yaml
 config/credentials.json.bak
 config/risk_config.json
 config/freqtrade.json
+config/llm_providers.json
 *_key.pem
 *.p12
 *.jks
 metatrader-mcp.env
 *.mcp.env
+# Local credential backups must never be staged.
+scratchpad/env.local*
+scratchpad/*.bak
 
 # ── Kill Switch State ─────────────────────────────────────────────────
 .kill_switch_state.json
@@ -93,19 +125,65 @@ Desktop.ini
 # ── Context Cache ─────────────────────────────────────────────────────
 context_cache.json
 data/context_cache/
+# The cache above is written to quant_nanggroe/hedge_fund/tools/data/,
+# NOT the repo-root data/. A slash-bearing pattern is anchored to the
+# .gitignore directory, so the unanchored form could never match it and
+# every live market-context fetch dirtied the worktree.
+quant_nanggroe/hedge_fund/tools/data/context_cache/
 
-# ── Generated / Copied (from other repos) ──────────────────────────
+# ── Runtime-generated script outputs ─────────────────────────────────
+# Runtime-generated mutations kept on disk but never committed.
+scripts/phantom_import_report.json
 graphify-out/
-docs/
+docs/*
 backups/
+# Ledger tracked (index-first protocol) — everything else under docs/ stays ignored
+
+# The generated dependency graphs are the EVIDENCE for the stub fix — a stub
+# only survives if nothing tracks the real output. Tracked so a future
+# regression to a hand-drawn diagram shows up as a diff, not as silence.
+# AGENTS.md:4 and CANONICAL.md:47 both point operators here as the "read
+# first" entry point. It lives at the repo ROOT, not under docs/, so it was
+# never covered by the `docs/*` rule and is committable already — recorded
+# here so nobody "fixes" a non-problem by moving the file.
+# (docs/* itself stays ignored as the default. As of 2026-12-10, 51 docs files
+# were on disk and `git check-ignore --stdin` reported none ignored, because the
+# allow-patterns below cover them; re-run that check rather than trusting this
+# comment when the whitelist changes.)
 
 # ── Archived & Removed ────────────────────────────────────────────────
-/archive/
+/archive/*
+!/archive/REPO_CLEANUP_MANIFEST.md
+!/archive/ORPHANS_2026-10-23.md
+!/archive/root-2026-11-24/README.md
+!/archive/audit-2026-11-24/
+!/archive/audit-2026-11-24/**
+!/archive/ARCHIVE_MANIFEST.md
 /docs/worklog.md
 
-# ── Hermes ────────────────────────────────────────────────────────────
-.hermes/desktop-attachments/
+# ── Agent dot-directories ──────────────────────────────────────────────
+# .hermes/ .commandcode/ .agents/ .mimocode/ .qoder/ .opencode/ .neuralmemory/
+# were all removed 2026-10-02. The rules are kept rather than deleted, for the
+# same reason as [Nn][Uu][Ll]* below: any of these tools will recreate its
+# directory on next use, and an unignored regenerated copy would start showing
+# up as an untracked file in every status. Cheap insurance, and it keeps the
+# removal from looking like it can be undone by accident.
+.hermes/
 .commandcode/
+.agents/
+.mimocode/
+.qoder/
+.opencode/
+.neuralmemory/
+
+# docs/archive/agent-notes/ — the audit documents moved out of the agent
+# dot-directories on 2026-10-02. Same reasoning as docs/archive/ above: a move
+# that stays gitignored is a silent deletion.
+
+# CI: .circleci/ and .gitlab-ci.yml were merged into .github/workflows/ci.yml
+# and removed. .github/ is NOT ignored and must never be — it is the only CI
+# definition actually wired to a runner, and it runs verify_truth.py --check,
+# check_imports.py and the full pytest suite.
 
 # ── Media ─────────────────────────────────────────────────────────────
 *.mp4
@@ -117,6 +195,31 @@ api_stderr.log
 api_stdout.log
 nul
 dashboard/nul
+
+# ── Windows shell-quoting debris (fail-closed ignore) ────────────────
+# Windows reserved device names are NOT usable filenames on Windows, and a
+# cmd.exe metacharacter that leaks unquoted becomes a real path. Redirecting
+# output to `nul` inside an unquoted context has repeatedly landed files named
+# "NUL;", "-p", "echo", "exist", "if", "EXISTS" and "%TEMP%" in the tree —
+# once even a 92 KB Prometheus metrics dump. They are junk by construction,
+# never source. Ignoring them stops the NEXT one from landing; it does not
+# untrack files already committed (deletion is handled separately).
+# Matched case-insensitively, and including the trailing metacharacters that
+# make it through ("NUL;", "EXISTS/").
+[Nn][Uu][Ll]*
+*-p/
+[Ee][Xx][Ii][Ss][Tt][Ss]*/
+[Ee][Xx][Ii][Ss][Tt]/
+[Ee][Cc][Hh][Oo]/
+[Ii][Ff]/
+%[A-Za-z_]*%/
+
+# Runtime PID/lock files. These are per-machine runtime state: a stale PID
+# (e.g. .qna_pid containing a PID from a dead process) is meaningless in a
+# checkout and actively misleading about whether a daemon is running.
+.qna_pid
+*.pid
+quant_nanggroe/scheduler.lock*
 
 # ── Auto-generated Cache (graphify AST, 39% of repo) ────────────────
 graphify-out/cache/
@@ -131,3 +234,188 @@ results/
 
 # Vendored third-party libs (optional runtime deps, 2980+ .py) — keep out of repo
 external/
+
+session.md
+
+# REPO_CLEANUP_2026-10-02.md - the classification that decided what may be
+# deleted. Un-ignored alongside the other committable docs/ entries, because a
+# cleanup decision that is not in the repository is a decision nobody can audit.
+
+# KILL-SWITCH-ACCOUNT-SCOPING-PLAN.md - the design for per-account kill
+# switch scoping, and the record that the equity half SHIPPED while the
+# kill-switch half did not. A scoping decision that is not in the
+# repository is a decision nobody can audit, and the correction that the
+# thresholds were already proportional belongs beside the plan that got
+# that part wrong.
+
+# P1 FinancePy integration plan: an auditable design decision for the
+# adapter boundary and GPL separation. Committed deliberately.
+
+# docs/archive/ holds the 20 documents that were orphaned at the repo root
+# (reachable from no doc, no code, no script). They were MOVED there on
+# 2026-10-02, not deleted - most contain real measured findings, and
+# CANONICAL.md prohibition 7 puts dead material in docs/, not at the root.
+# Each archived file carries a header stating its status, including where a
+# claim in it is now known false (see ATTRIBUTION_ROOT_CAUSE.md).
+# Without this, the archive would be gitignored and the move would silently
+# delete 20 documents from history's view.
+
+# graphify-out/ is owned by the graphify git hook: it runs on every
+# commit and rewrites this directory, so deleting it does not keep it
+# gone. It is ignored rather than removed, and the cleanup audit stops
+# asserting its absence. Measured 2026-10-02: 28 files, 1.1 MB per rebuild.
+graphify-out/
+
+# A 0-byte file literally named "," was found in docs/archive/ on
+# 2026-10-02. It is the same class as the NUL/EXISTS debris above: a cmd.exe
+# metacharacter that leaked unquoted became a real path. It was invisible to
+# every previous inventory because `git status --porcelain` QUOTES paths
+# containing a comma, so the entry read as "docs/archive/," -- a name that
+# looks like a directory listing, not a file. Matched fail-closed below.
+,
+
+# Probe trees written by tests/test_gate_blindspot.py. They must live INSIDE the
+# repo (the phantom gate resolves first-party imports against the real tree), so
+# they cannot be moved to a tmp dir -- but a failed or interrupted run leaves
+# them behind and they would otherwise be committable. Matched fail-closed.
+.tmp-gate-blindspot-file*/
+.tmp-gate-blindspot-probe*/
+
+# --- session artifacts: evidence of a data-integrity defect + advisor journal ---
+# audit_evidence/ holds BTC-USD_1d.csv.ORIGINAL-CORRUPTED -- real BTC closes with
+# 409 overnight gaps suppressed. Committing it would put a corrupt series into
+# history where a later `git show` cannot tell it apart from a good one.
+audit_evidence/
+# ADVISOR.md is a working journal that records which remotes carry live
+# credentials. Local-only by construction.
+ADVISOR.md
+
+# Timestamped pre-fix backup of data/strategy_stats/ (92 JSON files). Preserved
+# evidence for the measurement-integrity audit: `data/` is gitignored, so a
+# `git clean -fd` spares the live tree but NOT this copy, which sits outside it.
+# Ignored rather than moved so it stays exactly where the audit expects it and
+# can never be swept into a `git add -A`. Matched by prefix so a later backup
+# from the same run is covered too.
+.backup_*/
+
+# A whole-tree snapshot extracted inside the repo root (a fresh clone, a git
+# archive, a copy someone made to compare against). It carries its own full
+# quant_nanggroe/ tree and its own .gitignore, so `git add -A` would commit a
+# stale second copy of the entire codebase alongside the real files. Anchored to
+# the root by the trailing slash, so a same-named directory under
+# quant_nanggroe/ is still real source and stays committable.
+.tmp_*/
+.tmp/
+
+# Worker scratch at repo root — these inflate live_py_files in TRUTH.md because
+# verify_truth.py rglobs *.py and root files match no EXCLUDE_DIRS entry.
+.tmp_*.py
+.tmp_*.csv
+
+# Per-case scratch written by tests/test_windows_ops_scripts.py. It lives inside
+# tests/ so the root .tmp_*/ rule does not cover it; four case dirs are
+# ACL-locked on this host and otherwise pollute `git status` plus every grep.
+tests/.tmp_windows_ops/
+usdprev*.pkl
+usdprev*.json
+usd_hourly_draft.txt
+fedwatch/data/*.json
+*.bak_*
+
+# Phase 5 diagnostic runtime outputs
+_p5_probe_output.json
+_p5_report_output.txt
+_p5_live_strats.txt
+_probe_syms.txt
+.probe_syms.txt
+p5f_probe_output.json
+# One-off guard probe (worker scratch, _tmp_ prefix not covered by .tmp_* rule)
+_tmp_guard_probe.py
+
+# ── Temporary sweep/verify scripts + result artifacts (REMOVED 2026-10-02) ──
+# param_sweep.py, param_sweep_v2.py, sweep_pd_and_quantmuse.py,
+# _verify_risk_check.py, _verify_risk_detailed.py, test_subprocess.py
+# param_sweep_results.json, param_sweep_results_v2.json,
+# sweep_pd_and_quantmuse_results.json
+# These were throwaway parameter-sweep / verification scripts whose result
+# data files were committed by accident. All have been removed from the tree.
+# Listed here fail-closed so a re-checkout of history or a re-extraction never
+# re-dirties the worktree if any are resurrected.
+param_sweep*.py
+param_sweep*_results.json
+sweep_pd_and_quantmuse*.py
+sweep_pd_and_quantmuse_results.json
+_verify_risk_*.py
+test_subprocess.py
+
+cache/
+
+# --- docs whitelist (single block) ---
+docs/*
+!docs/audit/
+!docs/audit/*.md
+!docs/AGENTS_INDEX.md
+!docs/GAPS.md
+!docs/SHIP_REVIEW.md
+!docs/FINAL_ARCHITECTURE.md
+!docs/AUTHORITY.md
+!docs/TRACE_*.md
+!docs/PIPELINE_MAP.md
+!docs/INDEX.md
+!docs/REPO_LAYOUT.md
+!docs/research_mapping.md
+!docs/FREE_PUBLIC_DATA_SOURCES.md
+!docs/RUST_ROLLBACK_POLICY.md
+!docs/auto/
+!docs/auto/graphs/
+!docs/auto/graphs/*.mmd
+!docs/auto/graphs/ORPHANS.md
+!docs/auto/graphs/SYNTAX_ERRORS.md
+!docs/archive/
+!docs/archive/*.md
+!docs/archive/**/*.md
+!docs/T15_E_REPO_FEATURE_INTEGRATION.md
+!docs/TIDY_LOG_2026-12-01.md
+!docs/archive/**
+!docs/AUDIT-*.md
+!docs/post-engagement-conflict-documentation.md
+!docs/ACTIVE_DOCUMENTS.md
+!docs/UI_SURFACE_MAP.md
+!docs/LOGGING.md
+!docs/STRATEGY_DOSSIER_TEMPLATE.md
+!docs/T33_UNRESOLVED_EXITS.md
+!docs/DEMO_GO_LIVE_RUNBOOK.md
+!docs/uiux_blueprint_2026-12-07/
+!docs/uiux_blueprint_2026-12-07/*.md
+!docs/full_audit_remediation_2026-12-07/
+!docs/full_audit_remediation_2026-12-07/*.md
+# The drift gate reads this file; if it is ignored, a fresh clone has zero
+# allowlist coverage and the gate fails on rows this repo has already accepted.
+!docs/drift-allowlist.txt
+!docs/hypothesis/
+!docs/hypothesis/*.md
+
+# docs/adr whitelist
+!docs/adr/
+!docs/adr/*.md
+!docs/adr/**/*.md
+!docs/adr/**
+dashboard/.npm-cache/
+.pytest_temp/
+.pytest_cache/
+*.egg-info/
+.suite_baseline.log
+
+# Operational runbooks and the USD news artifact pointer are delivered docs
+!docs/runbooks/
+!docs/runbooks/*.md
+!docs/USD_NEWS_ARTIFACTS.md
+
+# Audit deliverables inside the ignored archive tree (manifests only)
+!/archive/REPO_CLEANUP_MANIFEST.md
+!/archive/ORPHANS_2026-10-23.md
+!/archive/audit-2026-11-24/
+!/archive/audit-2026-11-24/**
+
+# Raw secret-scan output embeds secret values; commit only redacted reports
+audit/gitleaks_report.json

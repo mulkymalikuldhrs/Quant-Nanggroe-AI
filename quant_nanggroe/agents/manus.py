@@ -11,7 +11,6 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from ..engine.event_engine import EventType
 from ..types import AgentSpec, AgentType, Task
 from .base import BaseAgent
 
@@ -207,12 +206,13 @@ class ManusAgent(BaseAgent):
             "step_success": step_result.get("success", False),
             "timestamp": datetime.utcnow().isoformat(),
         }
+        # Progress is reported by appending to _progress_reports, which
+        # `progress_reports` exposes. This previously also published to
+        # `self.event_bus.publish_typed(...)`, but BaseAgent has no `event_bus`
+        # and no event bus exists anywhere in the tree, so that call raised
+        # AttributeError and aborted every task at its first progress report.
+        # There is no event bus to publish to, so there is nothing to lose here.
         self._progress_reports.append(report)
-        await self.event_bus.publish_typed(
-            EventType.TASK_COMPLETED if step_result.get("success") else EventType.TASK_FAILED,
-            self.agent_id,
-            report,
-        )
 
     # ── Accessors ──
 

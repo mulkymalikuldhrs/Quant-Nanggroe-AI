@@ -11,26 +11,56 @@ Usage:
 
 import ast
 import os
+import sys
+from importlib.machinery import EXTENSION_SUFFIXES
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 QNA = REPO / "quant_nanggroe"
-GRAPH_INDEX = REPO.parent / "GRAPH-INDEX.html"
 
-# ponytail: count all .py files under quant_nanggroe (excl __pycache__)
+# Keep diagnostics usable on Windows consoles whose legacy code page cannot
+# encode Unicode status symbols. The scanner is also called by CI gates.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
+# Rewritten 2026-10-02. Two defects, both of the shape this repo keeps closing:
+# something that reads as a working scanner but does not scan what it claims.
+#
+#   1. GRAPH_INDEX pointed at REPO.parent — OUTSIDE the repo. A graph written
+#      where git cannot see it cannot be reviewed, reverted or reproduced, and
+#      two clones of this repo would silently write to different files.
+#   2. find_modules() walked with its own private exclusion list
+#      (d != "__pycache__") instead of the pinned scan scope. That is why it
+#      reported 865 modules while the pinned scope reports 806: the 59-file
+#      difference is quant_nanggroe/engine/strategies/archive/, which the scope
+#      excludes on purpose. Both numbers were "correct"; neither said which
+#      question it answered, so the two disagreed and both looked authoritative.
+#
+# Now it imports walk_source from the one pinned scope, so a graph and an
+# inventory can never count different trees again.
+GRAPHS_DIR = REPO / "docs" / "auto" / "graphs"
+GRAPH_INDEX = GRAPHS_DIR / "GRAPH-INDEX.html"
+
+
 def find_modules():
+    """Map module dotted-name -> path, over the PINNED scan scope.
+
+    Uses scan_scope.walk_source rather than a private os.walk filter, so this
+    count is directly comparable to every other inventory in the repo.
+    """
+    from quant_nanggroe.engine.scan_scope import walk_source
+
     modules = {}
-    for root, dirs, files in os.walk(QNA):
-        dirs[:] = [d for d in dirs if d != "__pycache__"]
-        for f in files:
-            if not f.endswith(".py"):
-                continue
-            path = Path(root) / f
-            rel = path.relative_to(QNA)
-            modname = str(rel.with_suffix("")).replace(os.sep, ".")
-            modules["quant_nanggroe." + modname] = path
+    for path in walk_source(QNA):
+        if path.suffix != ".py":
+            continue
+        rel = path.relative_to(QNA)
+        modname = str(rel.with_suffix("")).replace(os.sep, ".")
+        modules["quant_nanggroe." + modname] = path
     return modules
 
 
@@ -61,6 +91,11 @@ def module_exists(modname, all_modules):
         even without an explicit __init__.py in the edge-triggered set)
     """
     if modname in all_modules:
+        return True
+    # Native extension modules (.pyd/.so/.dylib) are valid Python import
+    # targets even though the AST inventory intentionally indexes only .py.
+    native_stem = REPO.joinpath(*modname.split("."))
+    if any(Path(str(native_stem) + suffix).is_file() for suffix in EXTENSION_SUFFIXES):
         return True
     # Check if this is a reference to a package that has submodules
     # E.g. importing 'quant_nanggroe.engine.strategy.strategies' which is
@@ -250,9 +285,13 @@ def main():
 
     print("[4/4] Generating reports...")
 
-    # Write GRAPH_SCAN.html
+    # Write GRAPH_SCAN.html. It used to land at the repo ROOT, where it was an
+    # untracked file at the top level — a generated artifact sitting beside
+    # README.md, where nothing knows it belongs to the graph pipeline. Same
+    # defect as GRAPH-INDEX going to REPO.parent, one directory inward.
     html, total, isolated, dangling_count = generate_html(modules, module_imports, reverse_graph, dangling)
-    out_path = REPO / "GRAPH_SCAN.html"
+    GRAPHS_DIR.mkdir(parents=True, exist_ok=True)
+    out_path = GRAPHS_DIR / "GRAPH_SCAN.html"
     out_path.write_text(html, encoding="utf-8")
     print(f"  Generated: {out_path}")
 

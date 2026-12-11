@@ -1,0 +1,22 @@
+warning: in the working copy of '.gitignore', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'TRUTH.md', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'plan/qna_plan.json', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'plan/reports/r0_baseline.json', CRLF will be replaced by LF the next time Git touches it
+ .gitignore                    |   1 +
+ AGENTS.md                     | 251 ++++++++++++++++++++++-----------------
+ CHANGELOG.md                  |  25 ++++
+ CLAUDE.md                     |   3 +
+ P4_JOURNAL_VERDICT.md         |   4 +-
+ README.md                     |  13 +-
+ STATUS_INDEX.md               |  26 ++++
+ TRADING_CAPITAL_VERDICT.md    |   4 +-
+ TRUTH.md                      |  10 +-
+ dashboard/clean_c_drive.sh    | 270 ++++++++++++++++++++++++++++++++++++++----
+ docs/AUTHORITY.md             |   7 ++
+ docs/SHIP_REVIEW.md           |   2 +
+ plan/README.md                |  24 ++++
+ plan/UNIFIED_MASTER_PLAN.md   | 262 +++++++++++++++++++++++++++++++++++++++-
+ plan/qna_plan.json            | 236 ++++++++++++++++++++++++++++++++++--
+ plan/reports/r0_baseline.json |   4 +-
+ scripts/run_wf_validation.py  |  69 +++++++++++
+ 17 files changed, 1052 insertions(+), 159 deletions(-)

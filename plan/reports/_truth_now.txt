@@ -1,0 +1,60 @@
+2026-11-27 00:42:40,901 [INFO] OpenTelemetry packages not installed — observability will use no-op providers. Install with: pip install opentelemetry-api>=1.20.0 opentelemetry-sdk>=1.20.0
+2026-11-27 00:42:40,934 [WARNING] MUE-X strategies dir not found: C:\qna_main\quant_nanggroe\external\mue_x\genes\qna_strategies
+2026-11-27 00:42:40,949 [INFO] WIRED 96/96 engine strategy providers
+# TRUTH.md — measured repo state
+
+**Generated file. Do not hand-edit.** Regenerate with `python scripts/verify_truth.py`; CI runs it with `--check`.
+
+Generated: **2026-11-26 17:42 UTC** · HEAD-derived, not doc-derived.
+
+Every other `*.md` in this repo is hearsay. This file is measured.
+
+## Product
+
+**Quant Nanggroe Algorithmics**
+
+## Capital verdict
+
+- Trading permission map: **BLOCKED_ALL — no strategy holds OOS validation** (`data/trading_permission.json`, 0 strategies admitted).
+- Kill switch: **NO_STATE_FILE** (level `NO_STATE_FILE`, reason `NO_STATE_FILE`).
+- MT5 account identity: **UNRESOLVED** (`.env` login is NO_.env — the credential itself is never printed; live terminal has been reported under a different number).
+
+**No validated edge exists. Real capital is NO-GO, enforced in code, not by policy.**
+
+## PnL
+
+- Single `qna_trade_journal.db`. No split-brain.
+- `quant_nanggroe\data\qna_trade_journal.db`: 2 of 145 rows are `outcome='unresolved'` -- **exits whose P&L was never observed**; 25 carry `pnl` = 0.0; 144 carry no close reason; 136 are `strategy='unknown'`.
+- `quant_nanggroe\data\qna_trade_journal.db`: net PnL **-3.64**, profit factor **0.059**, max drawdown **-3.81** over 145 rows (2 win / 4 loss / 25 measured flat), ordered by `close_time, rowid`. 2 further rows are `outcome='unresolved'` with a NULL P&L -- exits the broker never priced. They are excluded from every ratio above and must not be read as measured flat outcomes.
+- **These figures reproduce exactly from the journal, but 114 rows carry no exit evidence** (pnl null/0.0 *and* exit_price null/0.0) — exits that were never recorded. They are booked as zero PnL. That does **not** move the profit factor — a 0.0 lands in neither gross leg, so gross profit and gross loss are identical with and without them (verified by SQL against this journal). What they do inflate is the trade count `n`, which deflates the win rate and per-trade expectancy. Read the edge as **unproven in both directions**; read the win rate as a **lower** bound, not the profit factor as an upper one.
+
+## Code
+
+- Live `.py` (excludes archive/, docs/_attic/, node_modules, venv): **1346**
+- Parse failures: **0**
+- `@StrategyRegistry.register` decorators: **103** across **98** files (LIVE only)
+- Archived strategies under `engine/strategies/archive/`: **57** decorators across **57** files — **not live, not counted above**
+- Naive sum of both trees: 160 — this is the number older docs quoted, and it was always wrong.
+- `@AgentRegistry.register` registrations: **9**
+- Dashboard pages (`page.tsx`): **43**
+- API route files: **41**
+
+## Git
+
+- `master` vs `origin/master`: ahead **0**, behind **0** — **snapshot at generation, not live.** Excluded from the staleness check because the commit that regenerates this file increments it. Run `git rev-list --left-right --count origin/master...master` for the current value.
+
+## Docs
+
+- `*.md` on disk (live tree): **232**
+- Tracked by git: **248** · **not visible to git: 168**
+- `docs/`: 24 on disk, 36 committable. `.gitignore` sets `docs/*` and whitelists 36 files; `.git/info/exclude` does not list `/docs`. **3 docs under `docs/` cannot be committed, reviewed, or restored from history.**
+- Files quoting the fabricated P&L as a reference point: **0**
+- Files carrying the `SUPERSEDED` banner (superseded by this file, still on disk and still quotable): **2**
+
+The injected `Doc status` banner now appears on **0** files — the sweep replaced it everywhere. The count above is the remaining superseded backlog, not the injected banner: those two were the same number until the detector was pointed at the string actually on disk.
+
+Superseded by this file. Full list:
+
+- `docs/AUTHORITY.md`
+- `docs/adr/0001-initial-decisions.md`
+

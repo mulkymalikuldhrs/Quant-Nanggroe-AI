@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from quant_nanggroe.engine.strategies._df_signal_adapter import DFStrategyAdapter
 from quant_nanggroe.engine.strategies.base import Strategy
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 
 class SMCPattern(Enum):
@@ -91,13 +92,30 @@ class TradeBobbySMCPatterns:
         
         half_lb = self.swing_lookback // 2
         
-        for i in range(half_lb, len(df) - half_lb):
-            # Swing High
-            if df['high'].iloc[i] == df['high'].iloc[i-half_lb:i+half_lb+1].max():
-                df.loc[df.index[i], 'swing_high'] = True
-            # Swing Low
-            if df['low'].iloc[i] == df['low'].iloc[i-half_lb:i+half_lb+1].min():
-                df.loc[df.index[i], 'swing_low'] = True
+        # CAUSAL: the window ends AT bar i, never after it.
+        #
+        # This was `iloc[i-half_lb : i+half_lb+1]` -- a CENTERED window, i.e.
+        # a hand-rolled `center=True`. A swing high at bar i was marked True
+        # using up to `half_lb` bars AFTER i, which had not happened yet.
+        # Measured: bar i's value changed when bars i+1 and i+2 arrived, a
+        # 2-bar look-ahead horizon.
+        #
+        # A swing point is inherently confirmable only once the bars after it
+        # have closed, so the honest arrangement is to mark the CONFIRMING bar,
+        # exactly as `dhaher_system.detect_order_blocks` already does when it
+        # writes to i+1. Backward window, confirmation attributed to the later
+        # bar: same information, no knowledge of the future.
+        for i in range(half_lb, len(df)):
+            window_hi = df['high'].iloc[i-half_lb:i+1]
+            window_lo = df['low'].iloc[i-half_lb:i+1]
+            # A pivot at bar i-half_lb is confirmed at bar i, once `half_lb`
+            # later bars have closed without exceeding it.
+            pivot = i - half_lb
+            if pivot >= 0:
+                if df['high'].iloc[pivot] == window_hi.max():
+                    df.loc[df.index[i], 'swing_high'] = True
+                if df['low'].iloc[pivot] == window_lo.min():
+                    df.loc[df.index[i], 'swing_low'] = True
         
         # Classify structure: HH/HL/LH/LL
         last_high_idx = None
@@ -157,23 +175,30 @@ class TradeBobbySMCPatterns:
                 
                 # Check displacement
                 if df['close'].iloc[i+1] - df['close'].iloc[i] > displacement:
-                    df.loc[df.index[i], 'ob_signal'] = 1
-                    df.loc[df.index[i], 'ob_top'] = df['high'].iloc[i]
-                    df.loc[df.index[i], 'ob_bottom'] = df['low'].iloc[i]
+                    # ATTRIBUTED TO THE CONFIRMING BAR i+1, not to the trigger
+                    # bar i. The displacement confirmation candle is part of the
+                    # pattern, but stamping the result on bar i means the
+                    # strategy enters on the candle it needed the NEXT bar to
+                    # identify. `dhaher_system.detect_order_blocks` writes this
+                    # identical test to i+1; only the write index differed, and
+                    # the causal one is i+1.
+                    df.loc[df.index[i+1], 'ob_signal'] = 1
+                    df.loc[df.index[i+1], 'ob_top'] = df['high'].iloc[i]
+                    df.loc[df.index[i+1], 'ob_bottom'] = df['low'].iloc[i]
                     # Strength: displacement ratio
                     strength = (df['close'].iloc[i+1] - df['close'].iloc[i]) / atr.iloc[i]
-                    df.loc[df.index[i], 'ob_strength'] = min(strength / self.ob_displacement, 3.0)
+                    df.loc[df.index[i+1], 'ob_strength'] = min(strength / self.ob_displacement, 3.0)
             
             # Bearish OB: bullish candle → harga turun (breakdown)
             elif (df['close'].iloc[i] > df['open'].iloc[i] and  # bullish candle
                   df['close'].iloc[i+1] < df['low'].iloc[i]):    # breakdown below
                 
                 if df['close'].iloc[i] - df['close'].iloc[i+1] > displacement:
-                    df.loc[df.index[i], 'ob_signal'] = -1
-                    df.loc[df.index[i], 'ob_top'] = df['high'].iloc[i]
-                    df.loc[df.index[i], 'ob_bottom'] = df['low'].iloc[i]
+                    df.loc[df.index[i+1], 'ob_signal'] = -1
+                    df.loc[df.index[i+1], 'ob_top'] = df['high'].iloc[i]
+                    df.loc[df.index[i+1], 'ob_bottom'] = df['low'].iloc[i]
                     strength = (df['close'].iloc[i] - df['close'].iloc[i+1]) / atr.iloc[i]
-                    df.loc[df.index[i], 'ob_strength'] = min(strength / self.ob_displacement, 3.0)
+                    df.loc[df.index[i+1], 'ob_strength'] = min(strength / self.ob_displacement, 3.0)
         
         return df
     
@@ -298,26 +323,41 @@ class TradeBobbySMCPatterns:
         df['liq_sweep'] = 0
         df['liq_type'] = ''  # 'buy_side', 'sell_side'
         
-        tolerance = self.liq_tolerance * df['close'].mean()
-        
         for i in range(self.swing_lookback * 2, len(df) - 3):
+            # PER-BAR, and trailing.
+            #
+            # This was `self.liq_tolerance * df['close'].mean()` computed ONCE
+            # outside the loop: a whole-sample mean, so the threshold gating
+            # bar i was set by every bar in the frame, including the ones
+            # after i. My first attempt at fixing it sliced the tail
+            # `[-swing_lookback*2:]`, which is causal only for the LAST bar --
+            # for every earlier bar the tail still contained the future, so
+            # the leak survived the edit. Taking the window that ends AT i is
+            # the only version a live system could have computed.
+            tolerance = (
+                self.liq_tolerance * df['close'].iloc[i - self.swing_lookback * 2:i].mean()
+            )
             lookback_window = df.iloc[i-self.swing_lookback*2:i]
             
             # Recent swing high/low
             recent_high = lookback_window['high'].max()
             recent_low = lookback_window['low'].min()
             
-            # Buy-side liquidity sweep: break above recent high, then revert
+            # Buy-side liquidity sweep: break above recent high, then revert.
+            # A sweep is DEFINED as break-then-revert, so the revert (bar i+1)
+            # is the confirmation. It is therefore attributed to bar i+1 -- the
+            # strategy must be able to act after the sweep has been confirmed,
+            # not on the very bar it needed the next candle to recognise.
             if (df['high'].iloc[i] > recent_high + tolerance and
                 df['close'].iloc[i+1] < recent_high):
-                df.loc[df.index[i], 'liq_sweep'] = -1  # Bearish sweep (grabbed buyside)
-                df.loc[df.index[i], 'liq_type'] = 'buy_side'
+                df.loc[df.index[i+1], 'liq_sweep'] = -1  # Bearish sweep (grabbed buyside)
+                df.loc[df.index[i+1], 'liq_type'] = 'buy_side'
             
             # Sell-side liquidity sweep: break below recent low, then revert
             if (df['low'].iloc[i] < recent_low - tolerance and
                 df['close'].iloc[i+1] > recent_low):
-                df.loc[df.index[i], 'liq_sweep'] = 1  # Bullish sweep (grabbed sellside)
-                df.loc[df.index[i], 'liq_type'] = 'sell_side'
+                df.loc[df.index[i+1], 'liq_sweep'] = 1  # Bullish sweep (grabbed sellside)
+                df.loc[df.index[i+1], 'liq_type'] = 'sell_side'
         
         return df
     
@@ -508,45 +548,43 @@ class TradeBobbySMCStrategy(DFStrategyAdapter, Strategy):
     def generate_signals(self, df):
         return self._scanner.generate_signals(df)
 
+    def check_take_profit(self, entry_price: float, current_price: float, side: str = "LONG") -> bool:
+        """Check if take profit target is reached."""
+        if side == "LONG":
+            return current_price >= entry_price * (1 + self.take_profit_pct / 100)
+        return current_price <= entry_price * (1 - self.take_profit_pct / 100)
+
+    def check_stop_loss(self, entry_price: float, current_price: float, side: str = "LONG") -> bool:
+        """Check if stop loss is triggered."""
+        if side == "LONG":
+            return current_price <= entry_price * (1 - self.stop_loss_pct / 100)
+        return current_price >= entry_price * (1 + self.stop_loss_pct / 100)
+
+    def calculate_exit_price(self, entry_price: float, side: str = "LONG", 
+                              target: str = "take_profit") -> float:
+        """Calculate exit price based on strategy type."""
+        pct = self.take_profit_pct if target == "take_profit" else self.stop_loss_pct
+        if side == "LONG":
+            return entry_price * (1 + pct / 100) if target == "take_profit" else entry_price * (1 - pct / 100)
+        return entry_price * (1 - pct / 100) if target == "take_profit" else entry_price * (1 + pct / 100)
+
+    def trailing_stop_update(self, entry_price: float, current_price: float, 
+                              trailing_pct: float = 1.0) -> float:
+        """Update trailing stop price."""
+        if current_price > entry_price:
+            return current_price * (1 - trailing_pct / 100)
+        return entry_price * (1 - trailing_pct / 100)
+
+    def dynamic_position_exit(self, position: dict, market_volatility: float) -> str:
+        """Determine exit decision based on market conditions."""
+        if market_volatility > self.max_volatility:
+            return "EXIT_IMMEDIATE"
+        if position.get("pnl_pct", 0) > self.take_profit_pct:
+            return "EXIT_TAKE_PROFIT"
+        if position.get("pnl_pct", 0) < -self.stop_loss_pct:
+            return "EXIT_STOP_LOSS"
+        return "HOLD"
+
+
 
 # ─── Quick test ────────────────────────────────────────────────────────────────
-if __name__ == '__main__':
-    logging.basicConfig(level=logging.INFO)
-    
-    # Generate test data
-    np.random.seed(42)
-    n = 500
-    dates = pd.date_range('2025-01-01', periods=n, freq='15min')
-    price = 100.0
-    prices = []
-    for _ in range(n):
-        price += np.random.randn() * 0.1
-        prices.append(price)
-    
-    df = pd.DataFrame({
-        'open': prices,
-        'high': np.array(prices) + np.abs(np.random.randn(n) * 0.2),
-        'low': np.array(prices) - np.abs(np.random.randn(n) * 0.2),
-        'close': np.array(prices) + np.random.randn(n) * 0.08,
-    }, index=dates)
-    df['high'] = df[['open', 'close', 'high']].max(axis=1)
-    df['low'] = df[['open', 'close', 'low']].min(axis=1)
-    
-    # Run scanner
-    scanner = TradeBobbySMCPatterns(min_confluence=3)
-    result = scanner.generate_signals(df)
-    
-    # Summary
-    pattern_counts = {}
-    for col in ['ob_signal', 'fvg_signal', 'bos_signal', 'choch_signal', 'liq_sweep']:
-        bulls = (result[col] == 1).sum()
-        bears = (result[col] == -1).sum()
-        pattern_counts[col] = {'bull': int(bulls), 'bear': int(bears)}
-    
-    signals = result['entry'].value_counts().to_dict()
-    
-    print("=== TradeBobby SMC Scanner ===\n")
-    print(f"Pattern counts: {pattern_counts}")
-    print(f"Entry signals: {signals}")
-    print(f"Total bars: {len(result)}, entries: {(result['entry'] != 0).sum()}")
-    print("\n✅ TradeBobby SMC Scanner ready")

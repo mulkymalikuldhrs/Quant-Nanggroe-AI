@@ -42,7 +42,6 @@ if __name__ == "__main__":
         # Regime modules
         ("quant_nanggroe.engine.regime",),
         ("quant_nanggroe.engine.regime.hmm_detector",),
-        ("quant_nanggroe.engine.regime.ensemble",),
         ("quant_nanggroe.engine.regime.volatility_clustering",),
         ("quant_nanggroe.engine.regime.strategy_selector", "RegimeStrategySelector"),
 

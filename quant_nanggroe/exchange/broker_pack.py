@@ -34,6 +34,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
+from quant_nanggroe.qna_config import PROJECT_ROOT
+
 logger = logging.getLogger(__name__)
 
 
@@ -460,7 +462,7 @@ class TradingMode:
         # 2. Config file
         config_path = os.environ.get(
             f"{self.env_prefix}_CONFIG",
-            os.path.join(os.getcwd(), "config", "trading_mode.json"),
+            str(PROJECT_ROOT / "config" / "trading_mode.json"),
         )
         try:
             if os.path.exists(config_path):
@@ -482,11 +484,11 @@ class TradingMode:
     @staticmethod
     def _auto_detect() -> str:
         """Auto-detect trading mode based on available configuration."""
-        accounts_path = os.path.join(os.getcwd(), "config", "mt5_accounts.yaml")
-        if os.path.exists(accounts_path):
+        accounts_path = PROJECT_ROOT / "config" / "mt5_accounts.yaml"
+        if accounts_path.exists():
             return "pro"
-        secrets_path = os.path.join(os.getcwd(), "config", "credentials.json")
-        if os.path.exists(secrets_path):
+        secrets_path = PROJECT_ROOT / "config" / "credentials.json"
+        if secrets_path.exists():
             return "readonly"
         return "lite"
 

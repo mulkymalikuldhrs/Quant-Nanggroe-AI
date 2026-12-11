@@ -1,5 +1,5 @@
 """
-Research Agent for Quant Nanggroe AI Trading Framework.
+Research Agent for Quant Nanggroe Algorithmics Trading Framework.
 
 Performs deep financial research using web search, SEC filings,
 news analysis, and financial data retrieval. Generates comprehensive

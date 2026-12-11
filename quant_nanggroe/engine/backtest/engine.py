@@ -188,17 +188,39 @@ class BacktestEngine:
             equity_curve.append(portfolio.equity)
             timestamps.append(timestamp)
 
-        # Force close all remaining positions
+        # Force close all remaining positions. This close is subject to the
+        # same slippage and commission as any other; treating it as a free
+        # close at the raw last price made the reported P&L unattainable.
         if len(prices) > 0:
             last_ts = prices.index[-1]
             last_prices = prices.iloc[-1]
             for symbol in list(portfolio.positions.keys()):
                 pos = portfolio.get_position(symbol)
                 if pos is not None:
-                    close_price = last_prices.get(symbol, pos.entry_price)
-                    trade = portfolio.close_position(symbol, close_price, last_ts, "end_of_backtest")
+                    raw_close = last_prices.get(symbol, pos.entry_price)
+                    close_price = self._get_fill_price(
+                        execution_model, raw_close, -pos.direction,
+                        abs(pos.size), last_ts,
+                    )
+                    exit_commission = self.execution.calc_commission(
+                        abs(pos.size), close_price, is_closing=True
+                    )
+                    trade = portfolio.close_position(
+                        symbol, close_price, last_ts, "end_of_backtest",
+                        exit_commission=exit_commission,
+                    )
                     if trade is not None:
                         all_trades.append(trade)
+
+            # The equity curve must include the liquidation it reports. When
+            # the last bar was recorded, overwrite its point instead of
+            # appending a duplicate index entry.
+            final_equity = portfolio.equity
+            if timestamps and timestamps[-1] == last_ts:
+                equity_curve[-1] = final_equity
+            else:
+                timestamps.append(last_ts)
+                equity_curve.append(final_equity)
 
         # Build equity curve series
         equity_series = pd.Series(equity_curve, index=timestamps)
@@ -434,27 +456,52 @@ class BacktestEngine:
         signals: pd.DataFrame,
         train_window: int = 252,
         test_window: int = 63,
+        strategy_class: Optional[type] = None,
+        strategy_params: Optional[Dict[str, Any]] = None,
+        force_precomputed: bool = False,
         **kwargs: Any,
     ) -> Dict[str, Any]:
         """Run walk-forward analysis.
 
         Args:
             prices: Price data.
-            signals: Signal data.
+            signals: Signal data (only used when ``force_precomputed`` is True
+                or ``strategy_class`` is None).
             train_window: Training window in bars.
             test_window: Test window in bars.
+            strategy_class: Strategy class for per-fold re-fitting. Supplying
+                this is the only leak-free path.
+            strategy_params: Parameters for each per-fold strategy instance.
+            force_precomputed: Explicit opt-in to the legacy pre-computed
+                signal path. Pre-computed signals contain lookahead bias for
+                any strategy with a trainable model, so the default refuses
+                instead of silently producing a leaky result.
 
         Returns:
             Walk-forward analysis results.
         """
+        if strategy_class is None and not force_precomputed:
+            raise ValueError(
+                "run_walk_forward requires strategy_class for per-fold "
+                "re-fitting; pass force_precomputed=True only for a "
+                "stateless indicator baseline that genuinely has no trainable "
+                "parameters (pre-computed signals leak for fitted models)."
+            )
         from quant_nanggroe.engine.backtest.walk_forward import WalkForwardAnalyzer
 
         analyzer = WalkForwardAnalyzer(
             engine=self,
             train_window=train_window,
             test_window=test_window,
+            force_precomputed=force_precomputed,
         )
-        return analyzer.analyze(prices, signals, **kwargs)
+        return analyzer.analyze(
+            prices,
+            signals,
+            strategy_class=strategy_class,
+            strategy_params=strategy_params,
+            **kwargs,
+        )
 
     # ── Private helpers ───────────────────────────────────────────────
 
@@ -518,12 +565,9 @@ class BacktestEngine:
                         execution_model, close_price, -current_pos.direction,
                         abs(current_pos.size), timestamp,
                     )
-                    trade = portfolio.close_position(symbol, fill_price, timestamp, close_reason)
+                    exit_commission = self.execution.calc_commission(abs(current_pos.size), fill_price, is_closing=True)
+                    trade = portfolio.close_position(symbol, fill_price, timestamp, close_reason, exit_commission=exit_commission)
                     if trade is not None:
-                        commission = self.execution.calc_commission(
-                            abs(trade.size), fill_price, is_closing=True
-                        )
-                        portfolio._apply_commission(symbol, commission)
                         all_trades.append(trade)
                     current_pos = portfolio.get_position(symbol)
 
@@ -536,12 +580,9 @@ class BacktestEngine:
                     execution_model, price, -current_pos.direction,
                     abs(current_pos.size), timestamp,
                 )
-                trade = portfolio.close_position(symbol, close_price, timestamp, "signal")
+                exit_commission = self.execution.calc_commission(abs(current_pos.size), close_price, is_closing=True)
+                trade = portfolio.close_position(symbol, close_price, timestamp, "signal", exit_commission=exit_commission)
                 if trade is not None:
-                    commission = self.execution.calc_commission(
-                        abs(trade.size), close_price, is_closing=True
-                    )
-                    portfolio._apply_commission(symbol, commission)
                     all_trades.append(trade)
 
             # Open when target non-zero and no open position
@@ -569,7 +610,7 @@ class BacktestEngine:
                     abs(size), exec_price, is_closing=False
                 )
                 if portfolio.can_open_position(exec_price, size, open_commission, direction=target_direction):
-                    trade = portfolio.open_position(
+                    portfolio.open_position(
                         symbol=symbol,
                         direction=target_direction,
                         size=size,
@@ -577,8 +618,6 @@ class BacktestEngine:
                         timestamp=timestamp,
                         commission=open_commission,
                     )
-                    if trade is not None:
-                        all_trades.append(trade)
 
     def _size_position(
         self,

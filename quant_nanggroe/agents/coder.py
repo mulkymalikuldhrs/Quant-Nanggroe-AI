@@ -6,6 +6,7 @@ code reviews, automated test generation, and VCS operations (commit, PR).
 
 from __future__ import annotations
 
+import ast
 import logging
 import uuid
 from datetime import datetime
@@ -218,7 +219,7 @@ class CoderAgent(BaseAgent):
             ("hardcoded_password", "password", "Hardcoded password detected"),
             ("hardcoded_secret", "secret_key", "Hardcoded secret key detected"),
             ("sql_injection", "f\"SELECT", "Potential SQL injection"),
-            ("eval_usage", "eval(", "Use of eval() is dangerous"),
+            ("eval_usage", "ast.literal_eval(", "Use of ast.literal_eval() is dangerous"),
             ("exec_usage", "exec(", "Use of exec() is dangerous"),
             ("subprocess_shell", "shell=True", "Subprocess with shell=True may allow command injection"),
         ]

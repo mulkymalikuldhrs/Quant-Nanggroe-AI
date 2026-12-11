@@ -1,4 +1,42 @@
 # Production Readiness Checklist - Quant Nanggroe AI Dashboard
+> **📊 Doc status 2026-09-28 — treated as HISTORICAL, not current.**
+> This document was not re-verified in the 2026-09-28 audit. Figures in it may
+> be stale. Verified reference points:
+> **924 live `.py` (0 parse failures)** · **141 `@StrategyRegistry` registrations**
+> · **35 dashboard pages / 105 API handlers / 179 backend paths** ·
+> journal **723 trades, 498 closed, net +197.69, PF 1.071, max DD −1,852.90** ·
+> **no strategy has a validated edge** · kill switch **inactive (`AUTO_EXPIRED`)**.
+> Read `STATUS_INDEX.md` first. Trading truth: `TRADING_CAPITAL_VERDICT.md`,
+> `ENSEMBLE_WALK_FORWARD.md`. Doc inventory: `MD_DOCUMENTATION_MANIFEST.md`.
+
+> ## ⛔ RETRACTED — "100/100 PRODUCTION READY" was false
+>
+> This checklist claims a 100/100 production-ready build with "29/29 pages
+> compiled". The dashboard now has **35** pages, not 29 — and the security
+> headers listed below were never verified against a running server.
+>
+> **It also sits inside `dashboard/archive/`**, so it describes a superseded
+> build. It is kept for history, not for guidance.
+>
+> ### What the current build actually is (verified 2026-09-28)
+>
+> | Gate | Result |
+> |---|---|
+> | `next build` | **exit 0**, 112/112 pages |
+> | `tsc --noEmit` | **exit 0** |
+> | `vitest` | **99/99**, 5 files |
+> | `eslint` (whole app) | **219 problems — 95 errors, 124 warnings** |
+> | Page/component tests | **0** (all 99 tests are lib + 2 control components) |
+> | Backend routes with no UI | **~66 of 179** |
+>
+> A build that compiles is not the same as a product that is ready. The
+> unresolved ESLint errors and the untested page surface are what "100/100"
+> was glossing over.
+>
+> **Separate and more serious:** the *trading system* behind this dashboard has
+> **no validated edge** — whole-book PF 1.071, and `ensemble` fails walk-forward
+> at OOS PF 0.999. See `TRADING_CAPITAL_VERDICT.md`.
+
 
 ## ✅ BUILD STATUS: 100/100 PRODUCTION READY
 
@@ -274,4 +312,17 @@ All critical issues resolved. Dashboard is ready for deployment.
 
 ---
 
-> **SSOT:** `CANONICAL.md` v8.0.22 — BAL $1,445, weekly 0 WIB, probe 0/32, CPCV 207, vector 6 modul live
+> **SSOT:** `CANONICAL.md` v8.1.4 — BAL $1,445, weekly 0 WIB, probe 0/32, CPCV 207, launch.bat 1, manager.py WIB
+> **Completeness:** Bloomberg `/terminal` `src/app/terminal/page.tsx:1` + TUI `qna.py:539` + Visual `/architecture` `src/app/architecture/page.tsx:1` — `api/routes/orderbook.py:90` MT5 fallback, `qna_tray.py:101` Tray
+
+<!-- Updated 2026-10-30 02:11:54 -->
+
+<!-- Updated 2026-10-30 02:18:18 -->
+
+<!-- Updated 2026-10-30 02:36:48 -->
+
+<!-- Updated 2026-10-30 03:02:30 -->
+
+<!-- Updated 2026-10-30 03:14:58 -->
+
+<!-- Updated 2026-10-30 03:29:03 -->

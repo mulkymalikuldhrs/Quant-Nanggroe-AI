@@ -112,8 +112,8 @@ SERVICES: List[ServiceDef] = [
                ".env.example / .env.template", category="exchange"),
     ServiceDef("bybit", "Bybit", ["QNAI_BYBIT_API_KEY"],
                "quant_nanggroe/providers/crypto_provider.py", category="exchange"),
-    ServiceDef("exness_mt5", "Exness MT5", [] ,  # stored in config/ files, not env
-               "config/credentials.json + config/mt5_accounts.yaml", category="exchange"),
+    ServiceDef("exness_mt5", "Exness MT5", ["QNAI_MT5_ACCOUNTS", "MT5_LOGIN"],
+               "env-only (QNAI_MT5_ACCOUNTS JSON / MT5_LOGIN+PASSWORD+SERVER)", category="exchange"),
     ServiceDef("bullx", "BullX Wallets", [],
                "n/a — no codebase usage found", category="blockchain"),
     ServiceDef("mevx", "MEVX API", ["MEVX_API_KEY"],
@@ -247,16 +247,8 @@ class CredentialManager:
         status = ServiceStatus()
 
         for svc in SERVICES:
-            # File-based credentials can't be checked via env
             if not svc.env_keys:
-                if svc.name == "exness_mt5":
-                    status.file_based.append({
-                        "name": "Exness MT5",
-                        "location": "config/credentials.json + config/mt5_accounts.yaml",
-                        "risk": "Password in plaintext (use VALETAX_PASSWORD env var instead)"
-                    })
-                continue
-
+                continue  # no env mapping (blockchain wallets) — tracked separately below
             value = self._get_first(svc.env_keys)
 
             if value:
@@ -326,15 +318,3 @@ credential_manager = CredentialManager()
 # ---------------------------------------------------------------------------
 # CLI: quick audit
 # ---------------------------------------------------------------------------
-if __name__ == "__main__":
-    status = credential_manager.check_all()
-    print(status.report())
-
-    print("\n\n--- Env-specific check ---")
-    env_check = credential_manager.check_existing_env_providers()
-    configured = [k for k, v in env_check.items() if v]
-    not_configured = [k for k, v in env_check.items() if not v]
-    print(f"Env vars configured  : {len(configured)}: {', '.join(k.split('_', 1)[1] if '_' in k else k for k in configured)}")
-    print(f"Env vars NOT set     : {len(not_configured)}")
-    if not_configured:
-        print(f"  Missing: {', '.join(k.split('_', 1)[1] if '_' in k else k for k in not_configured[:10])}...")

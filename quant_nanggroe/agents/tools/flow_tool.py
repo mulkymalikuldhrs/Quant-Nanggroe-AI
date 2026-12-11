@@ -139,18 +139,18 @@ class FlowTool:
 
     # ----- COT Data -----
 
-    async def fetch_cot_data(self, symbol: str) -> COTReport:
+    async def fetch_cot_data(self, symbol: str) -> Optional[COTReport]:
         """Fetch CFTC Commitment of Traders data for a symbol.
 
         Tries to fetch from the CFTC website or a data provider.
-        Returns a placeholder with low-confidence estimates when
-        data is not available.
+        FAIL-CLOSED: returns None when data is unavailable — never a
+        zeroed placeholder (zeros read as a real neutral signal).
 
         Args:
             symbol: Commodity or futures symbol (e.g., "GC", "CL", "EUR").
 
         Returns:
-            COTReport with positioning data.
+            COTReport with positioning data, or None if unavailable.
         """
         cache_key = f"cot:{symbol}"
         cached = self._get_cache(cache_key)
@@ -165,16 +165,9 @@ class FlowTool:
         except Exception as exc:
             logger.debug("COT fetch failed for %s: %s", symbol, exc)
 
-        # Return placeholder
-        report = COTReport(
-            symbol=symbol,
-            report_date=datetime.now(tz=timezone.utc).strftime("%Y-%m-%d"),
-            commercial_long=0,
-            commercial_short=0,
-            non_commercial_long=0,
-            non_commercial_short=0,
-        )
-        return report
+        # FAIL-CLOSED: no data → None, never zeroed placeholder
+        logger.warning("COT data unavailable for %s — returning None", symbol)
+        return None
 
     async def _fetch_cot_from_provider(self, symbol: str) -> Optional[COTReport]:
         """Fetch COT data from a data provider."""
@@ -251,7 +244,7 @@ class FlowTool:
 
     # ----- Flow Analysis -----
 
-    async def analyze_flow(self, symbol: str) -> FlowScore:
+    async def analyze_flow(self, symbol: str) -> Optional[FlowScore]:
         """Analyze flow direction and institutional pressure for a symbol.
 
         Combines COT data, whale tracking, and market data to produce
@@ -268,8 +261,11 @@ class FlowTool:
         if cached is not None:
             return cached
 
-        # Fetch COT data
+        # Fetch COT data (FAIL-CLOSED: None when unavailable)
         cot = await self.fetch_cot_data(symbol)
+        if cot is None:
+            logger.warning("analyze_flow: COT unavailable for %s — returning None", symbol)
+            return None
 
         # Fetch whale transactions
         whales = await self.track_whales(symbol)
@@ -338,7 +334,7 @@ class FlowTool:
 
     # ----- Positioning Analysis -----
 
-    async def analyze_positioning(self, symbol: str) -> PositioningAnalysis:
+    async def analyze_positioning(self, symbol: str) -> Optional[PositioningAnalysis]:
         """Analyze positioning crowd for contrarian signals.
 
         Uses COT data to identify extreme positioning that may
@@ -356,6 +352,9 @@ class FlowTool:
             return cached
 
         cot = await self.fetch_cot_data(symbol)
+        if cot is None:
+            logger.warning("analyze_positioning: COT unavailable for %s — returning None", symbol)
+            return None
 
         # Calculate net positioning
         commercial_net = float(cot.commercial_long - cot.commercial_short)

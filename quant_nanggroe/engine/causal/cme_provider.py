@@ -141,7 +141,10 @@ class CMEPriceProvider:
             except Exception:
                 pass
 
-        # Backend 2: yfinance (uses Yahoo-compatible symbol)
+        return self._fetch_yahoo_price(symbol)
+
+    def _fetch_yahoo_price(self, symbol: str) -> Optional[float]:
+        """Yahoo fallback for one symbol. No engine call, no retries added."""
         try:
             import yfinance as yf
             yahoo_sym = self.to_yahoo(symbol)
@@ -151,7 +154,6 @@ class CMEPriceProvider:
                 return float(data["Close"].iloc[-1])
         except Exception:
             pass
-
         return None
 
     def get_klines(
@@ -255,11 +257,47 @@ class CMEPriceProvider:
         }
 
     def get_all_prices(self) -> Dict[str, float]:
+        """One upstream snapshot, then Yahoo only for what it could not cover.
+
+        This used to call `get_price()` per symbol. Each miss re-fetched the
+        engine provider's ENTIRE asset map (and paid its rate limiter), so a
+        cold `/api/causal/cme/prices` made eleven full snapshots and took 15 s.
+        The engine is asked once here; missing symbols go to Yahoo concurrently.
+        """
+        symbols = list(self.DEFAULT_WATCHLIST)
         prices: Dict[str, float] = {}
-        for sym in self.DEFAULT_WATCHLIST:
-            price = self.get_price(sym)
-            if price is not None:
-                prices[sym] = price
+
+        if self._engine_provider is not None:
+            try:
+                snapshot = self._engine_provider.get_all_prices()
+            except Exception:
+                snapshot = {}
+            for sym in symbols:
+                spot = self.futures_to_spot(sym) or sym
+                value = snapshot.get(spot)
+                if value is None:
+                    continue
+                try:
+                    value = float(value)
+                except (TypeError, ValueError):
+                    continue
+                if value > 0:
+                    prices[sym] = value
+                    self._price_cache[sym] = (time.time(), value)
+
+        missing = [sym for sym in symbols if sym not in prices]
+        if missing:
+            from concurrent.futures import ThreadPoolExecutor
+
+            def fetch(sym: str) -> Tuple[str, Optional[float]]:
+                return sym, self._fetch_yahoo_price(sym)
+
+            with ThreadPoolExecutor(max_workers=min(6, len(missing))) as pool:
+                for sym, value in pool.map(fetch, missing):
+                    if value is not None and value > 0:
+                        prices[sym] = value
+                        self._price_cache[sym] = (time.time(), value)
+
         return prices
 
     def clear_cache(self):

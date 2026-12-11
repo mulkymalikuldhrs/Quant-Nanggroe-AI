@@ -9,12 +9,13 @@ import os
 import uuid
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Request
 
 from quant_nanggroe.api.schemas import (
     BacktestRequest,
     BacktestResultResponse,
     BacktestSubmissionResponse,
+    MonteCarloSummary,
 )
 
 logger = logging.getLogger(__name__)
@@ -67,17 +68,91 @@ def _persist_backtest(backtest_id: str) -> None:
 _load_backtests()
 
 
+_MC_MIN_TRADES = 30
+_MC_SIMULATIONS = 1000
+_MC_SEED = 42
+
+
+def _trade_pnl(trade: Any) -> float | None:
+    """Read a closed-trade P&L from either an engine object or a dict row."""
+    if isinstance(trade, dict):
+        for key in ("pnl", "profit", "profit_abs"):
+            if key in trade:
+                value = trade[key]
+                break
+        else:
+            return None
+    else:
+        value = getattr(trade, "pnl", None)
+        if value is None:
+            value = getattr(trade, "profit", None)
+    try:
+        pnl = float(value)
+    except (TypeError, ValueError):
+        return None
+    return pnl if pnl == pnl and abs(pnl) != float("inf") else None
+
+
+def _monte_carlo_summary(
+    trades: list[Any],
+    initial_capital: float,
+    random_seed: int = _MC_SEED,
+) -> MonteCarloSummary:
+    """Bootstrap closed-trade returns; refuse to invent a distribution.
+
+    A run with fewer than ``_MC_MIN_TRADES`` priced exits (or a non-positive
+    initial capital) returns ``NOT_MEASURED`` with all numeric fields ``None``.
+    That keeps "not measured" distinguishable from a measured flat result.
+    """
+    if initial_capital <= 0:
+        return MonteCarloSummary(
+            status="NOT_MEASURED",
+            trade_count=0,
+            reason="initial capital must be positive",
+        )
+
+    pnls = [p for p in (_trade_pnl(t) for t in trades) if p is not None]
+    if len(pnls) < _MC_MIN_TRADES:
+        return MonteCarloSummary(
+            status="NOT_MEASURED",
+            trade_count=len(pnls),
+            random_seed=random_seed,
+            reason=f"needs at least {_MC_MIN_TRADES} priced trades, found {len(pnls)}",
+        )
+
+    from quant_nanggroe.engine.backtest.monte_carlo import MonteCarloSimulator
+    import pandas as pd
+
+    returns = [p / initial_capital for p in pnls]
+    simulator = MonteCarloSimulator(
+        num_simulations=_MC_SIMULATIONS,
+        random_seed=random_seed,
+    )
+    result = simulator.simulate_bootstrap(
+        pd.Series(returns),
+        initial_capital=initial_capital,
+        metric="total_return",
+    )
+    return MonteCarloSummary(
+        status="MEASURED",
+        method="bootstrap_returns",
+        num_simulations=result.num_simulations,
+        trade_count=len(pnls),
+        original_return=round(result.original_value, 6),
+        mean_return=round(result.mean_value, 6),
+        median_return=round(result.median_value, 6),
+        p5_return=round(result.p5, 6),
+        p95_return=round(result.p95, 6),
+        probability_of_loss=round(result.probability_of_loss, 6),
+        random_seed=random_seed,
+    )
+
+
+
 def _run_backtest(backtest_id: str, request: BacktestRequest) -> None:
     """Execute a backtest synchronously and store the results.
 
-    Uses the YFinanceLoader to fetch price data and the BacktestEngine
-    to run the simulation.  Results (metrics, equity curve, trades)
-    are stored in the module-level ``_backtests`` dict and persisted
-    to a JSONL file.
-
-    Args:
-        backtest_id: Unique backtest identifier.
-        request: The original BacktestRequest parameters.
+    Supports both core and freqtrade engines depending on request.engine.
     """
     try:
         import numpy as np
@@ -90,12 +165,9 @@ def _run_backtest(backtest_id: str, request: BacktestRequest) -> None:
         # Mark as running
         _backtests[backtest_id]["status"] = "RUNNING"
 
-        # Load price data via YFinanceLoader
         loader = YFinanceLoader()
         symbol = request.symbol
-        # yfinance loader expects codes like "AAPL.US"
         yf_symbol = symbol if "." in symbol else f"{symbol}.US"
-
         data_map = loader.fetch(
             codes=[yf_symbol],
             start_date=request.start_date,
@@ -110,19 +182,11 @@ def _run_backtest(backtest_id: str, request: BacktestRequest) -> None:
             _persist_backtest(backtest_id)
             return
 
-        # Build prices DataFrame (single column = close prices)
+        close = price_df_raw["close"] if "close" in price_df_raw.columns else price_df_raw.iloc[:, 0]
         prices = price_df_raw[["close"]].copy()
         prices.columns = [symbol]
 
-        # Generate signals using the selected strategy from the registry
-        close = prices[symbol]
-        strategy_name = request.strategy
-
-        try:
-            strategy = create_strategy(strategy_name)
-            warmup = strategy.warmup_period() if hasattr(strategy, "warmup_period") else 0
-
-            # Build OHLCV DataFrame for the strategy
+        if getattr(request, "engine", "core") == "freqtrade":
             ohlcv = pd.DataFrame({
                 "open": price_df_raw["open"] if "open" in price_df_raw.columns else close,
                 "high": price_df_raw["high"] if "high" in price_df_raw.columns else close,
@@ -133,66 +197,106 @@ def _run_backtest(backtest_id: str, request: BacktestRequest) -> None:
                     else pd.Series(1e6, index=close.index)
                 ),
             })
-
-            raw_signal = np.zeros(len(close))
-            from quant_nanggroe.types.signals import Signal, SignalType
-
-            for i in range(warmup, len(ohlcv)):
-                window = ohlcv.iloc[: i + 1]
-                sig = strategy.generate_signal(window)
-                if sig is not None and isinstance(sig, Signal):
-                    if sig.signal_type == SignalType.BUY:
-                        raw_signal[i] = 1.0
-                    elif sig.signal_type == SignalType.SELL:
-                        raw_signal[i] = -1.0
+            strategy_name = request.strategy
+            try:
+                strategy = create_strategy(strategy_name)
+                warmup = strategy.warmup_period() if hasattr(strategy, "warmup_period") else 0
+                raw_signal = np.zeros(len(ohlcv))
+                from quant_nanggroe.types.signals import Signal, SignalType
+                for i in range(warmup, len(ohlcv)):
+                    window = ohlcv.iloc[: i + 1]
+                    sig = strategy.generate_signal(window)
+                    if sig is not None and isinstance(sig, Signal):
+                        raw_signal[i] = 1.0 if sig.signal_type == SignalType.BUY else -1.0 if sig.signal_type == SignalType.SELL else 0.0
                     else:
                         raw_signal[i] = 0.0
-                else:
-                    raw_signal[i] = 0.0
+                signals = pd.DataFrame(raw_signal, index=prices.index, columns=[symbol])
+            except Exception as strat_exc:
+                logger.error("Strategy '%s' failed (%s) — no silent SMA fallback; marking backtest FAILED", strategy_name, strat_exc)
+                raise
 
-            signals = pd.DataFrame(raw_signal, index=prices.index, columns=[symbol])
-        except Exception as strat_exc:
-            logger.warning("Strategy '%s' failed (%s), falling back to SMA crossover", strategy_name, strat_exc)
-            sma_short = close.rolling(window=20, min_periods=1).mean()
-            sma_long = close.rolling(window=50, min_periods=1).mean()
-            raw_signal = np.where(sma_short > sma_long, 1.0, np.where(sma_short < sma_long, -1.0, 0.0))
-            signals = pd.DataFrame(raw_signal, index=prices.index, columns=[symbol])
+            from quant_nanggroe.engine.backtest.freqtrade_engine import FreqtradeEngine
+            engine = FreqtradeEngine(config=BacktestConfig(
+                initial_capital=request.initial_capital,
+                commission_rate=request.commission,
+                slippage_bps=request.slippage * 10000,
+                market=MarketType.EQUITY,
+            ))
+            freqtrade_result = engine.run_from_cached_ohlcv(
+                symbol=symbol,
+                signals=signals,
+                initial_capital=request.initial_capital,
+                fee=request.commission,
+            )
+            metrics = freqtrade_result.get("metrics", {})
+            equity_curve = freqtrade_result.get("equity_curve", pd.Series(dtype=float))
+            trades = freqtrade_result.get("trades", [])
+            curve_data = [round(float(v), 2) for v in equity_curve.values[:200]] if hasattr(equity_curve, "values") else []
+            _backtests[backtest_id].update({
+                "status": "COMPLETED",
+                "total_return": metrics.get("total_return", 0.0),
+                "sharpe_ratio": metrics.get("sharpe_ratio", 0.0),
+                "max_drawdown": metrics.get("max_drawdown", 0.0),
+                "win_rate": metrics.get("win_rate", 0.0),
+                "total_trades": len(trades),
+                "profit_factor": metrics.get("profit_factor", 0.0),
+                "avg_trade_pnl": metrics.get("avg_trade_pnl", 0.0),
+                "avg_win": metrics.get("avg_win", 0.0),
+                "avg_loss": metrics.get("avg_loss", 0.0),
+                "equity_curve": curve_data,
+                "final_equity": metrics.get("final_equity", request.initial_capital),
+            })
+        else:
+            strategy_name = request.strategy
+            try:
+                strategy = create_strategy(strategy_name)
+                warmup = strategy.warmup_period() if hasattr(strategy, "warmup_period") else 0
+                raw_signal = np.zeros(len(close))
+                from quant_nanggroe.types.signals import Signal, SignalType
+                for i in range(warmup, len(prices)):
+                    window = prices.iloc[: i + 1]
+                    sig = strategy.generate_signal(window)
+                    if sig is not None and isinstance(sig, Signal):
+                        raw_signal[i] = 1.0 if sig.signal_type == SignalType.BUY else -1.0 if sig.signal_type == SignalType.SELL else 0.0
+                    else:
+                        raw_signal[i] = 0.0
+                signals = pd.DataFrame(raw_signal, index=prices.index, columns=[symbol])
+            except Exception as strat_exc:
+                logger.error("Strategy '%s' failed (%s) — no silent SMA fallback; marking backtest FAILED", strategy_name, strat_exc)
+                raise
 
-        # Configure and run the backtest engine
-        config = BacktestConfig(
-            initial_capital=request.initial_capital,
-            commission_rate=request.commission,
-            slippage_bps=request.slippage * 10000,  # convert from decimal to bps
-            market=MarketType.EQUITY,
-        )
-        engine = BacktestEngine(config)
-        result = engine.run(prices, signals)
+            config = BacktestConfig(
+                initial_capital=request.initial_capital,
+                commission_rate=request.commission,
+                slippage_bps=request.slippage * 10000,
+                market=MarketType.EQUITY,
+            )
+            engine = BacktestEngine(config)
+            result = engine.run(prices, signals)
 
-        metrics = result.get("metrics", {})
-        equity_curve = result.get("equity_curve")
-        trades = result.get("trades", [])
+            metrics = result.get("metrics", {})
+            equity_curve = result.get("equity_curve")
+            trades = result.get("trades", [])
+            curve_data = [round(float(v), 2) for v in equity_curve.values[:200]] if equity_curve is not None and len(equity_curve) > 0 else []
+            _backtests[backtest_id].update({
+                "status": "COMPLETED",
+                "total_return": metrics.get("total_return", 0.0),
+                "sharpe_ratio": metrics.get("sharpe_ratio", 0.0),
+                "max_drawdown": metrics.get("max_drawdown", 0.0),
+                "win_rate": metrics.get("win_rate", 0.0),
+                "total_trades": len(trades),
+                "profit_factor": metrics.get("profit_factor", 0.0),
+                "avg_trade_pnl": metrics.get("avg_trade_pnl", 0.0),
+                "avg_win": metrics.get("avg_win", 0.0),
+                "avg_loss": metrics.get("avg_loss", 0.0),
+                "equity_curve": curve_data,
+                "final_equity": result.get("final_equity", request.initial_capital),
+            })
 
-        # Extract equity curve as list of floats
-        curve_data = []
-        if equity_curve is not None and len(equity_curve) > 0:
-            curve_data = [round(float(v), 2) for v in equity_curve.values[:200]]
-
-        _backtests[backtest_id].update({
-            "status": "COMPLETED",
-            "total_return": metrics.get("total_return", 0.0),
-            "sharpe_ratio": metrics.get("sharpe_ratio", 0.0),
-            "max_drawdown": metrics.get("max_drawdown", 0.0),
-            "win_rate": metrics.get("win_rate", 0.0),
-            "total_trades": len(trades),
-            "profit_factor": metrics.get("profit_factor", 0.0),
-            "avg_trade_pnl": metrics.get("avg_trade_pnl", 0.0),
-            "avg_win": metrics.get("avg_win", 0.0),
-            "avg_loss": metrics.get("avg_loss", 0.0),
-            "equity_curve": curve_data,
-            "final_equity": result.get("final_equity", request.initial_capital),
-        })
+        _backtests[backtest_id]["monte_carlo"] = _monte_carlo_summary(
+            trades, request.initial_capital
+        ).model_dump()
         _persist_backtest(backtest_id)
-
     except Exception as exc:
         logger.error("backtest_execution_failed id=%s error=%s", backtest_id, exc)
         _backtests[backtest_id]["status"] = "FAILED"
@@ -201,7 +305,7 @@ def _run_backtest(backtest_id: str, request: BacktestRequest) -> None:
 
 
 @router.post("/run", response_model=BacktestSubmissionResponse)
-async def submit_backtest(request: BacktestRequest) -> BacktestSubmissionResponse:
+async def submit_backtest(request: BacktestRequest, http_request: Request) -> BacktestSubmissionResponse:
     """Submit a backtest for execution.
 
     Queues a backtest run with the specified strategy and parameters.
@@ -213,7 +317,25 @@ async def submit_backtest(request: BacktestRequest) -> BacktestSubmissionRespons
 
     Returns:
         BacktestSubmissionResponse with backtest ID and status.
+
+    Raises:
+        HTTPException 428: no pre-registered experiment contract exists for
+            ``request.strategy`` (blueprint §12). Registration is deliberate;
+            see ``quant_nanggroe.research.experiment_contract``.
     """
+    from quant_nanggroe.security.auth import UserRole, require_role
+
+    require_role(http_request, UserRole.TRADER)
+    from quant_nanggroe.research.experiment_contract import (
+        ExperimentContractError,
+        require_contract_for_backtest,
+    )
+
+    try:
+        require_contract_for_backtest(request.strategy)
+    except ExperimentContractError as exc:
+        raise HTTPException(status_code=428, detail=str(exc)) from exc
+
     backtest_id = str(uuid.uuid4())
     _backtests[backtest_id] = {
         "id": backtest_id,
@@ -274,6 +396,7 @@ async def get_backtest_result(backtest_id: str) -> BacktestResultResponse:
         avg_win=bt.get("avg_win", 0.0),
         avg_loss=bt.get("avg_loss", 0.0),
         equity_curve=bt.get("equity_curve", []),
+        monte_carlo=bt.get("monte_carlo"),
         error=bt.get("error"),
     )
 
@@ -327,7 +450,7 @@ async def list_strategies() -> list[dict[str, Any]]:
             required = []
 
         # Walk-forward validation status
-        wf_status: dict[str, Any] = {"validated": False, "oos_sharpe": None, "decayed": False}
+        wf_status: dict[str, Any] = {"validated": False, "oos_sharpe": None, "decayed": None}
         if wf_registry is not None:
             wf_meta = wf_registry.get(name)
             if wf_meta is not None and wf_meta.oos_sharpes:
@@ -336,11 +459,27 @@ async def list_strategies() -> list[dict[str, Any]]:
                     "validated": True,
                     "oos_sharpe": round(avg_oos, 4),
                     "n_windows": len(wf_meta.oos_sharpes),
-                    "decayed": wf_registry.decayed(name),
+                    # Same three-state rule as /walk-forward/status (see the
+                    # comment there): decay is a COMPARISON between a fold's
+                    # own in-sample and out-of-sample Sharpe. summary()
+                    # answers decay=None exactly when that comparison cannot
+                    # be made, and decayed() then answers None too. Reporting
+                    # that as False here would assert "did not decay" for a
+                    # comparison that was never made — so reuse the registry's
+                    # own statement of unavailability as the third state and
+                    # only ask decayed() when it has an answer to give.
+                    "decayed": (
+                        None
+                        if _measured(wf_registry.summary(name).get("decay")) is None
+                        else bool(wf_registry.decayed(name))
+                    ),
                 }
 
         result.append({
-            "id": name.replace("_", ""),
+            # The registry key is what create_strategy() and the experiment
+            # contract accept. Stripping underscores produced ids such as
+            # "macd" for a registered "m_a_c_d" and made every selection 428/400.
+            "id": name,
             "name": name.replace("_", " ").title(),
             "status": "idle",
             "sharpe": 0.0,
@@ -366,6 +505,11 @@ async def list_engines() -> list[str]:
     except Exception:
         pass
     try:
+        from quant_nanggroe.engine.backtest.freqtrade_engine import FreqtradeEngine  # noqa: F401
+        engines.append("FreqtradeEngine (event-driven)")
+    except Exception:
+        pass
+    try:
         from quant_nanggroe.engine.strategies.self_finetune import SelfFineTuner  # noqa: F401
         engines.append("SelfFineTuner (param grid-search)")
     except Exception:
@@ -385,46 +529,43 @@ async def list_engines() -> list[str]:
 
 @router.get("/factors")
 async def list_factors() -> list[dict[str, Any]]:
-    """Factor libraries present in quant_nanggroe/engine/factors/ with real file stats.
+    """Factor zoos from the canonical registry.
 
-    Each entry carries the module name, top-level definition count (AST),
-    first docstring line, file path, and line count. Fail-closed: 503 when
-    the directory is absent.
+    The previous body counted top-level definitions per file under
+    ``engine/factors/``. That is not a factor count: files hold helpers, and
+    the real catalog lives in ``FactorRegistry`` (class- and function-based
+    factors loaded from zoos). The endpoint now reports registry zoos so the
+    dashboard cannot disagree with the engine.
     """
-    import ast
-    from pathlib import Path
-
     from fastapi import HTTPException
 
-    factors_dir = Path(__file__).resolve().parents[2] / "engine" / "factors"
-    if not factors_dir.is_dir():
-        raise HTTPException(status_code=503, detail="Factor library directory not found")
+    try:
+        from quant_nanggroe.engine.factors.registry import get_default_registry
 
-    out: list[dict[str, Any]] = []
-    for py in sorted(factors_dir.glob("*.py")):
-        try:
-            text = py.read_text(encoding="utf-8", errors="replace")
-        except Exception:
-            continue
-        lines = len(text.splitlines())
-        try:
-            tree = ast.parse(text)
-            count = sum(
-                isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-                for n in ast.walk(tree)
-            )
-            doc = ast.get_docstring(tree) or ""
-            description = doc.strip().splitlines()[0] if doc.strip() else ""
-        except Exception:
-            count = 0
-            description = ""
-        out.append({
-            "name": py.stem,
+        registry = get_default_registry()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Factor registry unavailable: {exc}") from exc
+
+    health = registry.health()
+    descriptions = {
+        "alpha101": "WorldQuant Alpha101 formulas",
+        "gtja191": "GTJA 191 short-horizon factors",
+        "qlib158": "Qlib Alpha158 feature set",
+        "academic": "Peer-reviewed factor definitions",
+        "technical": "Price/volume technical factors",
+        "fundamental": "Fundamental statement factors",
+    }
+    out = [
+        {
+            "name": zoo,
             "count": count,
-            "description": description,
-            "file": str(py),
-            "lines": lines,
-        })
+            "description": descriptions.get(zoo, ""),
+        }
+        for zoo, count in sorted(health.get("by_zoo", {}).items())
+        if count > 0
+    ]
+    if not out:
+        raise HTTPException(status_code=503, detail="Factor registry loaded zero factors")
     return out
 
 
@@ -432,7 +573,7 @@ async def list_factors() -> list[dict[str, Any]]:
 
 
 @router.post("/walk-forward")
-async def run_walk_forward(body: dict[str, Any]) -> dict[str, Any]:
+async def run_walk_forward(body: dict[str, Any], http_request: Request) -> dict[str, Any]:
     """Run walk-forward analysis on a strategy with real data.
 
     Body params:
@@ -443,6 +584,9 @@ async def run_walk_forward(body: dict[str, Any]) -> dict[str, Any]:
         test_window: Test window in bars (default: 60)
         mode: Walk-forward mode: rolling|anchored|cpcv (default: cpcv)
     """
+    from quant_nanggroe.security.auth import UserRole, require_role
+
+    require_role(http_request, UserRole.TRADER)
     try:
         import pandas as pd
         import yfinance as yf
@@ -557,7 +701,7 @@ async def run_walk_forward(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.post("/tune")
-async def tune_strategy(body: dict[str, Any]) -> dict[str, Any]:
+async def tune_strategy(body: dict[str, Any], http_request: Request) -> dict[str, Any]:
     """Auto-tune strategy parameters using grid search + walk-forward validation.
 
     Body params:
@@ -567,7 +711,40 @@ async def tune_strategy(body: dict[str, Any]) -> dict[str, Any]:
         param_grid: Dict of param_name -> [values] to search
         top_n: Return top N results (default: 5)
         n_windows: Walk-forward windows (default: 4)
+
+    A tune is a research backtest: it requires a pre-registered contract, and
+    every requested grid value must already be declared there. A grid that
+    grows after results were seen is exactly the selection bias the contract
+    exists to prevent, so it is refused rather than silently expanded.
     """
+    from quant_nanggroe.security.auth import UserRole, require_role
+
+    require_role(http_request, UserRole.TRADER)
+    from quant_nanggroe.research.experiment_contract import ExperimentContractError, require_contract_for_backtest
+
+    strategy_name = body.get("strategy")
+    if not strategy_name:
+        return {"error": "strategy parameter required"}
+    try:
+        contract = require_contract_for_backtest(str(strategy_name))
+    except ExperimentContractError as exc:
+        return {"error": str(exc), "status": "refused", "reason_code": "NO_EXPERIMENT_CONTRACT"}
+
+    requested = body.get("param_grid") or {}
+    undeclared: dict[str, list[Any]] = {}
+    for axis, values in requested.items():
+        declared = set(contract.parameter_grid.get(axis, ()))
+        extra = [v for v in (values or []) if v not in declared]
+        if axis not in contract.parameter_grid or extra:
+            undeclared[str(axis)] = extra
+    if undeclared:
+        return {
+            "error": "param_grid exceeds the pre-registered contract",
+            "status": "refused",
+            "reason_code": "GRID_NOT_PREREGISTERED",
+            "undeclared": undeclared,
+        }
+
     try:
         import pandas as pd
         import yfinance as yf
@@ -635,7 +812,7 @@ async def tune_strategy(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.post("/walk-forward/batch")
-async def batch_walk_forward(body: dict[str, Any] | None = None) -> dict[str, Any]:
+async def batch_walk_forward(body: dict[str, Any] | None = None, *, http_request: Request) -> dict[str, Any]:
     """Run walk-forward validation on all registered strategies.
 
     Body params (optional):
@@ -643,6 +820,9 @@ async def batch_walk_forward(body: dict[str, Any] | None = None) -> dict[str, An
         period: Data period (default: 6mo)
         max_strategies: Limit number of strategies (default: 50)
     """
+    from quant_nanggroe.security.auth import UserRole, require_role
+
+    require_role(http_request, UserRole.TRADER)
     try:
         import pandas as pd
         import yfinance as yf
@@ -763,12 +943,42 @@ async def batch_walk_forward(body: dict[str, Any] | None = None) -> dict[str, An
 # ── Walk-Forward Status Endpoint ──────────────────────────────────────────
 
 
+def _measured(value: Any) -> float | None:
+    """Pass a measured number through; anything else crosses the wire as null.
+
+    summary() reports None for a figure it has no reference for — a fold whose
+    training window starts at bar 0 has no in-sample Sharpe, so there is no
+    number to report. `dict.get(key, default)` cannot express that (summary
+    always emits the key), and substituting 0.0 would only recreate the
+    fabricated measurement one layer up: a reader would see "0.00" and could
+    not tell it apart from a strategy that genuinely measured zero.
+
+    So null stays null, and the consumer is required to handle "unknown".
+    Booleans are excluded deliberately: `isinstance(True, int)` is True, and
+    a flag must never cross as 1.0.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _measured_count(value: Any) -> int:
+    """A count is compared with `> 0`, so a missing or non-integer is 0."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    return int(value)
+
+
 @router.get("/walk-forward/status")
 async def walk_forward_status() -> dict[str, Any]:
     """Get walk-forward validation status for all strategies.
 
     Returns summary from WalkForwardRegistry including OOS Sharpe,
     decay status, and stability metrics.
+
+    A figure the registry could not measure is emitted as JSON null, never as
+    0.0. `decayed` is a three-state field: true, false, or null for "not
+    decidable" (no fold has a training reference to compare against).
     """
     try:
         from quant_nanggroe.engine.strategy.registry import WalkForwardRegistry
@@ -779,27 +989,65 @@ async def walk_forward_status() -> dict[str, Any]:
         results = []
         for meta in all_strategies:
             summary = wf_registry.summary(meta.name)
+            n_windows = _measured_count(summary.get("n_windows"))
+            # A strategy with no recorded folds has NO measurement, and
+            # summary() still answers 0.0 for its test Sharpe and stability. A
+            # 0.0 there is a fabricated figure -- the UI would print "0.00" for a
+            # strategy that was never run, indistinguishable from one that
+            # genuinely scored zero. With no windows there is no denominator,
+            # so every measured field reports null.
+            if n_windows > 0:
+                avg_train_sharpe = _measured(summary.get("avg_train_sharpe"))
+                avg_test_sharpe = _measured(summary.get("avg_test_sharpe"))
+                decay = _measured(summary.get("decay"))
+                stability = _measured(summary.get("stability"))
+            else:
+                avg_train_sharpe = avg_test_sharpe = decay = stability = None
+            # Decay is a COMPARISON between a fold's own in-sample and
+            # out-of-sample Sharpe. summary() returns decay=None exactly when
+            # that comparison cannot be made, and decayed() then answers False
+            # — which on its own reads as "did not decay". Reuse the registry's
+            # own statement of unavailability as the third state so the route
+            # never re-derives the rule, and only ask decayed() when it has an
+            # answer to give.
+            if decay is None:
+                decayed: bool | None = None
+            else:
+                decayed = bool(wf_registry.decayed(meta.name))
             results.append({
                 "strategy": meta.name,
                 "status": meta.status,
-                "n_windows": summary.get("n_windows", 0),
-                "avg_train_sharpe": summary.get("avg_train_sharpe", 0.0),
-                "avg_test_sharpe": summary.get("avg_test_sharpe", 0.0),
-                "decay": summary.get("decay", 0.0),
-                "stability": summary.get("stability", 0.0),
-                "decayed": wf_registry.decayed(meta.name),
+                "n_windows": n_windows,
+                "avg_train_sharpe": avg_train_sharpe,
+                "avg_test_sharpe": avg_test_sharpe,
+                "decay": decay,
+                "stability": stability,
+                "decayed": decayed,
             })
 
-        # Sort by avg_test_sharpe descending
-        results.sort(key=lambda x: x.get("avg_test_sharpe", 0.0), reverse=True)
+        # Sort by avg_test_sharpe descending. An unmeasured OOS Sharpe sorts
+        # last rather than raising: subtracting None is a TypeError, and the
+        # `try` above would turn a sort bug into a 200 OK full-table outage.
+        results.sort(
+            key=lambda r: (
+                r["avg_test_sharpe"] if r["avg_test_sharpe"] is not None else float("-inf")
+            ),
+            reverse=True,
+        )
 
         # Best OOS performers
         best_oos = wf_registry.best_oos(n=5)
 
+        decidable = [r for r in results if r["decayed"] is not None]
         return {
             "total_strategies": len(results),
             "validated": sum(1 for r in results if r["n_windows"] > 0),
-            "decayed": sum(1 for r in results if r["decayed"]),
+            # Counted over decidable rows only. Folding "unknown" in here would
+            # report fewer decays than were actually observed.
+            "decayed": sum(1 for r in decidable if r["decayed"]),
+            # Named, not hidden: a reader must be able to see how much of the
+            # registry this verdict covers.
+            "decayed_unknown": len(results) - len(decidable),
             "results": results,
             "best_oos": best_oos,
             "status": "ok",

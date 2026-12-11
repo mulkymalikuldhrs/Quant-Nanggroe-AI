@@ -6,7 +6,22 @@ import { ArrowUp, ArrowDown, Minus } from "lucide-react";
 
 interface StatusCardProps {
   title: string;
-  value: string | number;
+  /** `undefined` means NOT MEASURED and renders "—". It is not the same as 0:
+   *  a measured zero renders "0" / "$0.00". Several backends return a
+   *  zero-filled object when their data source fails (portfolio.py:202-215
+   *  returns an empty PortfolioSummaryResponse from a bare `except`), so
+   *  defaulting an absent measurement to 0 would render a dead feed as an
+   *  account worth nothing. */
+  value: string | number | undefined;
+  /**
+   * MEASURED AND GENUINELY NOTHING (zero trades this week, no open positions).
+   * A real, reportable fact — and deliberately NOT the same visual as
+   * "not reported". "I looked and found nothing" and "I could not look" are
+   * different facts, and a panel that cannot say which is which is lying.
+   */
+  empty?: boolean;
+  /** Glyph for the empty state. Defaults to "none". */
+  emptyLabel?: string;
   change?: number;
   changeLabel?: string;
   icon?: React.ReactNode;
@@ -22,6 +37,8 @@ interface StatusCardProps {
 export function StatusCard({
   title,
   value,
+  empty = false,
+  emptyLabel = "none",
   change,
   changeLabel,
   icon,
@@ -51,6 +68,9 @@ export function StatusCard({
 
   const formattedValue = () => {
     if (loading) return "—";
+    // `undefined` reaches here only when `loading` is false: the value is
+    // genuinely unmeasured, so it must read "—" and never "$0.00".
+    if (value === undefined) return "—";
     if (typeof value === "number") {
       if (format === "currency") return formatCurrency(value);
       if (format === "percent") return formatPercent(value, 2, false);
@@ -72,7 +92,7 @@ export function StatusCard({
   return (
     <Card
       className={cn(
-        "relative overflow-hidden group transition-all duration-300",
+        "relative overflow-hidden group transition-[transform,background-color,border-color,color] duration-300",
         variantGlow[variant],
         variantBorder[variant],
         compact ? "p-3" : "p-4",
@@ -111,18 +131,47 @@ export function StatusCard({
           )}
         </div>
 
-        {/* Value */}
-        <p className={cn(
-          "font-mono font-bold tracking-tight transition-colors",
-          loading ? "text-white/10" : "text-white",
-          compact ? "text-lg" : "text-2xl",
-        )}>
-          {loading ? "—" : formattedValue()}
+        <p
+          aria-live="polite"
+          aria-busy={loading}
+          className={cn(
+            "font-mono font-bold tracking-tight transition-colors",
+            compact ? "text-lg" : "text-2xl",
+          )}
+        >
+          {/*
+            Four states, four visually distinct renderings.
+
+            This previously rendered `loading ? "—" : value`, which drew the
+            in-flight skeleton with the EXACT glyph reserved for "the backend
+            never reported this". An operator glancing at a loading card and an
+            unmeasured card saw the same character — the one state that must
+            never be confused with silence is silence itself.
+
+            loading  → skeleton bar, no glyph (a number cannot be invented)
+            measured → white, bold
+            empty    → "none", muted but legible — a real, reportable answer
+            unknown  → "—", amber
+          */}
+          {loading ? (
+            <span
+              className={cn("block animate-pulse rounded bg-white/10", compact ? "h-5 w-16" : "h-7 w-24")}
+              aria-hidden="true"
+            />
+          ) : empty ? (
+            <span className="font-sans font-normal text-white/40 text-[0.55em] align-middle">
+              {emptyLabel}
+            </span>
+          ) : (
+            <span className={value === undefined ? "text-amber-400/80" : "text-white"}>
+              {formattedValue()}
+            </span>
+          )}
         </p>
 
         {/* Change / Subtitle */}
         {subtitle && !loading && (
-          <p className="text-[10px] text-white/20 mt-0.5">{subtitle}</p>
+          <p className="text-[11px] text-white/50 mt-0.5">{subtitle}</p>
         )}
 
         {change !== undefined && !loading && (
@@ -132,7 +181,7 @@ export function StatusCard({
               {formatPercent(Math.abs(change))}
             </span>
             {changeLabel && (
-              <span className="text-[10px] text-white/20 ml-1">{changeLabel}</span>
+              <span className="text-[11px] text-white/50 ml-1">{changeLabel}</span>
             )}
           </div>
         )}

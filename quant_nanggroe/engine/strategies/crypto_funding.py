@@ -12,6 +12,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class CryptoFundingStrategy(Strategy):
     """Crypto funding momentum strategy."""
+    required_indicators = ["close"]
 
     name = "crypto_funding"
     description = "Crypto momentum: fast/slow return comparison"

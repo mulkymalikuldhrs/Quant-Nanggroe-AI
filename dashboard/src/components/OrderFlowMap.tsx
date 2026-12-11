@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 
 interface OrderFlowMapProps {
   symbol?: string;
@@ -40,23 +40,33 @@ function formatQty(q: number): string {
   return q.toFixed(4);
 }
 
-export default function OrderFlowMap({ symbol = "BTC-USD", tick = 0.01, initialMid = 0 }: OrderFlowMapProps) {
+export default function OrderFlowMap({ symbol = "EURUSD", tick = 0.01, initialMid = 0 }: OrderFlowMapProps) {
   const [data, setData] = useState<OrderBookData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // ponytail: 503 = no depth feed for this symbol (FX has none, Binance
+  // blocked) — go quiet and stop polling instead of error-spam every 3s.
+  const unavailable = useRef(false);
+
   const fetchOrderBook = useCallback(async () => {
+    if (unavailable.current) return;
     try {
-      // Convert symbol format: BTC-USD -> BTC/USDT for Binance
-      const apiSymbol = symbol
-        .replace("-USD", "/USDT")
-        .replace("USD", "/USD")
-        .replace("XAUUSD", "XAU/USD")
-        .replace("EURUSD", "EUR/USD")
-        .replace("GBPUSD", "GBP/USD")
-        .replace("USDJPY", "USD/JPY");
+      // ponytail: backend takes single-segment symbols; slash splits the route -> 404
+      const apiSymbol = symbol.replace(/\//g, "-");
 
       const res = await fetch(`/api/market/orderbook/${encodeURIComponent(apiSymbol)}?limit=25`);
+      if (res.status === 503) {
+        unavailable.current = true;
+        setData(null);
+        // Still surface a reason. Clearing error as well left the component
+        // hitting `if (!data) return null` — a blank panel with no way to tell
+        // "closed" from "still loading" from "broken". Polling stays stopped
+        // (unavailable.current), so this is not a repeating error; the Retry
+        // button lets an operator re-check once the market opens.
+        setError("No depth feed for this symbol (market closed or unsupported).");
+        return;
+      }
       if (!res.ok) throw new Error(`${res.status}`);
       const json = await res.json();
       setData(json);
@@ -69,6 +79,7 @@ export default function OrderFlowMap({ symbol = "BTC-USD", tick = 0.01, initialM
   }, [symbol]);
 
   useEffect(() => {
+    unavailable.current = false;
     setLoading(true);
     fetchOrderBook();
     const iv = setInterval(fetchOrderBook, 3000);
@@ -79,8 +90,8 @@ export default function OrderFlowMap({ symbol = "BTC-USD", tick = 0.01, initialM
     return (
       <div className="h-full flex items-center justify-center bg-[#080b10]">
         <div className="text-center">
-          <div className="animate-pulse text-2xl mb-2">📡</div>
           <div className="text-xs text-white/40">Loading order book…</div>
+          <div className="text-[10px] text-white/25 mt-1">No depth until the broker answers</div>
         </div>
       </div>
     );
@@ -92,7 +103,15 @@ export default function OrderFlowMap({ symbol = "BTC-USD", tick = 0.01, initialM
         <div className="text-center">
           <div className="text-red-400 text-sm mb-1">Order book unavailable</div>
           <div className="text-xs text-white/30">{error}</div>
-          <button onClick={fetchOrderBook} className="mt-3 px-3 py-1 text-xs bg-white/5 border border-white/10 rounded hover:bg-white/10 text-white/60">
+          <button
+            onClick={() => {
+              // fetchOrderBook early-returns while unavailable.current is set,
+              // so Retry has to clear the flag or the button does nothing.
+              unavailable.current = false;
+              fetchOrderBook();
+            }}
+            className="mt-3 px-3 py-1 text-xs bg-white/5 border border-white/10 rounded hover:bg-white/10 text-white/60"
+          >
             Retry
           </button>
         </div>
@@ -124,10 +143,10 @@ export default function OrderFlowMap({ symbol = "BTC-USD", tick = 0.01, initialM
 
       {/* Depth bar */}
       <div className="h-6 mx-4 mt-2 flex rounded overflow-hidden text-[10px] font-mono">
-        <div className="bg-emerald-600/70 flex items-center justify-center text-white transition-all" style={{ width: `${bidPct}%` }}>
+        <div className="bg-emerald-600/70 flex items-center justify-center text-white transition-[width]" style={{ width: `${bidPct}%` }}>
           BID {bidPct.toFixed(0)}%
         </div>
-        <div className="bg-rose-600/70 flex items-center justify-center text-white transition-all" style={{ width: `${askPct}%` }}>
+        <div className="bg-rose-600/70 flex items-center justify-center text-white transition-[width]" style={{ width: `${askPct}%` }}>
           ASK {askPct.toFixed(0)}%
         </div>
       </div>
@@ -147,7 +166,7 @@ export default function OrderFlowMap({ symbol = "BTC-USD", tick = 0.01, initialM
             const pct = (level.quantity / maxQty) * 100;
             return (
               <div key={`ask-${i}`} className="relative grid grid-cols-3 px-2 py-[3px] text-xs hover:bg-white/[0.03]">
-                <div className="absolute inset-0 bg-rose-500/[0.08] transition-all" style={{ width: `${pct}%`, left: "auto", right: 0 }} />
+                <div className="absolute inset-0 bg-rose-500/[0.08] transition-[width]" style={{ width: `${pct}%`, left: "auto", right: 0 }} />
                 <span className="relative font-mono text-rose-400">{formatPrice(level.price, symbol)}</span>
                 <span className="relative text-right font-mono text-white/60">{formatQty(level.quantity)}</span>
                 <span className="relative text-right font-mono text-white/30">{formatQty(level.total)}</span>
@@ -167,7 +186,7 @@ export default function OrderFlowMap({ symbol = "BTC-USD", tick = 0.01, initialM
             const pct = (level.quantity / maxQty) * 100;
             return (
               <div key={`bid-${i}`} className="relative grid grid-cols-3 px-2 py-[3px] text-xs hover:bg-white/[0.03]">
-                <div className="absolute inset-0 bg-emerald-500/[0.08] transition-all" style={{ width: `${pct}%` }} />
+                <div className="absolute inset-0 bg-emerald-500/[0.08] transition-[width]" style={{ width: `${pct}%` }} />
                 <span className="relative font-mono text-emerald-400">{formatPrice(level.price, symbol)}</span>
                 <span className="relative text-right font-mono text-white/60">{formatQty(level.quantity)}</span>
                 <span className="relative text-right font-mono text-white/30">{formatQty(level.total)}</span>

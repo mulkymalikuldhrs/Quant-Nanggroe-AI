@@ -279,7 +279,7 @@ class MCPServer:
         self,
         name: str = "quant-nanggroe-mcp",
         version: str = "0.2.0",
-        description: str = "Quant Nanggroe AI MCP Server",
+        description: str = "Quant Nanggroe Algorithmics MCP Server",
         capabilities: Optional[ServerCapabilities] = None,
     ) -> None:
         """Initialize the MCP server.

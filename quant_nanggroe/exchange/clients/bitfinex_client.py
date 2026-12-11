@@ -120,6 +120,8 @@ class BitfinexClient(BaseRestClient):
         agent_name: Optional[str] = None,
         notes: Optional[str] = None,
     ) -> Order:
+        # Fail-closed permission gate: this order path had none.
+        self._authorize_order_fields(strategy_name, reduce_only=False)
         sym = self._normalize_symbol(symbol, self._market_type)
         sd = side.value.lower()
         amt = quantity if sd == "buy" else -quantity
@@ -160,6 +162,11 @@ class BitfinexClient(BaseRestClient):
         except Exception:
             order_id = ""
 
+        # No order id means the venue did not give us a handle on an order
+        # that may well be live on the exchange. Reporting it SUBMITTED with
+        # an empty id asserts a state we cannot verify and leaves the order
+        # uncancellable through this client -- so the status says exactly
+        # what happened: the request went out, and the result was unreadable.
         return Order(
             id=order_id,
             client_order_id=client_order_id,
@@ -168,7 +175,7 @@ class BitfinexClient(BaseRestClient):
             order_type=order_type,
             quantity=quantity,
             price=price,
-            status=OrderStatus.SUBMITTED,
+            status=(OrderStatus.SUBMITTED if order_id else OrderStatus.ERROR),
             broker_id="bitfinex",
             broker_order_id=order_id,
             strategy_name=strategy_name,

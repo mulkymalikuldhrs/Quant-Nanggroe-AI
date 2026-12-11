@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 @StrategyRegistry.register
-class ICTStrategy(Strategy):
+class ICTOTEStrategy(Strategy):
     """ICT (Inner Circle Trader) Strategy.
 
     Implements ICT concepts:
@@ -28,6 +28,7 @@ class ICTStrategy(Strategy):
     - Order flow and institutional footprints
     - Judas Swing: False move before true direction
     """
+    required_indicators = ["close", "high", "low"]
 
     name = "ict_ote"
     description = "ICT methodology: kill zones, OTE, market structure"
@@ -133,4 +134,4 @@ class ICTStrategy(Strategy):
         )
 
 
-__all__ = ["ICTStrategy"]
+__all__ = ["ICTOTEStrategy"]

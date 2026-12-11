@@ -124,28 +124,100 @@ class DataWorker(Worker):
 
 
 class ExecutionWorker(Worker):
-    """Handles order placement via ProductionExecutionManager."""
+    """Handles order placement via the canonical guarded ExecutionManager."""
 
     async def execute(self, task: Task) -> Any:
+        """Submit only through the canonical guarded ExecutionManager.
+
+        A rejected or incomplete execution is raised to Worker.run(), which
+        marks the task FAILED. It must never be reported as a successful task
+        containing a nested error object.
+        """
         params = task.params
-        symbol = params.get("symbol", "UNKNOWN")
-        side = params.get("side", "buy")
+        symbol = str(params.get("symbol", "")).strip()
+        side = str(params.get("side", "")).strip().lower()
+        strategy = str(params.get("strategy", "")).strip()
+        regime = params.get("regime")
+        if not symbol:
+            raise ValueError("Execution requires an explicit symbol")
+        if side not in ("buy", "sell"):
+            raise ValueError("Execution side must be buy or sell")
+        if not strategy:
+            raise ValueError("Execution requires an admitted strategy identity")
+
         try:
+            raw_price = params.get("price")
+            price = float(raw_price) if raw_price is not None else 0.0
+            raw_quantity = params.get("quantity")
+            quantity = float(raw_quantity) if raw_quantity is not None else None
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Execution price and quantity must be numeric") from exc
+
+        if quantity is not None and quantity <= 0:
+            raise ValueError("An explicitly supplied quantity must be positive")
+        if quantity is None:
+            stop_loss = params.get("stop_loss")
+            if stop_loss is None:
+                raise ValueError(
+                    "Automatic sizing requires an explicit protective stop loss"
+                )
             from quant_nanggroe.engine_production_bridge import ProductionExecutionManager
-            pem = ProductionExecutionManager()
-            result = await pem.execute_signal(
-                symbol=symbol,
-                side=side,
-                confidence=float(params.get("confidence", 0.5)),
-                price=float(params.get("price", 0.0)),
-                stop_loss=float(params.get("stop_loss", 0.0)),
-                take_profit=float(params.get("take_profit", 0.0)),
+
+            sizing_bridge = ProductionExecutionManager()
+            price = float(sizing_bridge.get_current_price(symbol, side))
+            quantity = float(
+                sizing_bridge.calculate_position_size(
+                    symbol,
+                    side,
+                    price,
+                    float(stop_loss),
+                    params.get("risk_pct"),
+                )
             )
-            return {
-                "execution": task.name,
-                "filled": bool(result.get("filled", False)),
-                "order_id": result.get("order_id"),
-                "detail": result,
-            }
-        except Exception as e:
-            return {"execution": task.name, "filled": False, "order_id": None, "error": str(e)}
+            if quantity <= 0:
+                raise ValueError("Broker-native position sizing returned no tradable volume")
+        elif price <= 0:
+            raise ValueError("Explicit quantity requires a positive reference price")
+
+        from quant_nanggroe.engine.execution.base import Order, OrderSide, OrderType
+        from quant_nanggroe.engine.execution.builder import build_execution_manager
+
+        manager = build_execution_manager(allow_live=True)
+        order = Order(
+            id=task.id,
+            symbol=symbol,
+            side=OrderSide.BUY if side == "buy" else OrderSide.SELL,
+            order_type=OrderType.MARKET,
+            quantity=quantity,
+            price=price,
+            stop_loss=params.get("stop_loss"),
+            take_profit=params.get("take_profit"),
+            metadata={
+                "strategy": strategy,
+                "regime": regime,
+                # `reduce_only` is a privileged field: ExecutionManager reads it
+                # to exempt an order from the kill switch and position guards.
+                # A colony task parameter is client input, so it must never set
+                # it. Reductions that need the exemption must be verified
+                # against broker positions at the layer that owns them.
+                "source": "qna_colony_execution_worker",
+                "task_id": task.id,
+            },
+        )
+        fill = await manager.execute_order(order)
+        if fill is None:
+            reason = order.metadata.get("reason") or order.metadata.get("error") or "ExecutionManager rejected the order"
+            raise RuntimeError(f"Execution rejected for {symbol}: {reason}")
+
+        return {
+            "execution": task.name,
+            "filled": True,
+            "order_id": fill.order_id,
+            "fill_id": fill.id,
+            "symbol": fill.symbol,
+            "side": fill.side.value,
+            "quantity": fill.quantity,
+            "price": fill.price,
+            "commission": fill.commission,
+            "retcode": fill.retcode,
+        }

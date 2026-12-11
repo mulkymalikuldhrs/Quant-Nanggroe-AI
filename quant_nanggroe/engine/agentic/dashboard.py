@@ -143,11 +143,3 @@ class EnsembleDashboard:
         lines.append(f"{'='*70}")
         return "\n".join(lines)
 
-
-if __name__ == "__main__":
-    dashboard = EnsembleDashboard()
-    symbols = ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD"]
-    print(dashboard.generate_multi_symbol_report(symbols))
-    for sym in symbols[:2]:
-        report = dashboard.generate_report(sym)
-        print(dashboard.format_terminal(report))

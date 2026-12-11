@@ -305,6 +305,22 @@ def delta(df: pd.DataFrame | pd.Series, d: int) -> pd.DataFrame | pd.Series:
     return df - df.shift(d)
 
 
+def delay(df: pd.DataFrame | pd.Series, d: int) -> pd.DataFrame | pd.Series:
+    """Lag-shifted series: ``df.shift(d)`` — the value ``d`` bars ago.
+
+    The missing counterpart to :func:`delta`. ``delta(df, d)`` is
+    ``df - df.shift(d)``; the ALPHA101 and GTJA191 formulas need the shifted
+    level itself (``delay(close, 1)`` in a return, ``delay(close, 5)`` in a
+    cross-sectional spread), which ``delta`` cannot express.
+
+    Lookahead ban: ``d >= 1`` strictly, matching :func:`delta`. A negative lag
+    would pull a future bar into the present.
+    """
+    if d < 1:
+        raise ValueError(f"delay lag must be >= 1 (lookahead ban), got {d}")
+    return df.shift(d)
+
+
 def decay_linear(df: pd.DataFrame | pd.Series, n: int) -> pd.DataFrame | pd.Series:
     """Linear decay-weighted moving average, weights ``n, n-1, ..., 1`` normalized.
 

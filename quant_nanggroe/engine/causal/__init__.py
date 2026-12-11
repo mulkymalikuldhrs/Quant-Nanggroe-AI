@@ -1,5 +1,5 @@
 """
-Quant Nanggroe AI — Causal Macro Engine
+Quant Nanggroe Algorithmics — Causal Macro Engine
 
 Institutional-grade causal macro analysis suite for systematic hedge fund strategies.
 Integrates event-driven causal inference, macro surprises, institutional positioning,

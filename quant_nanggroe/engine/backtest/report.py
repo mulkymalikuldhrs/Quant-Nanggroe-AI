@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime
+from html import escape as html_escape
 from typing import Any, Dict, List, Optional
 
 import numpy as np
@@ -227,6 +228,7 @@ class BacktestReport:
         strategy_name: str,
     ) -> str:
         """Generate HTML report with embedded chart data."""
+        safe_strategy_name = html_escape(str(strategy_name)) if strategy_name else ""
         # Compute chart data
         equity_data = BacktestReport._compute_equity_chart_data(equity_curve)
         drawdown_data = BacktestReport._compute_drawdown_data(equity_curve)
@@ -251,7 +253,7 @@ class BacktestReport:
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Backtest Report{f' — {strategy_name}' if strategy_name else ''}</title>
+    <title>Backtest Report{f' — {safe_strategy_name}' if safe_strategy_name else ''}</title>
     <style>
         * {{ margin: 0; padding: 0; box-sizing: border-box; }}
         body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -283,7 +285,7 @@ class BacktestReport:
 </head>
 <body>
     <div class="container">
-        <h1>📊 Backtest Report{f' — {strategy_name}' if strategy_name else ''}</h1>
+        <h1>📊 Backtest Report{f' — {safe_strategy_name}' if safe_strategy_name else ''}</h1>
         <p class="subtitle">Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</p>
 
         {perf_section}
@@ -380,7 +382,7 @@ class BacktestReport:
         {sensitivity_html}
 
         <div class="footer">
-            Quant Nanggroe AI — Backtest Report — {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+            Quant Nanggroe Algorithmics — Backtest Report — {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
         </div>
     </div>
 </body>
@@ -756,13 +758,15 @@ class BacktestReport:
     def _html_sensitivity_section(sensitivity: Dict[str, Any]) -> str:
         """Generate HTML for parameter sensitivity section."""
         optimal = sensitivity.get("optimal", {})
-        param_name = sensitivity.get("param_name", "")
+        param_name = html_escape(str(sensitivity.get("param_name", "")))
+        optimal_value = html_escape(str(optimal.get("optimal_value", "N/A")))
+        metric_name = html_escape(str(optimal.get("metric_name", "Sharpe")))
         return f"""
         <h2>🔬 Parameter Sensitivity</h2>
         <div class="card">
             <p><strong>Parameter:</strong> {param_name}</p>
-            <p><strong>Optimal Value:</strong> {optimal.get('optimal_value', 'N/A')}</p>
-            <p><strong>Optimal {optimal.get('metric_name', 'Sharpe')}:</strong> {optimal.get('optimal_metric', 0):.4f}</p>
+            <p><strong>Optimal Value:</strong> {optimal_value}</p>
+            <p><strong>Optimal {metric_name}:</strong> {optimal.get('optimal_metric', 0):.4f}</p>
         </div>"""
 
     @staticmethod

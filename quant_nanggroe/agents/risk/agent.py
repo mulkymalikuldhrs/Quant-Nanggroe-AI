@@ -1,5 +1,5 @@
 """
-Risk Agent for Quant Nanggroe AI Trading Framework.
+Risk Agent for Quant Nanggroe Algorithmics Trading Framework.
 
 Implements the 9-checkpoint risk gate with HARD-CODED constitutional
 limits that CANNOT be overridden. Has full veto authority over all

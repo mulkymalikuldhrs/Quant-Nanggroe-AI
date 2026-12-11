@@ -47,9 +47,11 @@ WORKDIR /app
 COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
 
-# Copy application code
+# Copy application code (qna.py is the only entry point)
 COPY --chown=qna:qna quant_nanggroe/ ./quant_nanggroe/
-COPY --chown=qna:qna deploy/docker/scripts/entrypoint.sh ./entrypoint.sh
+COPY --chown=qna:qna qna.py ./qna.py
+COPY --chown=qna:qna alembic.ini ./alembic.ini
+COPY --chown=qna:qna scripts/entrypoint.sh ./entrypoint.sh
 
 # Environment
 ENV PYTHONPATH=/app \
@@ -74,4 +76,4 @@ USER qna
 ENTRYPOINT ["/app/entrypoint.sh"]
 
 # Default command (can be overridden for worker service)
-CMD ["uvicorn", "quant_nanggroe.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "4"]
+CMD ["python", "qna.py", "api"]

@@ -1,4 +1,4 @@
-"""Decision types for Quant Nanggroe AI.
+"""Decision types for Quant Nanggroe Algorithmics.
 
 Defines the decision framework used by the Trading Graph to combine
 signals, risk assessments, and portfolio state into final trading decisions.

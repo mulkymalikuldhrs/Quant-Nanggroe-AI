@@ -1,8 +1,18 @@
 """Self-evolve loop (weight tuner) for the Quant-Nanggroe-AI scoring engine.
 
 Closed trade → journal (score snapshot + PnL) → evaluator → weight adjustment.
-Pattern from Rencana.md: after N trades, compute per-scorer Sharpe, adjust
-weights max ±5%/cycle, safety ceiling 20% from original, circuit breaker at 50.
+The three bounds are defined in this module and nowhere else:
+`MAX_ADJUSTMENT_PCT` (5% per cycle), `MAX_TOTAL_SHIFT_PCT` (20% from the
+original weight) and `CIRCUIT_BREAKER_TRADES` (50 trades), defined just below
+this docstring.
+
+The docstring previously attributed these to "Rencana.md". That document
+does not contain them — it describes self-evolve as a goal and never states
+a bound — and it is gitignored, so no reviewer could check the claim. A
+constant attributed to a document that does not say it is an unverifiable
+provenance claim, which is the same defect class as a number no command
+reproduces (CANONICAL.md §5.4). These are the real definitions; they are
+adjustable code, not documented policy.
 """
 
 from __future__ import annotations

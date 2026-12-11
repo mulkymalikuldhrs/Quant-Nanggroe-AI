@@ -6,9 +6,17 @@ QNA Full Stack Launcher — starts everything:
 4. Ensemble voting (enabled by default)
 
 Usage:
-    python launch_full.py                    # paper mode
+    python launch_full.py                    # paper mode (the default)
     python launch_full.py --live             # live MT5 trading
     python launch_full.py --interval 5       # custom scheduler interval
+
+LIVE TRADING IS OFF UNLESS --live IS PASSED. QNA_LIVE_TRADING is forced to 0
+in both the child server's environment and this process's own environment, so
+the .env value (which ships as 1) cannot silently promote a default launch to
+a live-money one — the in-process PipelineScheduler would otherwise pick it
+up. --live additionally requires LiveModeGuard to verify MT5, account
+372044706 @ ValetaxIntl-Live2, and the kill switch; the flag alone is a
+request, not a verification, and an unevaluable guard refuses.
 """
 from __future__ import annotations
 
@@ -36,6 +44,31 @@ def load_env():
                 os.environ.setdefault(key.strip(), val.strip())
 
 
+def _live_mode_guard_allows() -> bool:
+    """Ask the repo's fail-closed LiveModeGuard whether live is permitted.
+
+    Returns False on ANY problem, including being unable to evaluate the guard
+    at all. An unevaluable safety check is a refusal: if the import fails, or
+    MT5 is not reachable, or the account is not 372044706 @ ValetaxIntl-Live2,
+    or the kill switch is engaged, the answer is no. Reporting "allowed"
+    because we could not ask would be exactly the false confidence this
+    launcher previously offered by trusting a bare environment variable.
+    """
+    try:
+        from quant_nanggroe.engine.risk.kill_switch import KillSwitch
+        from quant_nanggroe.engine.risk.live_mode_guard import get_live_mode_guard
+    except Exception as exc:  # noqa: BLE001
+        print(f"[BLOCKED] live_mode_guard unavailable: {type(exc).__name__}: {exc}")
+        return False
+    try:
+        status = get_live_mode_guard(KillSwitch()).assert_live_mode(force_refresh=True)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[BLOCKED] {exc}")
+        return False
+    print(f"[OK] {status.reason} (account {status.account_id})")
+    return True
+
+
 def start_proxy(port: int = 8420) -> subprocess.Popen | None:
     """Start the Hermes free model proxy."""
     script = PROXY_SCRIPT if PROXY_SCRIPT.exists() else ROOT / "_scripts" / "hermes_proxy.py"
@@ -59,11 +92,37 @@ def start_proxy(port: int = 8420) -> subprocess.Popen | None:
 
 
 def start_qna_server(live: bool = False) -> subprocess.Popen | None:
-    """Start the QNA FastAPI server."""
+    """Start the QNA FastAPI server.
+
+    The live flag is applied to a FORCED value, never a setdefault. This
+    script calls load_env() first, and `.env` in this tree ships
+    QNA_LIVE_TRADING=1. A launcher that only *adds* the flag would therefore
+    start a live-money API server on a plain `python launch_full.py`, with no
+    flag and nothing on screen saying so. Forcing "0" makes the launcher's
+    own argument the only thing that can turn live on, which is what an
+    operator passing --live believes happened.
+
+    --live additionally requires the repo's fail-closed LiveModeGuard to
+    verify the terminal before the server is started. An env var is a request,
+    not a verification: the guard is what confirms we are pointed at account
+    372044706 on ValetaxIntl-Live2 rather than at whatever the terminal
+    happens to be logged into.
+    """
     env = os.environ.copy()
     if live:
+        if not _live_mode_guard_allows():
+            print("[BLOCKED] LIVE MODE GUARD refused --live. Refusing to start the server.")
+            print("         Verify the MT5 terminal, account 372044706 @ "
+                  "ValetaxIntl-Live2, and the kill switch, then re-run.")
+            return None
         env["QNA_LIVE_TRADING"] = "1"
-        print("[WARN] LIVE TRADING MODE ENABLED")
+        env["QNA_MT5_LIVE"] = "1"
+        print("[WARN] LIVE TRADING MODE ENABLED (live_mode_guard verified)")
+    else:
+        # Force paper. Inheriting "1" from .env would make the default launch
+        # a live-money launch, and the operator would have asked for nothing.
+        env["QNA_LIVE_TRADING"] = "0"
+        env["QNA_MT5_LIVE"] = "0"
 
     print("[LAUNCH] Starting QNA API server on port 8000...")
     proc = subprocess.Popen(
@@ -83,8 +142,18 @@ def start_qna_server(live: bool = False) -> subprocess.Popen | None:
     return proc
 
 
-def start_scheduler(interval: int = 15) -> None:
-    """Start the pipeline scheduler in-process."""
+def start_scheduler(interval: int = 15):
+    """Start the pipeline scheduler in-process.
+
+    This runs in THIS process, so it reads os.environ directly. That matters:
+    AutonomousPipeline calls build_execution_manager() with no argument
+    (quant_nanggroe/engine/agentic/autonomous.py:445), and the builder defaults
+    allow_live to os.environ["QNA_LIVE_TRADING"] == "1". Because load_env()
+    has already run, the in-process scheduler would otherwise inherit
+    QNA_LIVE_TRADING=1 from .env and trade live on a plain
+    `python launch_full.py` — no flag, no warning. main() therefore pins the
+    process env to the operator's explicit choice before this is called.
+    """
     print(f"[LAUNCH] Starting Scheduler (interval={interval}min)...")
     try:
         from quant_nanggroe.engine.scheduler import PipelineScheduler
@@ -129,6 +198,18 @@ def main():
 
     load_env()
     os.environ["QNA_SCHEDULER_ENABLED"] = "1"
+
+    # Pin the PROCESS env to the operator's explicit choice, after load_env().
+    # load_env() uses setdefault, so .env's QNA_LIVE_TRADING=1 is sitting in
+    # os.environ right now. The in-process PipelineScheduler
+    # (start_scheduler) constructs an ExecutionManager whose allow_live
+    # defaults straight off that variable, so without this line a plain
+    # `python launch_full.py` — no --live, no warning — runs live. The
+    # launcher's argument is the only thing that may set live intent.
+    os.environ["QNA_LIVE_TRADING"] = "1" if args.live else "0"
+    os.environ["QNA_MT5_LIVE"] = "1" if args.live else "0"
+    if not args.live and ENV_FILE.exists() and "QNA_LIVE_TRADING=1" in ENV_FILE.read_text(encoding="utf-8"):
+        print("[SAFE] .env requests QNA_LIVE_TRADING=1; --live was not passed, forcing paper (0).")
 
     print("=" * 60)
     print("  QNA — Quant Nanggroe AI v5.1.0")

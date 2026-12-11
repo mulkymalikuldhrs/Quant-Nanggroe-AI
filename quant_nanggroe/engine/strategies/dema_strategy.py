@@ -15,6 +15,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class DEMAStrategy(Strategy):
     """Double EMA — double-smooth trend filtering."""
+    required_indicators = ["close"]
 
     name = "dema"
     description = "Double EMA: double-smooth trend filtering"
@@ -56,10 +58,12 @@ class DEMAStrategy(Strategy):
             minus_dm = dn.rolling(14).mean()
             dx = np.abs(plus_dm - minus_dm) / (plus_dm + minus_dm + 1e-10)
             adx = float(dx.rolling(14).mean().iloc[-1]) if len(dx) > 14 else 0.0
-            if adx < 20.0:
-                return self._hold(f"Weak trend (ADX={adx:.1f} < 20) — stay flat", {"adx": round(adx, 2)})
+            # This is a 0..1 DI spread, not Wilder's 0..100 ADX. Comparing it
+            # to 20 made the filter permanently reject every signal.
+            if adx < 0.20:
+                return self._hold(f"Weak trend (DI spread={adx:.2f} < 0.20) — stay flat", {"adx": round(adx, 2)})
             is_buy = price > dema_val
-            strength = np.clip((adx - 20) / 30.0, 0.1, 0.95)
+            strength = float(np.clip((adx - 0.20) / 0.30, 0.1, 0.95))
             return StrategySignal(
                 strategy_name=self.name,
                 symbol=kwargs.get("symbol", ""),

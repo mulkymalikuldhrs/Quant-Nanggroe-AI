@@ -96,7 +96,7 @@ class BybitClient(BaseRestClient):
 
             return data.get("result", {})
 
-    async def place_order(self, order: OrderRequest) -> OrderResult:
+    async def _place_order(self, order: OrderRequest) -> OrderResult:
         """Place order on Bybit V5."""
         params: Dict[str, Any] = {
             "category": "linear" if self._is_futures_symbol(order.symbol) else "spot",

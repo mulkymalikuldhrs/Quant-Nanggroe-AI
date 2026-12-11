@@ -1,0 +1,127 @@
+/* QNA native GUI — Bloomberg-inspired operator theme.
+   Amber on near-black, monospace, tabular numerals.
+   No gradients, no rounded chrome: terminal density over decoration. */
+
+* {
+    background-color: #0b0b0b;
+    color: #e6b450;
+    font-family: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
+    font-size: 13px;
+}
+
+QMainWindow, QWidget {
+    background-color: #0b0b0b;
+}
+
+QListWidget#nav {
+    background-color: #111111;
+    border-right: 1px solid #3a2f16;
+    padding-top: 8px;
+}
+
+QListWidget#nav::item {
+    padding: 10px 14px;
+    border-left: 2px solid transparent;
+}
+
+QListWidget#nav::item:selected {
+    background-color: #1a1508;
+    border-left: 2px solid #e6b450;
+    color: #ffd479;
+}
+
+QPushButton {
+    background-color: #1a1508;
+    border: 1px solid #6b5424;
+    padding: 4px 12px;
+}
+
+QPushButton:hover {
+    background-color: #2a2210;
+    border-color: #e6b450;
+}
+
+QLabel#screenTitle {
+    color: #ffd479;
+    font-size: 18px;
+    font-weight: bold;
+    letter-spacing: 1px;
+}
+
+QLabel#provenance {
+    color: #8a7a52;
+    font-size: 11px;
+}
+
+QLabel#loadingState {
+    color: #8a7a52;
+}
+
+QLabel#statusState {
+    color: #e6b450;
+    padding: 24px;
+    background-color: #111111;
+    border: 1px solid #3a2f16;
+}
+
+QFrame#metricTile {
+    background-color: #111111;
+    border: 1px solid #2a2210;
+    margin-bottom: 6px;
+}
+
+QFrame#metricTile[state="loading"] QLabel#tileValue {
+    color: #6b5f3f;
+}
+
+QFrame#metricTile[state="missing"] QLabel#tileValue {
+    color: #8a7a52;
+}
+
+QFrame#metricTile[state="empty"] {
+    border-color: #6b5424;
+}
+
+QLabel#tileTitle {
+    color: #8a7a52;
+    font-size: 11px;
+    text-transform: uppercase;
+}
+
+QLabel#tileValue {
+    color: #ffd479;
+    font-size: 22px;
+    font-weight: bold;
+    font-feature-settings: "tnum";
+}
+
+QLabel#tileDetail {
+    color: #8a7a52;
+    font-size: 11px;
+}
+
+QLabel#sectionTitle {
+    color: #e6b450;
+    font-weight: bold;
+    padding-top: 10px;
+}
+
+QTableWidget {
+    background-color: #0e0e0e;
+    alternate-background-color: #121212;
+    gridline-color: #2a2210;
+    selection-background-color: #2a2210;
+    font-feature-settings: "tnum";
+}
+
+QHeaderView::section {
+    background-color: #1a1508;
+    color: #e6b450;
+    border: 1px solid #2a2210;
+    padding: 4px;
+}
+
+QScrollArea, QScrollBar {
+    background-color: #0b0b0b;
+    border: none;
+}

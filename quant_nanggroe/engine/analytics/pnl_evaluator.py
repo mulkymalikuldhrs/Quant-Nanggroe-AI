@@ -3,6 +3,18 @@
 Evaluates closed trades for PnL attribution, win rate, Sharpe, drawdown.
 Triggers fine-tuning signals when performance degrades below thresholds.
 
+Storage layout
+--------------
+Trade history and walk-forward metrics are different records with
+incompatible schemas, so they never share a filename. Both live under the
+stats root passed to :class:`PnLEvaluator`::
+
+    <stats_dir>/<name>.json          walk-forward metrics (scripts/run_wf_validation.py)
+    <stats_dir>/trades/<name>.json   trade history      (this module)
+
+Only the ``trades/`` namespace is read or written here. Metrics files are
+left exactly where the walk-forward reader expects them.
+
 Ponytail: numpy-native, minimal deps.
 """
 
@@ -18,6 +30,22 @@ from typing import Any
 import numpy as np
 
 logger = logging.getLogger(__name__)
+
+#: Subdirectory of the stats root that holds trade history. Kept distinct from
+#: the metrics files written by scripts/run_wf_validation.py, which store a
+#: mapping rather than a list under the same strategy names.
+TRADES_SUBDIR = "trades"
+
+
+def _atomic_write_json(path: Path, payload: Any) -> None:
+    """Write JSON through a sibling temp file so a crash cannot truncate the target."""
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
+        tmp.replace(path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
 
 
 @dataclass
@@ -73,6 +101,11 @@ class ClosedTrade:
             return 0.0
 
 
+#: Serialized ClosedTrade keys, used to tell a real trade list from a list
+#: that happens to hold something else. ``_pnl`` is a derived write-only field.
+_TRADE_FIELDS = frozenset(ClosedTrade.__dataclass_fields__) | {"_pnl"}
+
+
 @dataclass
 class TradeEvaluationResult:
     """Result of evaluating a closed trade."""
@@ -96,6 +129,10 @@ class PnLEvaluator:
     def __init__(self, stats_dir: str = "data/strategy_stats", max_history: int = 500):
         self._stats_dir = Path(stats_dir)
         self._stats_dir.mkdir(parents=True, exist_ok=True)
+        # Trade history is namespaced away from the walk-forward metrics files
+        # that share this root. See the module docstring.
+        self._trades_dir = self._stats_dir / TRADES_SUBDIR
+        self._trades_dir.mkdir(parents=True, exist_ok=True)
         self._max_history = max_history
         self._trade_history: dict[str, list[ClosedTrade]] = {}
         self._dirty_strategies: set[str] = set()
@@ -227,7 +264,7 @@ class PnLEvaluator:
         profit_factor = float(abs(np.sum(wins) / np.sum(losses))) if np.sum(losses) != 0 else float("inf")
         sharpe = float(np.mean(pnls) / (np.std(pnls, ddof=1) + 1e-8)) if len(pnls) > 1 else 0.0
         rrs = [t.rr for t in closed if t.rr > 0]
-        avg_rr = float(np.mean(rrs)) if rrs else 0.0
+        avg_rr = float(np.mean(rrs)) if rrs else None
 
         return {
             "strategy": strategy_name,
@@ -239,7 +276,7 @@ class PnLEvaluator:
             "avg_loss": round(avg_loss, 4),
             "profit_factor": round(profit_factor, 2),
             "sharpe": round(sharpe, 4),
-            "avg_rr": round(avg_rr, 2),
+            "avg_rr": round(avg_rr, 2) if avg_rr is not None else None,
         }
 
     def get_all_strategy_stats(self) -> dict[str, dict[str, Any]]:
@@ -267,33 +304,114 @@ class PnLEvaluator:
             self._save_strategy(strategy_name)
         self._dirty_strategies.clear()
 
-    def _save_strategy(self, strategy_name: str) -> None:
-        """Persist trade history for a strategy to disk."""
+    def _save_strategy(self, strategy_name: str) -> bool:
+        """Persist trade history for a strategy to disk.
+
+        Refuses to write when the target already holds a record of an
+        incompatible schema, so a save can never destroy evidence it did not
+        produce. Returns True when the file was written.
+        """
+        path = self._trades_dir / f"{strategy_name}.json"
+
+        if path.exists():
+            verdict = self._classify_file(path)
+            if verdict != "trade_list":
+                logger.error(
+                    "Refusing to write trade history for %r: %s holds an "
+                    "incompatible record (%s). Not overwriting it; rename the "
+                    "file to make room if the trade history is the newer truth.",
+                    strategy_name, path, verdict,
+                )
+                return False
+
         trades = self._trade_history.get(strategy_name, [])
-        path = self._stats_dir / f"{strategy_name}.json"
         data = []
         for t in trades:
             d = asdict(t)
             d["_pnl"] = t.realized_pnl()
             data.append(d)
-        path.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
+        _atomic_write_json(path, data)
+        return True
 
     def _load_all(self) -> None:
-        """Load all persisted trade histories from disk."""
-        if not self._stats_dir.exists():
+        """Load all persisted trade histories from disk.
+
+        Only the ``trades/`` namespace is read. A record here that is not a
+        trade list is reported at a visible level rather than skipped, because
+        a silent skip looks identical to "this strategy has no trades" and
+        downstream scoring then reads an empty history as a fact.
+        """
+        if not self._trades_dir.exists():
             return
-        for path in self._stats_dir.glob("*.json"):
+        for path in sorted(self._trades_dir.glob("*.json")):
             strategy_name = path.stem
+            verdict = self._classify_file(path)
+
+            if verdict == "metrics_mapping":
+                logger.warning(
+                    "Skipping %s: it holds walk-forward metrics, not trade "
+                    "history. Move it to the metrics root if that is where it "
+                    "belongs, or read it with the walk-forward reader.",
+                    path,
+                )
+                continue
+            if verdict == "empty_list":
+                continue
+            if verdict == "unreadable":
+                logger.error("Cannot parse %s as JSON; trade history not loaded.", path)
+                continue
+            if verdict == "not_a_trade_list":
+                logger.error(
+                    "%s is a list but its entries are not trade records; trade "
+                    "history not loaded.", path,
+                )
+                continue
+
             try:
                 raw = json.loads(path.read_text(encoding="utf-8"))
-                trades = []
+            except OSError as exc:
+                logger.error("Cannot read %s: %s", path, exc)
+                continue
+
+            trades = []
+            try:
                 for item in raw:
                     item.pop("_pnl", None)
                     trades.append(ClosedTrade(**item))
-                if trades:
-                    self._trade_history[strategy_name] = trades
-            except Exception as exc:
-                logger.debug("Failed to load %s: %s", path.name, exc)
+            except (AttributeError, TypeError) as exc:
+                logger.error(
+                    "Malformed trade record in %s (%s); file left untouched.",
+                    path, exc,
+                )
+                continue
+            if trades:
+                self._trade_history[strategy_name] = trades
+
+    @staticmethod
+    def _classify_file(path: Path) -> str:
+        """Return what a stats file actually contains.
+
+        One of ``trade_list``, ``empty_list``, ``metrics_mapping``,
+        ``not_a_trade_list`` or ``unreadable``. Distinguishing a file that is
+        valid but of another type from a file that cannot be parsed matters:
+        the first is a data-model problem, the second is damage.
+        """
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            logger.debug("Unreadable stats file %s: %s", path, exc)
+            return "unreadable"
+
+        if isinstance(raw, dict):
+            return "metrics_mapping"
+        if not isinstance(raw, list):
+            return "not_a_trade_list"
+        if not raw:
+            return "empty_list"
+        if all(isinstance(item, dict) and _TRADE_FIELDS.issuperset(item) for item in raw):
+            return "trade_list"
+        return "not_a_trade_list"
+
 
 
 __all__ = [

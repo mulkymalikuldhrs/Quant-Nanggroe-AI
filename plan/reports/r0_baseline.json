@@ -1,0 +1,576 @@
+{
+  "backtest_engine": {
+    "avg_holding_bars": 1.9,
+    "avg_loss": -435.1179,
+    "avg_trade_pnl": -69.8622,
+    "avg_win": 1195.4878,
+    "cagr": -0.083861,
+    "calmar_ratio": -0.9646,
+    "cvar_95": -0.004516,
+    "downside_deviation": 0.020615,
+    "equity_curve_first": 1000000.0,
+    "equity_curve_last": 916776.22777341,
+    "equity_curve_len": 250,
+    "final_equity": 916776.22777341,
+    "max_consecutive_losses": 17,
+    "max_drawdown": -0.086942,
+    "max_drawdown_duration": 249,
+    "profit_factor": 0.5439,
+    "profit_loss_ratio": 2.7475,
+    "recovery_factor": -0.9572,
+    "sharpe_ratio": -2.9019,
+    "sortino_ratio": -4.2262,
+    "tail_ratio": 0.7006,
+    "total_return": -0.083224,
+    "total_trades": 750,
+    "ulcer_index": 0.041514,
+    "var_95": -0.003607,
+    "volatility": 0.030022,
+    "win_rate": 0.224
+  },
+  "engine_risk": {
+    "drawdown": {
+      "cases": {
+        "clamped_limit": {
+          "effective_limit": 0.1,
+          "final_snapshot": {
+            "bars_since_peak": 4,
+            "current_equity": 880.0,
+            "max_drawdown_observed": 0.12,
+            "needs_rebaseline": false,
+            "peak_equity": 1000.0,
+            "invalid_equity": false,
+            "invalid_state": false
+          },
+          "final_status": {
+            "bars_since_peak": 4,
+            "constitutional_limit": "0.1000",
+            "current_drawdown": "0.1200",
+            "drawdown_breached": true,
+            "max_drawdown_observed": "0.1200",
+            "recovery_factor": "0.8800"
+          },
+          "initial_equity": 1000.0,
+          "requested_limit": 0.5,
+          "steps": [
+            {
+              "current_drawdown": 0.0,
+              "drawdown_duration": 1,
+              "equity": 1000.0,
+              "is_breached": false,
+              "max_drawdown": 0.0,
+              "recovery_factor": 1.0
+            },
+            {
+              "current_drawdown": 0.05,
+              "drawdown_duration": 2,
+              "equity": 950.0,
+              "is_breached": false,
+              "max_drawdown": 0.05,
+              "recovery_factor": 0.95
+            },
+            {
+              "current_drawdown": 0.1,
+              "drawdown_duration": 3,
+              "equity": 900.0,
+              "is_breached": true,
+              "max_drawdown": 0.1,
+              "recovery_factor": 0.9
+            },
+            {
+              "current_drawdown": 0.12,
+              "drawdown_duration": 4,
+              "equity": 880.0,
+              "is_breached": true,
+              "max_drawdown": 0.12,
+              "recovery_factor": 0.88
+            }
+          ]
+        },
+        "sentinel_rebaseline": {
+          "effective_limit": 0.1,
+          "final_snapshot": {
+            "bars_since_peak": 3,
+            "current_equity": 1000000.0,
+            "max_drawdown_observed": 0.1099009900990099,
+            "needs_rebaseline": false,
+            "peak_equity": 1010000.0,
+            "invalid_equity": false,
+            "invalid_state": false
+          },
+          "final_status": {
+            "bars_since_peak": 3,
+            "constitutional_limit": "0.1000",
+            "current_drawdown": "0.0099",
+            "drawdown_breached": false,
+            "max_drawdown_observed": "0.1099",
+            "recovery_factor": "0.9901"
+          },
+          "initial_equity": 1000000.0,
+          "requested_limit": 0.1,
+          "steps": [
+            {
+              "current_drawdown": 0.0,
+              "drawdown_duration": 1,
+              "equity": 1000000.0,
+              "is_breached": false,
+              "max_drawdown": 0.0,
+              "recovery_factor": 1.0
+            },
+            {
+              "current_drawdown": 0.05,
+              "drawdown_duration": 2,
+              "equity": 950000.0,
+              "is_breached": false,
+              "max_drawdown": 0.05,
+              "recovery_factor": 0.95
+            },
+            {
+              "current_drawdown": 0.1,
+              "drawdown_duration": 3,
+              "equity": 900000.0,
+              "is_breached": true,
+              "max_drawdown": 0.1,
+              "recovery_factor": 0.9
+            },
+            {
+              "current_drawdown": 0.0,
+              "drawdown_duration": 0,
+              "equity": 1010000.0,
+              "is_breached": false,
+              "max_drawdown": 0.1,
+              "recovery_factor": 1.0
+            },
+            {
+              "current_drawdown": 0.0,
+              "drawdown_duration": 1,
+              "equity": 1010000.0,
+              "is_breached": false,
+              "max_drawdown": 0.1,
+              "recovery_factor": 1.0
+            },
+            {
+              "current_drawdown": 0.109900990099,
+              "drawdown_duration": 2,
+              "equity": 899000.0,
+              "is_breached": true,
+              "max_drawdown": 0.109900990099,
+              "recovery_factor": 0.890099009901
+            },
+            {
+              "current_drawdown": 0.009900990099,
+              "drawdown_duration": 3,
+              "equity": 1000000.0,
+              "is_breached": false,
+              "max_drawdown": 0.109900990099,
+              "recovery_factor": 0.990099009901
+            }
+          ]
+        },
+        "small_account": {
+          "effective_limit": 0.1,
+          "final_snapshot": {
+            "bars_since_peak": 1,
+            "current_equity": 8000.0,
+            "max_drawdown_observed": 0.3333333333333333,
+            "needs_rebaseline": false,
+            "peak_equity": 12000.0,
+            "invalid_equity": false,
+            "invalid_state": false
+          },
+          "final_status": {
+            "bars_since_peak": 1,
+            "constitutional_limit": "0.1000",
+            "current_drawdown": "0.3333",
+            "drawdown_breached": true,
+            "max_drawdown_observed": "0.3333",
+            "recovery_factor": "0.6667"
+          },
+          "initial_equity": 10000.0,
+          "requested_limit": 0.1,
+          "steps": [
+            {
+              "current_drawdown": 0.0,
+              "drawdown_duration": 1,
+              "equity": 10000.0,
+              "is_breached": false,
+              "max_drawdown": 0.0,
+              "recovery_factor": 1.0
+            },
+            {
+              "current_drawdown": 0.0,
+              "drawdown_duration": 0,
+              "equity": 11000.0,
+              "is_breached": false,
+              "max_drawdown": 0.0,
+              "recovery_factor": 1.0
+            },
+            {
+              "current_drawdown": 0.181818181818,
+              "drawdown_duration": 1,
+              "equity": 9000.0,
+              "is_breached": true,
+              "max_drawdown": 0.181818181818,
+              "recovery_factor": 0.818181818182
+            },
+            {
+              "current_drawdown": 0.0,
+              "drawdown_duration": 0,
+              "equity": 12000.0,
+              "is_breached": false,
+              "max_drawdown": 0.181818181818,
+              "recovery_factor": 1.0
+            },
+            {
+              "current_drawdown": 0.333333333333,
+              "drawdown_duration": 1,
+              "equity": 8000.0,
+              "is_breached": true,
+              "max_drawdown": 0.333333333333,
+              "recovery_factor": 0.666666666667
+            }
+          ]
+        }
+      },
+      "restore": {
+        "applied": true,
+        "current_drawdown": 0.1,
+        "is_breached": true,
+        "rejected_zero_peak": false,
+        "snapshot": {
+          "bars_since_peak": 4,
+          "current_equity": 90.0,
+          "max_drawdown_observed": 0.12,
+          "needs_rebaseline": false,
+          "peak_equity": 100.0,
+          "invalid_equity": false,
+          "invalid_state": false
+        }
+      }
+    }
+  },
+  "execution_simulator": {
+    "buy_fill_price": 100.05,
+    "commission_close": 100.0,
+    "commission_open": 100.0,
+    "sell_fill_price": 99.95,
+    "slippage_bps_effective_buy": 5.0,
+    "slippage_bps_effective_sell": 5.0
+  },
+  "factor_pipeline": {
+    "combine_mean_first_val": NaN,
+    "combine_mean_last_val": 0.05246871,
+    "combine_mean_len": 250,
+    "combine_rank_first_val": NaN,
+    "combine_rank_len": 250,
+    "combine_zscore_first_val": NaN,
+    "combine_zscore_len": 250,
+    "computed_factors": [
+      "academic_cma",
+      "academic_mkt_rf",
+      "academic_rmw"
+    ],
+    "factor_count": 5,
+    "factor_ids": [
+      "academic_carhart_mom",
+      "academic_cma",
+      "academic_hml",
+      "academic_mkt_rf",
+      "academic_rmw"
+    ]
+  },
+  "factor_registry": {
+    "sample_meta": {
+      "academic_carhart_mom": {
+        "columns_required": [
+          "close"
+        ],
+        "decay_horizon": 60,
+        "id": "academic_carhart_mom",
+        "min_warmup_bars": 252,
+        "theme": [
+          "momentum"
+        ],
+        "universe": [
+          "equity_us",
+          "equity_cn",
+          "equity_hk"
+        ],
+        "zoo": "academic"
+      },
+      "academic_cma": {
+        "columns_required": [
+          "volume"
+        ],
+        "decay_horizon": 60,
+        "id": "academic_cma",
+        "min_warmup_bars": 120,
+        "theme": [
+          "quality"
+        ],
+        "universe": [
+          "equity_us",
+          "equity_cn",
+          "equity_hk"
+        ],
+        "zoo": "academic"
+      },
+      "academic_hml": {
+        "columns_required": [
+          "close"
+        ],
+        "decay_horizon": 60,
+        "id": "academic_hml",
+        "min_warmup_bars": 252,
+        "theme": [
+          "value"
+        ],
+        "universe": [
+          "equity_us",
+          "equity_cn",
+          "equity_hk"
+        ],
+        "zoo": "academic"
+      }
+    },
+    "total_factors": 468
+  },
+  "metadata": {
+    "annual_drift": 0.08,
+    "annual_vol": 0.2,
+    "freq": "1D",
+    "generated_at": "2026-12-04T00:08:53.955456+00:00",
+    "initial_prices": {
+      "SYM_A": 100.0,
+      "SYM_B": 50.0,
+      "SYM_C": 200.0
+    },
+    "n_bars": 250,
+    "n_symbols": 3,
+    "precision_policy": {
+      "counts_exact": true,
+      "percentages_as_fraction": true,
+      "prices_equity_decimals": 8,
+      "ratios_decimals": 6
+    },
+    "seed": 12648430,
+    "start_date": "2024-01-01 00:00:00+00:00",
+    "symbols": [
+      "SYM_A",
+      "SYM_B",
+      "SYM_C"
+    ]
+  },
+  "performance_metrics": {
+    "avg_holding_bars": 1.9,
+    "avg_loss": -435.1179,
+    "avg_trade_pnl": -69.8622,
+    "avg_win": 1195.4878,
+    "cagr": -0.083861,
+    "calmar_ratio": -0.9646,
+    "cvar_95": -0.004516,
+    "downside_deviation": 0.020615,
+    "empty_run_final_equity": 1000000.0,
+    "empty_run_not_measured": true,
+    "empty_run_profit_factor_is_none": true,
+    "empty_run_sharpe_is_none": false,
+    "empty_run_total_trades": 0,
+    "final_equity": 916776.22777341,
+    "max_consecutive_losses": 17,
+    "max_drawdown": -0.086942,
+    "max_drawdown_duration": 249,
+    "max_loss": -4585.1514,
+    "max_win": 4546.498,
+    "profit_factor": 0.5439,
+    "profit_loss_ratio": 2.7475,
+    "recovery_factor": -0.9572,
+    "sharpe_ratio": -2.9019,
+    "sortino_ratio": -4.2262,
+    "tail_ratio": 0.7006,
+    "total_return": -0.083224,
+    "total_trades": 750,
+    "ulcer_index": 0.041514,
+    "var_95": -0.003607,
+    "volatility": 0.030022,
+    "win_rate": 0.224
+  },
+  "strategy_lifecycle": {
+    "singleton_id": 1957357290192,
+    "stages": [
+      "candidate",
+      "paper",
+      "live",
+      "retired"
+    ],
+    "transitions": {
+      "candidate": {
+        "paper": {
+          "gate": "paper",
+          "requires_evidence": true
+        },
+        "retired": {
+          "gate": "",
+          "requires_evidence": false
+        }
+      },
+      "live": {
+        "paper": {
+          "gate": "review",
+          "requires_evidence": true
+        },
+        "retired": {
+          "gate": "",
+          "requires_evidence": false
+        }
+      },
+      "paper": {
+        "candidate": {
+          "gate": "review",
+          "requires_evidence": true
+        },
+        "live": {
+          "gate": "live",
+          "requires_evidence": true
+        },
+        "retired": {
+          "gate": "",
+          "requires_evidence": false
+        }
+      },
+      "retired": {}
+    }
+  },
+  "strategy_registry": {
+    "sample_metadata": {},
+    "strategy_names": [
+      "dhaher_system",
+      "msnr_alchemist_pro",
+      "tradebobby_smc",
+      "adaptive_moving_average",
+      "adx",
+      "algebra",
+      "alternative_data",
+      "amdx",
+      "amihud_reversal",
+      "animus",
+      "aroon",
+      "atr_breakout",
+      "attention_factors_stat_arb",
+      "bayesian_ridge",
+      "bollinger_mr",
+      "bollinger_squeeze",
+      "calendar_month_effect",
+      "camarilla_pivot",
+      "carry_trade",
+      "cci",
+      "choppiness_index",
+      "commodity_trend",
+      "cot",
+      "cross_sectional_momentum",
+      "crypto_funding",
+      "crypto_specific",
+      "dark_cloud_cover",
+      "dark_pool_flow",
+      "deep_unified_mom",
+      "dema",
+      "dmi",
+      "doji_pattern",
+      "donchian_trend",
+      "dxy_momentum",
+      "elder_ray",
+      "elder_triple_screen",
+      "em_carry",
+      "ema_adx",
+      "engulfing_pattern",
+      "entropy",
+      "evening_star",
+      "ewma_vol",
+      "factor_model_sdf",
+      "fibo",
+      "fibonacci",
+      "fibonacci_arc",
+      "fibonacci_extension",
+      "fibonacci_retracement",
+      "fibonacci_fan",
+      "fibonacci_time",
+      "fundamental",
+      "gap_trading",
+      "garch_vol",
+      "gold_inflation",
+      "half_life_mean_reversion",
+      "hammer_pattern",
+      "harami_pattern",
+      "hawkes_momentum",
+      "hedge_fund_stat_arb",
+      "hull_ma",
+      "hurst_exponent",
+      "ichimoku_cloud",
+      "ict_ote",
+      "ict_strategy",
+      "inverted_hammer",
+      "kalman_filter",
+      "kaufman_ama",
+      "kelly_optimal",
+      "keltner_squeeze",
+      "kmeans_regime",
+      "kronos",
+      "kronos_ensemble",
+      "linear_regression_channel",
+      "liquidity_filter",
+      "low_vol_anomaly",
+      "macd_trend",
+      "macro_fx",
+      "market_anomalies",
+      "market_maker",
+      "market_profile",
+      "mean_reversion",
+      "microstructure_alpha",
+      "momentum_breakout_strategy",
+      "momentum_crash_protected",
+      "msnr",
+      "multi_timeframe",
+      "native_smc",
+      "opening_range_breakout",
+      "overnight_effect",
+      "pairs_trade",
+      "partial_moment_momentum",
+      "probability_distribution",
+      "qlib_adapter",
+      "quality_factor",
+      "quantdinger_adapter",
+      "quantmuse_adapter",
+      "quarterly",
+      "residual_momentum",
+      "rsi_reversal",
+      "scalping",
+      "smc",
+      "stat_arb",
+      "stat_arb_residual",
+      "statistical_arbitrage",
+      "trend_follow",
+      "tsmom",
+      "unified_retail",
+      "value_factor",
+      "vol_managed_momentum",
+      "vol_risk_premium",
+      "volatility_breakout",
+      "volume_delta",
+      "wyckoff",
+      "x_trend_few_shot",
+      "xgboost_alpha"
+    ],
+    "total_strategies": 115
+  },
+  "trading_permission": {
+    "gross_basis_allowed": false,
+    "gross_basis_reason": "OOS_BASIS_NOT_NET",
+    "stale_evidence_allowed": false,
+    "stale_evidence_reason": "OOS_BASIS_NOT_NET",
+    "unknown_strategy_allowed": false,
+    "unknown_strategy_reason": "NO_STRATEGY_VALIDATED",
+    "valid_evidence_allowed": true,
+    "valid_evidence_oos_pf": 1.5,
+    "valid_evidence_oos_trades": 250,
+    "valid_evidence_reason": "OOS_VALIDATED"
+  }
+}

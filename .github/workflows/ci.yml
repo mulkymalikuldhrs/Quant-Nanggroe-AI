@@ -1,30 +1,185 @@
-name: CI
-on: [push, pull_request]
+# QNA CI — ruff → mypy → gitleaks → pytest (see AGENTS.md).
+name: QNA CI
+
+on:
+  push:
+    branches: [master, reconstruct_rust]
+  pull_request:
+  workflow_dispatch:
+
 jobs:
-  test:
+  quality:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11"]
+
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
+
       # NOTE: repo standard is `uv sync`, but CI runners use pip here (pip-vs-uv drift, intentional).
-      - run: pip install -e ".[dev,ml,data]"
-      - run: ruff check .
-      - run: mypy quant_nanggroe/ --ignore-missing-imports
-      - name: Run Gitleaks secrets scan
+      - name: Install
+        run: pip install -e ".[dev,ml,data]"
+
+      - name: Truth gate
+        # TRUTH.md is generated from disk. If it disagrees with the repo, a doc
+        # is restating a stale number again. Fails the build rather than
+        # letting the drift ship. Regenerate locally with:
+        #   python scripts/verify_truth.py
+        run: python scripts/verify_truth.py --check
+      - name: Import integrity
+        # Catches modules that raise ImportError because they reference a name
+        # their own package does not define -- engine/trading_loop.py imported
+        # a FinalDecider that decision.py never had, and nothing noticed for
+        # months because no code constructs it. Pure AST, so it is safe to run
+        # without touching live services.
+        run: python scripts/check_imports.py
+
+      - name: Order path gate
+        # Only allowlisted adapters may contain raw order_send. A new direct
+        # send would bypass the kill switch, permission, and size gates.
+        run: python scripts/order_send_gate.py
+
+
+      - name: Ruff
+        run: ruff check .
+
+      - name: Mypy
+        run: mypy quant_nanggroe/ --ignore-missing-imports
+
+      - name: Gitleaks secrets scan
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: pytest tests/ quant_nanggroe/tests/ --cov=quant_nanggroe --cov-report=term-missing --cov-fail-under=60 -x
-      # Future (not in CI: slow): dashboard vitest + build. Dashboard typecheck:
+
+      - name: Pytest
+        env:
+          PYTHONPATH: ""
+        run: pytest tests/ quant_nanggroe/tests/ --cov=quant_nanggroe --cov-report=term-missing --cov-fail-under=60 -x
+
+      # The Rust workspace is its own project (`qna_rust`) since 2026-12-11.
+      # Its cargo test, risk-kernel build, and parity suite run in that project's
+      # pipeline. This repository's Python suite still exercises the loaders and
+      # fails closed when a native kernel is absent.
+
+      # Dashboard typecheck + vitest (fast). Full `next build` stays local: slow.
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - run: npm ci
+      - name: Dashboard install
+        run: npm ci
         working-directory: dashboard
-      - run: npx tsc --noEmit --skipLibCheck
+      - name: Dashboard typecheck
+        run: npx tsc --noEmit --skipLibCheck
         working-directory: dashboard
+      - name: Dashboard unit tests
+        run: npm run test
+        working-directory: dashboard
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # Merged 2026-10-02 from .gitlab-ci.yml and .circleci/config.yml, which are
+  # removed in the same commit. The repo carried THREE CI system definitions
+  # and only one of them was ever wired to a runner — a config that is never
+  # executed reads as protection and is not.
+  #
+  # Lint and test were NOT copied: `quality` above already runs ruff, pytest
+  # with coverage, and more gates than either file had. Duplicating them would
+  # create a second place to forget to update.
+  #
+  # What WAS unique and is preserved here: the image build, the container
+  # smoke test, and the deploy. The deploy runs on manual dispatch only —
+  # it replaces `docker-compose up -d` on the host, which is not something a
+  # push to master should be able to trigger unattended.
+  # ─────────────────────────────────────────────────────────────────────────
+
+  image:
+    name: Image build + container smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: qna:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # A Dockerfile that builds is not a Dockerfile that runs. This is the one
+      # check the GitLab pipeline never did — it pushed the image and stopped.
+      - name: Container enforces the NO-GO health contract
+        # Capital is NO-GO, so /health must answer 503 with
+        # "trading_permitted": false. A 200 here is a safety failure: a
+        # supervisor that watches for 200 would keep a halted fund alive.
+        run: |
+          docker run -d --name qna-smoke -p 8000:8000 \
+            -e QNAI_JWT_SECRET=ci-smoke-7f3c1d9a2b6e4f8c0d5a \
+            qna:ci
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /tmp/health.json -w '%{http_code}' http://localhost:8000/health || true)
+            if [ "$code" = "200" ]; then
+              echo "=== CRITICAL: /health returned 200 while capital is NO-GO ==="
+              cat /tmp/health.json || true
+              docker logs qna-smoke
+              docker rm -f qna-smoke
+              exit 1
+            fi
+            if [ "$code" = "503" ] && grep -q '"trading_permitted": *false' /tmp/health.json; then
+              echo "NO-GO contract honoured after ${i}s (503, trading_permitted=false)"
+              cat /tmp/health.json
+              docker logs qna-smoke
+              docker rm -f qna-smoke
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "=== container did not report the documented 503/NO-GO contract in 30s ==="
+          cat /tmp/health.json 2>/dev/null || true
+          docker logs qna-smoke
+          docker rm -f qna-smoke
+          exit 1
+
+  deploy:
+    name: Deploy (manual only)
+    needs: [quality, image]
+    runs-on: ubuntu-latest
+    # Deliberately never automatic. The GitLab version ran
+    # `docker-compose up -d` on push to main; a push must not be able to
+    # replace the running system unattended.
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:latest
+            ghcr.io/${{ github.repository }}:${{ github.sha }}
+
+      - name: Apply compose stack
+        run: |
+          test -f deploy/docker/docker-compose.yml \
+            || { echo "deploy/docker/docker-compose.yml missing"; exit 1; }
+          docker compose -f deploy/docker/docker-compose.yml pull || true
+          docker compose -f deploy/docker/docker-compose.yml up -d
+          docker compose -f deploy/docker/docker-compose.yml ps

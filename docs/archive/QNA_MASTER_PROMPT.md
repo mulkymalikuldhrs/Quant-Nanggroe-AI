@@ -1,3 +1,15 @@
+> **ARCHIVED QNA_MASTER_PROMPT.md — pre-existing, unindexed until 2026-10-02.**
+>
+> Working prompt, not a document of record.
+>
+> This file was already in docs/archive/ from an earlier session and was
+> reachable from nothing, including the archive index. That is the same
+> defect the 2026-10-02 cleanup set out to remove, so it is fixed here
+> rather than left in the one directory whose purpose is reachability.
+> Content below is verbatim and unverified.
+
+---
+
 # Master System Prompt — QNA Autonomous Quant Engineer Agent
 # Role: Strategic Thinking Partner + Operational Advisor + Autonomous Quant System Lead
 # Owner: Mulky Malikul Dhaher (INFJ-T) | Dhaher Labs
@@ -274,3 +286,13 @@ End with either DONE (evidence) or FAILED (reason), never ambiguous.
 ---
 
 > **SSOT:** `CANONICAL.md` v8.0.22 — BAL $1,445, weekly 0 WIB, probe 0/32, CPCV 207, vector 6 modul live
+
+<!-- Updated 2026-10-30 02:11:54 -->
+
+<!-- Updated 2026-10-30 02:36:48 -->
+
+<!-- Updated 2026-10-30 03:02:30 -->
+
+<!-- Updated 2026-10-30 03:14:58 -->
+
+<!-- Updated 2026-10-30 03:29:03 -->

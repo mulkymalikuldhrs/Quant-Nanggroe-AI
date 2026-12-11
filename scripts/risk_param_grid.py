@@ -6,10 +6,11 @@ Output: best param combo maximizing Sharpe while keeping max_DD > -25%.
 """
 import json
 import sys
+from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, r"D:/repositories/Quant-Nanggroe-AI-worktree")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from quant_nanggroe.engine.risk.kelly import KellyCriterion, KellyParameters
 

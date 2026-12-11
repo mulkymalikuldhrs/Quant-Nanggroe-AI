@@ -1,3 +1,15 @@
+> **ARCHIVED FINDING_HACKERBOT_SEC2.md — pre-existing, unindexed until 2026-10-02.**
+>
+> Security finding note. Status UNVERIFIED at archive time - re-verify before treating as open or closed.
+>
+> This file was already in docs/archive/ from an earlier session and was
+> reachable from nothing, including the archive index. That is the same
+> defect the 2026-10-02 cleanup set out to remove, so it is fixed here
+> rather than left in the one directory whose purpose is reachability.
+> Content below is verbatim and unverified.
+
+---
+
 # QNA Security Audit — hackerbot Phase 4/5
 
 Audited: `quant_nanggroe/` (excluded archive/, .kilo/, .verify_venv/)
@@ -114,3 +126,13 @@ HTTP route mutates `os.environ` on running process — TOCTOU window where authe
 ---
 
 > **SSOT:** `CANONICAL.md` v8.0.22 — BAL $1,445, weekly 0 WIB, probe 0/32, CPCV 207, vector 6 modul live
+
+<!-- Updated 2026-10-30 02:11:54 -->
+
+<!-- Updated 2026-10-30 02:36:48 -->
+
+<!-- Updated 2026-10-30 03:02:30 -->
+
+<!-- Updated 2026-10-30 03:14:58 -->
+
+<!-- Updated 2026-10-30 03:29:03 -->

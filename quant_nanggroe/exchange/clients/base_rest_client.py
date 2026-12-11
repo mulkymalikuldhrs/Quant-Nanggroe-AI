@@ -15,7 +15,7 @@ from abc import ABC, abstractmethod
 from enum import Flag, auto
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +57,9 @@ class ClientCapabilities:
 
 class RestClientConfig(BaseModel):
     """Configuration for REST exchange client."""
+    # Unknown keys must be an error, not a silent drop: that is how every
+    # venue knob (market_type, product_type) vanished before reaching a client.
+    model_config = ConfigDict(extra="forbid")
     exchange_id: str = Field(..., description="Exchange identifier")
     api_key: str = Field("", description="API key")
     api_secret: str = Field("", description="API secret")
@@ -65,6 +68,10 @@ class RestClientConfig(BaseModel):
     rate_limit: int = Field(10, description="Max requests per second")
     timeout: int = Field(30, description="Request timeout seconds")
     testnet: bool = Field(False, description="Use testnet")
+    # Per-exchange knobs (default base URL, market/product type, passphrase
+    # quirks). Eight clients read ``config.options`` while this model had no
+    # such field, so every one of them raised AttributeError during __init__.
+    options: Dict[str, Any] = Field(default_factory=dict, description="Exchange-specific options")
 
 
 class OrderRequest(BaseModel):
@@ -161,11 +168,45 @@ class BaseRestClient(ABC):
     exchange_id: str = "base"
     capabilities: ExchangeCapability = ExchangeCapability.SPOT
 
-    def __init__(self, config: RestClientConfig) -> None:
+    def __init__(self, config: RestClientConfig, *, strategy: Optional[str] = None) -> None:
         self._config = config
+        self._strategy = strategy
         self._call_timestamps: List[float] = []
         self._lock = asyncio.Lock()
         self._initialized = False
+
+    @staticmethod
+    def _now_ms() -> int:
+        """Milliseconds since epoch — every signing client referenced this and
+        it did not exist, so any signed request raised NameError."""
+        return int(time.time() * 1000)
+
+    def _authorize_order(self, order: OrderRequest) -> None:
+        """Fail-closed permission gate for every order on this client.
+
+        The permission ledger is keyed by strategy, so a client built without
+        one cannot be authorized: ``enforce_trading_permission(None)`` is
+        refused unless the operator has explicitly admitted a strategy-less
+        entry, which is the intended deny-by-default behaviour. ``reduce_only``
+        orders are risk-reducing and are never blocked — refusing to close
+        would trap an open position.
+        """
+        self._authorize_order_fields(
+            self._strategy, reduce_only=bool(getattr(order, "reduce_only", False))
+        )
+
+    def _authorize_order_fields(
+        self, strategy: Optional[str] = None, *, reduce_only: bool = False
+    ) -> None:
+        """Gate an order given a strategy name (the ``symbol, side, ...`` API)."""
+        from quant_nanggroe.engine.execution.account_type import AccountType
+        from quant_nanggroe.engine.risk.trading_permission import enforce_trading_permission
+
+        enforce_trading_permission(
+            strategy or self._strategy,
+            risk_reducing=reduce_only,
+            account_type=AccountType.UNKNOWN,
+        )
 
     @property
     def has_spot(self) -> bool:
@@ -240,10 +281,32 @@ class BaseRestClient(ABC):
 
     # ----- Abstract Methods -----
 
-    @abstractmethod
+    # ----- Order path -----
+
     async def place_order(self, order: OrderRequest) -> OrderResult:
-        """Place a new order."""
-        ...
+        """Authorize, then place. The ONLY order entry point on a client.
+
+        Subclasses implement ``_place_order``; the permission gate cannot be
+        skipped by a subclass that forgets it, because the method every caller
+        invokes is this one. Before this split, ``place_order`` was abstract
+        and ungated, so a client placed live orders whenever its credentials
+        were present.
+        """
+        self._authorize_order(order)
+        return await self._place_order(order)
+
+    async def _place_order(self, order: OrderRequest) -> OrderResult:
+        """Place a new order. Called only after ``place_order`` authorized it.
+
+        Not abstract on purpose: seven clients expose a different order
+        signature (``symbol, side, ...``) and never implemented this one.
+        Making this abstract would make those clients uninstantiable while
+        leaving their order path ungated. Calling the template on them now
+        raises explicitly instead of silently doing nothing.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement the OrderRequest order path"
+        )
 
     @abstractmethod
     async def cancel_order(self, symbol: str, order_id: str) -> bool:

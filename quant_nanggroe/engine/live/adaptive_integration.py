@@ -16,7 +16,59 @@ from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
 
+from quant_nanggroe.engine.strategies.base import StrategyParameters
+from quant_nanggroe.engine.strategies.multi_timeframe_strategy import (
+    MultiTimeframeStrategy,
+)
+
 log = logging.getLogger("QNA.LiveIntegration")
+
+_REGIME_MIN_BARS = 50
+
+def _signal_side(signal: object) -> str:
+    """Normalise a strategy signal's direction to a lowercase 'buy'/'sell'/'hold'.
+
+    The registry's `StrategySignal` exposes `direction` as a SignalDirection
+    whose values are UPPERCASE ("BUY"/"SELL"/"HOLD"). This pipeline used to read
+    a non-existent `signal_type` attribute and compared the result against
+    lowercase ("buy", "sell"), so the comparison never matched and every single
+    signal from every strategy was silently discarded - the pipeline reported
+    itself loaded and then emitted nothing, ever. Both spellings are accepted
+    here, and `signal_type` is honoured for any legacy strategy object that
+    still provides it, but its presence is never required.
+    """
+    raw = getattr(signal, "direction", None)
+    if raw is None:
+        raw = getattr(signal, "signal_type", None)
+    value = getattr(raw, "value", raw)
+    if not isinstance(value, str):
+        return "hold"
+    lowered = value.lower()
+    return lowered if lowered in ("buy", "sell", "hold") else "hold"
+
+def _event_importance(event: object) -> str:
+    """Read an economic event's importance, tolerating dict or object shape.
+
+    The real provider returns plain dicts keyed 'importance'; the old code only
+    read an `impact` attribute, so `getattr(e, "impact", "low")` returned "low"
+    for every real event and the high-impact overlay could never fire.
+    """
+    for key in ("importance", "impact"):
+        if isinstance(event, dict):
+            value = event.get(key)
+        else:
+            value = getattr(event, key, None)
+        if value:
+            return str(value).lower()
+    return "low"
+
+# ─── Multi-timeframe alignment constants ─────────────────────────
+# The real MultiTimeframeStrategy defaults to a 50-bar long leg and needs
+# htf_bars + 5 rows before it will answer at all. The live engine holds only
+# 30 x 4h bars, so the windows are scaled per frame in _mtf_directional_bias
+# instead of silently returning "insufficient data" forever.
+_MTF_DEFAULT_HTF_BARS = 50
+_MTF_MIN_BARS = 12
 
 
 @dataclass
@@ -61,6 +113,9 @@ class AdaptiveSignalPipeline:
         self._selector = selector
         self._regime_engine = regime_engine
         self._adaptive_engine = None
+        self._detect_regime_fn = None
+        self._regime_filter = None
+        self._mtf_strategy_cls = MultiTimeframeStrategy if enable_mtf else None
         self._strategies: Dict[str, object] = {}
         self._strategy_names: List[str] = []
         self._loaded = False
@@ -84,40 +139,108 @@ class AdaptiveSignalPipeline:
                 f"AdaptiveSignalPipeline: {len(self._strategies)} strategies loaded"
             )
 
-            try:
-                from quant_nanggroe.engine.strategy.strategy_selector import (
-                    AdaptiveStrategyEngine,
-                    StrategySelector,
-                )
-                sel = self._selector or StrategySelector(
-                    performance_window=20, min_signals=3, top_n=3
-                )
-                self._adaptive_engine = AdaptiveStrategyEngine(
-                    selector=sel, regime_engine=self._regime_engine
-                )
-            except ImportError:
-                log.warning("StrategySelector unavailable — adaptive selection disabled")
+            # Adaptive selection is built on the REAL regime components that
+            # ship in this tree. The previously referenced
+            # `engine.strategy.strategy_selector` (AdaptiveStrategyEngine,
+            # StrategySelector) was never written: neither class exists anywhere
+            # in the repository, so the import always raised ImportError and the
+            # pipeline silently reported regime "unknown" forever.
+            from quant_nanggroe.engine.regime.enhanced_regime import (
+                detect_enhanced_regime,
+            )
+            from quant_nanggroe.engine.regime.strategy_filter import (
+                RegimeStrategyFilter,
+            )
+
+            self._detect_regime_fn = (
+                getattr(self._regime_engine, "get_regime", None)
+                if self._regime_engine is not None
+                else None
+            ) or detect_enhanced_regime
+            self._regime_filter = RegimeStrategyFilter()
+            log.info(
+                "AdaptiveSignalPipeline: regime detection + %s loaded",
+                type(self._regime_filter).__name__,
+            )
             self._loaded = True
         except Exception as e:
             log.warning(f"Adaptive signal pipeline load failed: {e}")
 
-    def _apply_mtf_wrapper(self, strategy, ltf_df, htf_df, mtf_df):
-        """Apply MTF alignment wrapper. Gracefully degrades if old module gone."""
+    # ── Multi-timeframe alignment ──────────────────────────────────
+    #
+    # The old wrapper imported `engine.strategy.multi_timeframe` and called
+    # `align_signals()` on it. Neither the module nor the method exists
+    # anywhere in the tree, so every MTF call raised ImportError and fell back
+    # to a single-timeframe signal while still reporting `mtf_aligned: True`.
+    #
+    # The real class is `engine.strategies.multi_timeframe_strategy
+    # .MultiTimeframeStrategy`. Its public API is `generate_signal(frame)` on a
+    # SINGLE frame: it derives its HTF/MTF/LTF legs as SMA-slope windows of one
+    # close series and refuses to emit a directional signal unless those legs
+    # align. So alignment is obtained by running that same real class once per
+    # real timeframe and requiring the three answers to agree. Windows are
+    # scaled to each frame's actual length, because the default 50-bar leg needs
+    # 55 bars and the live engine only holds 30 4h bars.
+    def _mtf_directional_bias(self, df: pd.DataFrame) -> Optional[str]:
+        """Return 'buy'/'sell' if the real MTF class agrees with itself on one
+        frame, or None when it cannot (too few bars, or its own windows
+        disagree). None means "not confirmed" - never "confirmed neutral"."""
+        if df is None or len(df) < _MTF_MIN_BARS or self._mtf_strategy_cls is None:
+            return None
+        # Largest window that still leaves enough bars for the middle and
+        # short legs, so all three legs are computable on this frame.
+        htf = max(4, min(_MTF_DEFAULT_HTF_BARS, (len(df) - _MTF_MIN_BARS) // 2))
+        params = StrategyParameters(
+            params={
+                "htf_bars": htf,
+                "mtf_bars": max(2, htf // 2),
+                "ltf_bars": max(2, htf // 4),
+            }
+        )
         try:
-            from quant_nanggroe.engine.strategy.multi_timeframe import (
-                MultiTimeframeStrategy,
-            )
-            mtf = MultiTimeframeStrategy(
-                strategy=strategy,
-                htf_data=htf_df,
-                mtf_data=mtf_df,
-                ltf_data=ltf_df,
-                require_alignment="all",
-            )
-            return mtf.align_signals()
-        except ImportError:
-            log.debug("MTF wrapper unavailable — falling back to single-TF signal")
-            return strategy.generate_signal(ltf_df)
+            probe = self._mtf_strategy_cls(parameters=params).generate_signal(df)
+        except Exception as e:
+            log.debug("MTF bias probe failed: %s", e)
+            return None
+        direction = getattr(probe, "direction", None)
+        value = getattr(direction, "value", direction)
+        if value == "BUY":
+            return "buy"
+        if value == "SELL":
+            return "sell"
+        return None
+
+    def _apply_mtf_wrapper(self, strategy, ltf_df, htf_df, mtf_df):
+        """Gate a strategy's LTF signal on real cross-timeframe alignment.
+
+        Returns (signal, mtf_info). `signal` is None when the three timeframes
+        do not agree, which the caller already treats as "no signal" - that is
+        the alignment actually doing something. `mtf_info` records what was
+        measured so callers never have to guess.
+        """
+        biases = {
+            "htf": self._mtf_directional_bias(htf_df),
+            "mtf": self._mtf_directional_bias(mtf_df),
+            "ltf": self._mtf_directional_bias(ltf_df),
+        }
+        confirmed = {b for b in biases.values() if b is not None}
+        all_agree = all(b is not None for b in biases.values()) and len(
+            confirmed
+        ) == 1
+        info = {
+            "mtf_aligned": all_agree,
+            "htf_bias": biases["htf"],
+            "mtf_bias": biases["mtf"],
+            "ltf_bias": biases["ltf"],
+        }
+        # Every timeframe must speak, and they must say the same thing. A
+        # timeframe we could not read is unknown, not neutral: unknown is not
+        # permission to trade.
+        if len(confirmed) != 1 or any(b is None for b in biases.values()):
+            info["mtf_reason"] = "timeframes disagree or unconfirmed"
+            return None, info
+        info["mtf_reason"] = f"aligned {confirmed.pop()}"
+        return strategy.generate_signal(ltf_df), info
 
     def _to_dataframe(self, candles: List[Dict]) -> Optional[pd.DataFrame]:
         if not candles:
@@ -128,14 +251,29 @@ class AdaptiveSignalPipeline:
         return df
 
     def detect_regime(self, candles_dict: Dict[str, List[Dict]]) -> str:
-        """Detect current market regime from available candle data."""
-        if self._adaptive_engine is None:
+        """Detect the current market regime from available candle data.
+
+        Uses `detect_enhanced_regime`, which needs high/low/close and at least
+        50 rows; it reports its own insufficiency as regime "ranging" with an
+        `error` code, so a short frame must be treated as "no reading" rather
+        than as a real ranging call. Returns "unknown" only when nothing could
+        be measured.
+        """
+        if self._detect_regime_fn is None:
             return "unknown"
         for sym in ("BTCUSDT", "ETHUSDT", "SOLUSDT"):
-            candles = candles_dict.get(sym, [])
-            df = self._to_dataframe(candles)
-            if df is not None and len(df) >= 20:
-                return self._adaptive_engine.get_regime(df)
+            df = self._to_dataframe(candles_dict.get(sym, []))
+            if df is None or len(df) < _REGIME_MIN_BARS:
+                continue
+            try:
+                result = self._detect_regime_fn(df)
+            except Exception as e:
+                log.debug(f"Regime detection failed on {sym}: {e}")
+                continue
+            regime = getattr(result, "regime", result)
+            scores = getattr(result, "scores", None) or {}
+            if regime and "error" not in scores:
+                return str(regime)
         return "unknown"
 
     def generate_signals(
@@ -195,13 +333,23 @@ class AdaptiveSignalPipeline:
 
             for name, strategy in self._strategies.items():
                 try:
+                    mtf_info: Dict[str, object] = {}
                     if self.enable_mtf and htf_df is not None and mtf_df is not None:
-                        signal = self._apply_mtf_wrapper(strategy, df, htf_df, mtf_df)
+                        signal, mtf_info = self._apply_mtf_wrapper(
+                            strategy, df, htf_df, mtf_df
+                        )
                     else:
                         signal = strategy.generate_signal(df)
+                        # MTF was requested but the frames are not here, so
+                        # alignment was not evaluated. Reporting True here
+                        # would claim a cross-timeframe check that never ran.
+                        mtf_info = {
+                            "mtf_aligned": False,
+                            "mtf_reason": "htf/mtf frames unavailable",
+                        }
 
                     if signal is not None:
-                        side = signal.signal_type.value if hasattr(signal, "signal_type") else "hold"
+                        side = _signal_side(signal)
                         if side in ("buy", "sell"):
                             ls = LiveSignal(
                                 symbol=sym,
@@ -212,7 +360,8 @@ class AdaptiveSignalPipeline:
                                 reason=getattr(signal, "reasoning", ""),
                                 metadata={
                                     "regime": regime,
-                                    "mtf_aligned": self.enable_mtf,
+                                    "mtf_evaluated": self.enable_mtf,
+                                    **mtf_info,
                                 },
                             )
                             all_signals.append(ls)
@@ -265,7 +414,7 @@ class AdaptiveSignalPipeline:
     ) -> List[LiveSignal]:
         """Reduce confidence before high-impact economic events."""
         high_impact_count = sum(
-            1 for e in calendar_data if getattr(e, "impact", "low") == "high"
+            1 for e in calendar_data if _event_importance(e) == "high"
         )
         if high_impact_count > 0:
             for s in signals:
@@ -273,15 +422,25 @@ class AdaptiveSignalPipeline:
                 s.reason += f" | {high_impact_count} high-impact events"
         return signals
 
-    def select_strategies(self, regime: str) -> List[str]:
-        """Get top strategies for a given regime."""
-        if self._adaptive_engine:
+    def select_strategies(self, regime: str, top_n: int = 3) -> List[str]:
+        """Top strategies for a regime, ranked by real compatibility scores.
+
+        Backed by RegimeStrategyFilter, which scores each registered strategy
+        against the regime. Falls back to the first `top_n` loaded strategies
+        only when no regime could be determined at all - there is nothing to be
+        adaptive about in that case, and saying so beats pretending to rank.
+        """
+        if self._regime_filter is not None and self._strategy_names:
             try:
-                selected = self._adaptive_engine.selector.select(regime)
-                return [n for n, _ in selected]
-            except Exception:
-                pass
-        return self._strategy_names[:3] if self._strategy_names else []
+                ranked = self._regime_filter.filter_strategies(
+                    self._strategy_names, regime
+                )
+                names = [n for n, _ in ranked[:top_n]]
+                if names:
+                    return names
+            except Exception as e:
+                log.debug(f"Regime strategy selection failed: {e}")
+        return self._strategy_names[:top_n] if self._strategy_names else []
 
     def _get_sentiment_analyzer(self):
         try:
@@ -319,10 +478,20 @@ class AdaptiveSignalPipeline:
         return signals
 
     def get_summary(self) -> Dict:
+        """Report what is actually wired, not what was requested.
+
+        `mtf_enabled` used to echo the `enable_mtf` constructor flag, so the
+        live engine logged "MTF=True" at startup while the MTF code path could
+        never execute. A requested-but-missing capability reports False here,
+        with `*_available` telling the two apart.
+        """
         return {
             "strategies_loaded": len(self._strategies),
             "strategy_names": self._strategy_names,
-            "mtf_enabled": self.enable_mtf,
+            "mtf_enabled": self._mtf_strategy_cls is not None,
+            "mtf_requested": self.enable_mtf,
+            "regime_detection_available": self._detect_regime_fn is not None,
+            "regime_selection_available": self._regime_filter is not None,
             "cot_enabled": self.enable_cot,
             "calendar_enabled": self.enable_calendar,
             "sentiment_enabled": self.enable_sentiment,
@@ -359,7 +528,7 @@ class RiskGate:
 
     def can_trade(self) -> Tuple[bool, str]:
         if not self._loaded or self._risk_enforcer is None:
-            return True, "risk_enforcer_unavailable"
+            return False, "risk_enforcer_unavailable"
         try:
             if self._risk_enforcer.is_kill_switch_triggered():
                 return False, "kill_switch_active"
@@ -368,7 +537,7 @@ class RiskGate:
             return True, "ok"
         except Exception as e:
             log.warning(f"RiskGate check error: {e}")
-            return True, "check_failed"
+            return False, "check_failed"
 
     def check_signal(self, signal: LiveSignal, balance: float) -> Tuple[bool, str]:
         allowed, reason = self.can_trade()
@@ -441,8 +610,11 @@ class DataFeedIntegrator:
             log.info("DataFeedIntegrator: COTProvider loaded")
         except Exception as e:
             log.debug(f"COTProvider unavailable: {e}")
+        # The real provider lives at engine.macro.economic_calendar; the
+        # previous `engine.data.economic_calendar` path does not exist, so the
+        # calendar was never loaded and the overlay never had events to act on.
         try:
-            from quant_nanggroe.engine.data.economic_calendar import (
+            from quant_nanggroe.engine.macro.economic_calendar import (
                 EconomicCalendarProvider,
             )
             self._calendar_provider = EconomicCalendarProvider()
@@ -490,7 +662,14 @@ class DataFeedIntegrator:
     def get_calendar_events(
         self, hours_ahead: int = 48
     ) -> List:
-        """Get upcoming economic calendar events."""
+        """Get upcoming economic calendar events.
+
+        The real provider takes a day window (`get_upcoming(days_ahead=)`) and
+        returns an ESTIMATED day-level schedule, not timestamped events - each
+        dict carries `time_estimated: True` precisely so callers know they are
+        not being given exact release times. `hours_ahead` is kept as the
+        caller's unit and rounded up to whole days.
+        """
         now = datetime.now().timestamp()
         if self._calendar_cache and (now - self._calendar_cache_time) < self._cache_ttl:
             return self._calendar_cache or []
@@ -499,7 +678,8 @@ class DataFeedIntegrator:
             return []
 
         try:
-            events = self._calendar_provider.get_upcoming_events(hours=hours_ahead)
+            days_ahead = max(1, -(-int(hours_ahead) // 24))
+            events = self._calendar_provider.get_upcoming(days_ahead=days_ahead)
             self._calendar_cache = events
             self._calendar_cache_time = now
             return events
@@ -541,7 +721,7 @@ class DataFeedIntegrator:
             return 0.0
         impact_scores = {"high": 1.0, "medium": 0.5, "low": 0.2}
         total = sum(
-            impact_scores.get(getattr(e, "impact", "low"), 0.1) for e in events
+            impact_scores.get(_event_importance(e), 0.1) for e in events
         )
         return min(total * 10, 100.0)
 

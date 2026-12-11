@@ -8,9 +8,9 @@ zero distance, endpoint could never fire).
 from __future__ import annotations
 
 from collections import deque
-from typing import Dict, Any
+from typing import Any, Dict
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 router = APIRouter(prefix="/vector", tags=["vector"])
 
@@ -29,14 +29,16 @@ def reset_history() -> None:
 async def vector_status() -> Dict[str, Any]:
     try:
         from quant_nanggroe.engine.currency_graph import build_graph_from_mt5
-        from quant_nanggroe.engine.vector_manifold import build_manifold
         from quant_nanggroe.engine.euclidean_mispricing import build_p0, scan_all
-        # fallback static rates if MT5 offline
+        from quant_nanggroe.engine.vector_manifold import build_manifold
+        # FAIL-CLOSED: no mock rates. MT5 offline → 503, never fake data.
         g = build_graph_from_mt5(all_pairs=False)
-        rates = g.rates or {"EURUSD.vx": 1.08, "USDJPY.vx": 137.01, "EURJPY.vx": 147.5, "USDCHF.vx": 0.90, "EURCHF.vx": 0.97, "USDCAD.vx": 1.36, "EURCAD.vx": 1.47}
+        rates = g.rates
+        if not rates:
+            raise HTTPException(status_code=503, detail="MT5 offline: no live rates available")
         # ensure required keys for manifold
         if "EURUSD.vx" not in rates:
-            rates["EURUSD.vx"] = 1.08
+            raise HTTPException(status_code=503, detail="MT5 offline: EURUSD.vx missing from live rates")
         manifold = build_manifold(rates)
         # P0 = rolling mean over history buffer (observability only).
         snapshot = {k: v.to_array() for k, v in manifold.items()}
@@ -62,5 +64,7 @@ async def vector_status() -> Dict[str, Any]:
             "p0_source": p0_source,
             "history_len": len(_history),
         }
+    except HTTPException:
+        raise
     except Exception as e:
         return {"manifold": {}, "mispricing": {}, "error": str(e)}

@@ -1,5 +1,5 @@
 """
-Strategist Agent for Quant Nanggroe AI Trading Framework.
+Strategist Agent for Quant Nanggroe Algorithmics Trading Framework.
 
 Generates trading signals by combining technical, fundamental, and
 sentiment analysis from multiple agents. Produces structured signals

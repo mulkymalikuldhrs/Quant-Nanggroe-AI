@@ -91,6 +91,12 @@ class OrderRequest(BaseModel):
     price: float | None = None
     stop_loss: float | None = None
     take_profit: float | None = None
+    # Which strategy this order belongs to. Without it the order reaches the
+    # broker with no attribution, the magic falls back to UNKNOWN_MAGIC, and
+    # the journal records a trade nobody can attribute. Optional so existing
+    # callers keep working — an unattributed order is reported as unknown,
+    # never silently credited to a strategy.
+    strategy: str | None = None
 
 
 class OrderResponse(BaseModel):
@@ -124,16 +130,23 @@ class PositionsResponse(BaseModel):
 
 
 class TradeHistoryItem(BaseModel):
-    """Single trade history record."""
+    """Single trade history record.
+
+    ``price`` / ``total_value`` / ``fees`` are Optional. An audit-log entry
+    records that an order action was ATTEMPTED and carries no execution price;
+    typing these as ``float`` forced the route to invent 0.0, which is a real
+    price at which nothing traded. ``None`` renders as "not reported" and a
+    genuine 0.0 still renders 0.
+    """
 
     id: str
     timestamp: datetime
     ticker: str
     action: str
     amount: float
-    price: float
-    total_value: float
-    fees: float = 0.0
+    price: float | None
+    total_value: float | None
+    fees: float | None = None
     realized_pnl: float | None = None
 
 
@@ -181,6 +194,10 @@ class RiskCheckResponse(BaseModel):
     rr_ratio: float = 0.0
     verdict: str  # APPROVED or VETOED
     checkpoints: dict[str, RiskCheckpointResult]
+    # False means the gate reported no checkpoint data at all — NOT "all
+    # checkpoints passed". Without this flag an empty checkpoints map is
+    # indistinguishable from a clean validation.
+    checkpoints_reported: bool = True
     veto_count_total: int = 0
     approval_count_total: int = 0
     timestamp: datetime = Field(default_factory=datetime.now)
@@ -200,7 +217,7 @@ class BacktestRequest(BaseModel):
     initial_capital: float = Field(default=10000.0, gt=0)
     commission: float = Field(default=0.001, ge=0.0)
     slippage: float = Field(default=0.0005, ge=0.0)
-    position_sizing: str = "fixed"
+    engine: str = Field(default="core", pattern="^(core|freqtrade)$")
 
 
 class BacktestSubmissionResponse(BaseModel):
@@ -212,6 +229,28 @@ class BacktestSubmissionResponse(BaseModel):
     strategy: str
     submitted_at: datetime = Field(default_factory=datetime.now)
     message: str = "Backtest queued for execution"
+
+
+class MonteCarloSummary(BaseModel):
+    """Measured Monte Carlo distribution for one completed backtest.
+
+    ``status`` is ``MEASURED`` only when a real trade sample was resampled.
+    ``NOT_MEASURED`` carries no fabricated zeros: the numeric fields stay
+    ``None`` so a consumer cannot read an unmeasured run as a flat result.
+    """
+
+    status: str  # MEASURED, NOT_MEASURED
+    method: str = "bootstrap_returns"
+    num_simulations: int = 0
+    trade_count: int = 0
+    original_return: float | None = None
+    mean_return: float | None = None
+    median_return: float | None = None
+    p5_return: float | None = None
+    p95_return: float | None = None
+    probability_of_loss: float | None = None
+    random_seed: int | None = None
+    reason: str | None = None
 
 
 class BacktestResultResponse(BaseModel):
@@ -231,6 +270,7 @@ class BacktestResultResponse(BaseModel):
     avg_win: float = 0.0
     avg_loss: float = 0.0
     equity_curve: list[float] = Field(default_factory=list)
+    monte_carlo: MonteCarloSummary | None = None
     error: str | None = None
 
 
@@ -281,15 +321,31 @@ class KillSwitchResetRequest(BaseModel):
 
 
 class KillSwitchStatusResponse(BaseModel):
-    """Response schema for kill switch status."""
+    """Response schema for kill switch status.
 
-    is_active: bool
+    ``is_active`` is Optional[bool], NOT bool. ``None`` means the kill switch
+    could not be read and is therefore UNKNOWN; ``False`` is a measurement
+    asserting the account is not halted. Collapsing the two into one bool is
+    what let a live level_3 halt render as "clear" whenever the import or read
+    failed — the most dangerous single-bit error in this API.
+    """
+
+    is_active: bool | None
     activated_at: str | None = None
     activation_reason: str | None = None
     auto_triggers: int = 0
     manual_triggers: int = 0
     total_resets: int = 0
     message: str = ""
+
+    # The escalation LEVEL, not just the boolean. `is_active` alone cannot
+    # tell level_1 (new positions blocked) from level_3 (flatten and halt),
+    # and an operator who cannot see which one is engaged cannot tell how
+    # urgent the halt is. Optional[str], NOT str: None means the level could
+    # not be read, which is UNKNOWN — the same rule that makes is_active
+    # nullable. The key was already on the wire via kill_switch.py::status()
+    # (current_level), qna_status.py and security.py; it was dropped here.
+    current_level: str | None = None
 
 
 # ══════════════════════════════════════════════════════════════════════

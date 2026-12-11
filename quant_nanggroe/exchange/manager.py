@@ -37,6 +37,7 @@ from typing import Any, Dict, List, Optional, Set
 
 from pydantic import BaseModel
 
+from quant_nanggroe.engine.risk.trading_permission import TradingPermissionDenied
 from quant_nanggroe.exchange.base import (
     ExchangeError,
     ExchangeInterface,
@@ -164,6 +165,14 @@ class ExchangeManager:
             "ExchangeManager: Registered %s as %s (priority=%d)",
             name, role, priority,
         )
+
+    def get(self, name: str):
+        """Return the registration for ``name``, or ``None``.
+
+        Read-only accessor used by account-connection monitoring; it never
+        connects or mutates lifecycle state.
+        """
+        return self._registrations.get(name)
 
     def unregister(self, name: str) -> None:
         """Remove a registered exchange.
@@ -372,14 +381,47 @@ class ExchangeManager:
         strategy_name: Optional[str] = None,
         agent_name: Optional[str] = None,
         notes: Optional[str] = None,
+        risk_reducing: bool = False,
+        account_name: Optional[str] = None,
     ) -> Order:
         """Place an order on the best available trading exchange.
+
+        When ``account_name`` is given the order goes to that registration and
+        nowhere else: a failover to another login would fill the trade on the
+        wrong book, which is worse than a rejection. Without it the legacy
+        failover path is unchanged for callers that have no account identity.
 
         Automatically fails over to the next exchange on error.
 
         Raises:
             ExchangeError: If all trading exchanges fail.
         """
+        if account_name is not None:
+            reg = self._registrations.get(account_name)
+            if reg is None:
+                raise ExchangeError(f"Account '{account_name}' is not registered")
+            if reg.role == ExchangeRole.DATA_ONLY:
+                raise ExchangeError(f"Account '{account_name}' is data-only")
+            if not reg.connected:
+                raise ExchangeError(f"Account '{account_name}' is not connected")
+            # No failover on an account-bound order. Re-raise policy denials
+            # unchanged so a refusal cannot be laundered by another broker.
+            order = await reg.exchange.place_order(
+                symbol=symbol,
+                side=side,
+                order_type=order_type,
+                quantity=quantity,
+                price=price,
+                stop_price=stop_price,
+                client_order_id=client_order_id,
+                strategy_name=strategy_name,
+                agent_name=agent_name,
+                notes=notes,
+                risk_reducing=risk_reducing,
+            )
+            self._record_success(reg.name)
+            return order
+
         reg = self._get_trading_exchange()
         if reg is None:
             raise ExchangeError("No healthy trading exchanges available")
@@ -396,9 +438,26 @@ class ExchangeManager:
                 strategy_name=strategy_name,
                 agent_name=agent_name,
                 notes=notes,
+                risk_reducing=risk_reducing,
             )
             self._record_success(reg.name)
             return order
+        except TradingPermissionDenied:
+            # A POLICY DENIAL IS NOT A BROKER FAILURE.
+            #
+            # This used to fall into a bare `except Exception`, which then
+            # recorded the broker as erroring and failed over to the next
+            # exchange. Measured: with _max_errors=1, one denial marked MT5
+            # unhealthy, promoted the paper failover, and the order was
+            # PLACED — while trading_permission.json said NO_STRATEGY_VALIDATED
+            # (OOS PF 0.999 against a required 1.30).
+            #
+            # Failing over to another broker does not make the trade more
+            # permitted; it makes the same refused trade go somewhere that
+            # will accept it. It also poisons the health signal, so a correct
+            # refusal degrades the broker and silently promotes the next one.
+            # Re-raise unchanged: the caller sees the real reason.
+            raise
         except Exception as exc:
             self._record_error(reg.name, exc)
             logger.warning(
@@ -420,9 +479,13 @@ class ExchangeManager:
                         strategy_name=strategy_name,
                         agent_name=agent_name,
                         notes=notes,
+                        risk_reducing=risk_reducing,
                     )
                     self._record_success(failover_reg.name)
                     return order
+                except TradingPermissionDenied:
+                    # Same rule on the failover leg — see above.
+                    raise
                 except Exception as fo_exc:
                     self._record_error(failover_reg.name, fo_exc)
                     raise ExchangeError(

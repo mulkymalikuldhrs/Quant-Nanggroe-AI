@@ -19,6 +19,25 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+_WARNED: set[str] = set()
+_WARNED_MAX = 256
+
+
+def _warn_once(event: str, extra: dict[str, Any]) -> None:
+    """Log a repeated stream failure once per distinct cause.
+
+    The push loop runs twice a second; an unavailable feed otherwise writes
+    the same warning 172k times a day and buries every other line in the log.
+    """
+    key = f"{event}:{sorted(extra.items())!r}"
+    if key in _WARNED:
+        return
+    if len(_WARNED) >= _WARNED_MAX:
+        _WARNED.clear()
+    _WARNED.add(key)
+    logger.warning(event, extra=extra)
+
+
 HEARTBEAT_INTERVAL = 10.0
 HEARTBEAT_TIMEOUT = 30.0
 PUSH_INTERVAL = 0.5
@@ -118,7 +137,7 @@ class ConnectionManager:
             except asyncio.CancelledError:
                 break
             except Exception as exc:
-                logger.warning("ws_heartbeat_error", extra={"error": str(exc)})
+                _warn_once("ws_heartbeat_error", {"error": str(exc)})
                 await asyncio.sleep(5.0)
 
     async def _push_loop(self) -> None:
@@ -130,7 +149,7 @@ class ConnectionManager:
             except asyncio.CancelledError:
                 break
             except Exception as exc:
-                logger.warning("ws_push_loop_error", extra={"error": str(exc)})
+                _warn_once("ws_push_loop_error", {"error": str(exc)})
                 await asyncio.sleep(5.0)
 
     async def _candle_event_loop(self) -> None:
@@ -161,7 +180,7 @@ class ConnectionManager:
                 except asyncio.CancelledError:
                     break
                 except Exception as exc:
-                    logger.warning("ws_candle_loop_error", extra={"error": str(exc)})
+                    _warn_once("ws_candle_loop_error", {"error": str(exc)})
                     await asyncio.sleep(1.0)
         finally:
             candle_events.unsubscribe(q)
@@ -202,15 +221,12 @@ class ConnectionManager:
                     volume = ticker.volume_24h or 0.0
                 except Exception as exc:
                     used_fallback = True
-                    logger.warning(
-                        "ws_fallback_price",
-                        extra={"symbol": s, "error": str(exc)},
-                    )
+                    _warn_once("ws_fallback_price", {"symbol": s, "error": str(exc)})
             else:
                 used_fallback = True
-                logger.warning(
+                _warn_once(
                     "ws_fallback_price",
-                    extra={"symbol": s, "error": "no exchange manager"},
+                    {"symbol": s, "error": "no exchange manager"},
                 )
 
             if used_fallback:
@@ -238,6 +254,7 @@ class ConnectionManager:
 
         regime_str = "neutral"
         regime_score = 0.5
+        available = False  # FAIL-CLOSED: silent neutral must carry available:false
 
         if market_engine is not None:
             try:
@@ -245,18 +262,19 @@ class ConnectionManager:
                 raw = result.get("regime", "UNKNOWN")
                 regime_str = self._map_regime(raw)
                 regime_score = 0.75 if raw != "UNKNOWN" else 0.3
+                available = raw != "UNKNOWN"
             except Exception as exc:
-                logger.warning("ws_fallback_regime", extra={"error": str(exc)})
+                _warn_once("ws_fallback_regime", {"error": str(exc)})
                 if risk_mgr is not None:
                     regime_str, regime_score = self._risk_regime(risk_mgr)
+                    available = True
         elif risk_mgr is not None:
             regime_str, regime_score = self._risk_regime(risk_mgr)
+            available = True
         else:
-            logger.warning(
-                "ws_fallback_regime", extra={"error": "no data source"}
-            )
+            _warn_once("ws_fallback_regime", {"error": "no data source"})
 
-        return {"market": regime_str, "regime_score": round(regime_score, 2)}
+        return {"market": regime_str, "regime_score": round(regime_score, 2), "available": available}
 
     @staticmethod
     def _map_regime(raw: str) -> str:
@@ -327,7 +345,7 @@ class ConnectionManager:
                         ks_info.get("is_active", False)
                     )
             except Exception as exc:
-                logger.warning("ws_fallback_risk", extra={"error": str(exc)})
+                _warn_once("ws_fallback_risk", {"error": str(exc)})
 
         if ks is not None and risk_mgr is None:
             try:
@@ -362,13 +380,11 @@ class ConnectionManager:
                     "unrealized_pnl": round(pf.total_unrealized_pnl, 2),
                 }
             except Exception as exc:
-                logger.warning(
-                    "ws_fallback_portfolio", extra={"error": str(exc)}
-                )
+                _warn_once("ws_fallback_portfolio", {"error": str(exc)})
         else:
-            logger.warning(
+            _warn_once(
                 "ws_fallback_portfolio",
-                extra={"error": "no exchange manager"},
+                {"error": "no exchange manager"},
             )
 
         raise RuntimeError(
@@ -443,14 +459,13 @@ async def websocket_stream(websocket: WebSocket) -> None:
         await websocket.close(code=4001, reason="Missing auth token")
         return
     try:
-        import os
-
         from quant_nanggroe.security.auth import JWTAuth
-        secret = os.environ.get("QNAI_JWT_SECRET", "")
-        if not secret:
+        # Single truth: app.state.auth built from settings.jwt_secret at boot.
+        # Fresh JWTAuth(os.environ) diverged on env/settings drift.
+        jwt_auth = getattr(websocket.app.state, "auth", None)
+        if not isinstance(jwt_auth, JWTAuth):
             await websocket.close(code=4001, reason="Server auth not configured")
             return
-        jwt_auth = JWTAuth(secret_key=secret)
         jwt_auth.validate_token(token)
     except Exception:
         await websocket.close(code=4001, reason="Invalid or expired token")
@@ -465,6 +480,14 @@ async def websocket_stream(websocket: WebSocket) -> None:
             action = data.get("action", "")
             channels = data.get("channels", [])
             symbols = data.get("symbols", [])
+            # ponytail: cap unbounded sub input; str would explode into chars
+            _allowed = {"price", "regime", "risk", "portfolio", "candles"}
+            if not isinstance(channels, list):
+                channels = []
+            channels = [c for c in channels if c in _allowed][:10]
+            if not isinstance(symbols, list):
+                symbols = []
+            symbols = [s for s in symbols if isinstance(s, str)][:50]
 
             sub = manager.subscriptions.get(cid, {"channels": set(), "symbols": set()})
 

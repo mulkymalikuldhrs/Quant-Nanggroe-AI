@@ -1,0 +1,43 @@
+/* Bloomberg Terminal — Quantitative Class
+ *
+ * MUST be imported by src/app/globals.css. This file used to carry its own
+ * `@import "tailwindcss"`, which meant it had to be a standalone entry point —
+ * and nothing imported it, so every `bbg-*` class in the app resolved to no
+ * rule at all. /terminal and /control looked fine only because they also carry
+ * hardcoded `#FFA500` Tailwind classes; the design system beneath them was dead.
+ *
+ * globals.css owns the tailwind import and also defines `.bbg-cell` (the
+ * app-wide card variant). Do not redefine `.bbg-cell` here — two definitions
+ * of the same class in one cascade is a race the reader has to win.
+ */
+@theme {
+  --color-bbg-bg: #000000;
+  --color-bbg-panel: #0A0A0A;
+  --color-bbg-panel-soft: #121214;
+  --color-bbg-border: rgba(255,165,0,0.18);
+  --color-bbg-border-strong: rgba(255,165,0,0.32);
+  --color-bbg-amber: #FFA500;
+  --color-bbg-amber-dim: #CC8400;
+  --color-bbg-green: #00C805;
+  --color-bbg-red: #FF2F2F;
+  --color-bbg-cyan: #00BFFF;
+  --color-bbg-fg: #E8E8E8;
+  --font-mono-bbg: "JetBrains Mono", "Geist Mono", ui-monospace, monospace;
+}
+
+.bbg { background: #000000; color: #E8E8E8; font-family: var(--font-mono-bbg); }
+.bbg-panel {
+  background: #0A0A0A;
+  border: 1px solid rgba(255,165,0,0.14);
+  border-top: 2px solid rgba(255,165,0,0.32);
+}
+.bbg-header {
+  background: #FFA500; color: #000; font-family: var(--font-mono-bbg);
+  font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  font-size: 10px; padding: 4px 8px; display:flex; align-items:center; gap:8px;
+}
+/* `.bbg-cell` is defined in globals.css — see the note at the top of this file. */
+.bbg-key { color: #FFA500; font-size: 9px; letter-spacing: 0.12em; }
+.bbg-blink { animation: bbg-blink 1s steps(2) infinite; }
+@keyframes bbg-blink { 0%,50%{opacity:1} 51%,100%{opacity:0} }
+.bbg-grid { display:grid; gap:1px; background: rgba(255,165,0,0.12); }

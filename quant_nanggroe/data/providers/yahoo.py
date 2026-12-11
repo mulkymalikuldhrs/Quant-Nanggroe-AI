@@ -12,6 +12,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
+import pandas as pd
 import yfinance as yf
 
 from quant_nanggroe.data.providers.base import DataProvider
@@ -30,6 +31,27 @@ TIMEFRAME_MAP = {
     TimeFrame.W1: "1wk",
     TimeFrame.MO1: "1mo",
 }
+
+# Yahoo Finance symbol suffixes for different asset classes
+# Forex pairs need =X suffix, crypto needs -USD suffix
+def _normalize_yahoo_symbol(symbol: str) -> str:
+    """Convert symbol to Yahoo Finance format."""
+    symbol = symbol.strip().upper()
+    # If already has a suffix, return as-is
+    if "=" in symbol or "-" in symbol:
+        return symbol
+    # Gold (XAUUSD) is not listed on Yahoo as XAUUSD=X; GC=F (COMEX gold
+    # futures) is the established proxy used elsewhere in the codebase
+    # (correlation_provider, strategy_allocation). Map to it so liquidity
+    # data is available instead of failing closed.
+    if symbol == "XAUUSD":
+        return "GC=F"
+    # Forex pairs: EURUSD -> EURUSD=X
+    if len(symbol) == 6 and symbol[:3].isalpha() and symbol[3:].isalpha():
+        return f"{symbol}=X"    # Crypto: BTC -> BTC-USD
+    if symbol in ("BTC", "ETH", "BNB", "SOL", "ADA", "DOGE", "XRP", "DOT", "AVAX", "MATIC", "LINK", "LTC", "BCH", "TRX", "ATOM", "XLM", "NEAR", "ALGO", "FIL", "ICP", "SHIB", "UNI", "AAVE", "CRV", "MKR", "COMP", "SUSHI", "YFI", "SNX", "ENJ", "ZEC", "DASH", "XMR", "ETC", "EOS", "XTZ", "KSM", "GRT", "1INCH", "CHZ", "MANA", "SAND", "AXS", "GALA", "PEPE", "WLD", "TURBO", "BONK", "FLOKI", "WIF", "BOME", "PENDLE", "JTO", "PYTH", "RNDR", "AGIX", "FET", "TAO", "IMX", "IMX", "ROSE", "CELO", "MINA", "SEI", "SUI", "APT", "ARB", "OP", "BLUR", "GMO", "JUP", "WEN", "MYRO", "BILLY", "POPCAT", "WEN", "MOG", "GOAT", "TREND", "AI", "CGPT", "AGI", "GPT", "RLY", "DEGO", "NANO", "IOTA", "VET", "HOT", "OCEAN", "RUN", "RUNE", "THETA", "FLOW", "CHZ", "LOOM", "GALA", "ENJ", "MANA", "SAND", "AXS", "ILV", "GALA", "TLM", "ALICE", "SAND", "MANA", "RNDR", "DEP", "AGLD", "TICK", "PSG", "CITY", "JUV", "ASR", "BFT", "GAL", "CITC", "CITY", "PSG"):
+        return f"{symbol}-USD"
+    return symbol
 
 # yfinance only supports certain intervals for certain period ranges
 # Intraday data (1m, 5m, etc.) is only available for the last 60 days
@@ -85,10 +107,13 @@ class YahooFinanceProvider(DataProvider):
                     )
                     start = max_start
 
+            # Normalize symbol for Yahoo Finance format
+            yahoo_symbol = _normalize_yahoo_symbol(symbol)
+
             # Run yfinance in thread pool since it's synchronous
             df = await asyncio.to_thread(
                 self._fetch_history,
-                symbol=symbol,
+                symbol=yahoo_symbol,
                 interval=interval,
                 start=start,
                 end=end,
@@ -406,3 +431,71 @@ class YahooFinanceProvider(DataProvider):
             self._is_available = False
             self._last_error = str(e)
             return False
+
+    def fetch_ohlcv(
+        self,
+        symbol: str,
+        timeframe: str = "1h",
+        start: Optional[datetime] = None,
+        end: Optional[datetime] = None,
+    ) -> pd.DataFrame:
+        """Synchronous wrapper around get_ohlcv.
+
+        Handles both running-event-loop and no-loop environments.
+        """
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(self._get_ohlcv_sync(symbol, timeframe, start, end))
+
+        import concurrent.futures
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(
+                lambda: asyncio.run(self._get_ohlcv_sync(symbol, timeframe, start, end))
+            )
+            return future.result()
+
+    async def _get_ohlcv_sync(
+        self,
+        symbol: str,
+        timeframe: str = "1h",
+        start: Optional[datetime] = None,
+        end: Optional[datetime] = None,
+    ) -> pd.DataFrame:
+        """Internal async method that converts the result to DataFrame."""
+        ohlcv_list = await self.get_ohlcv(
+            symbol=symbol,
+            timeframe=self._timeframe_to_enum(timeframe),
+            start=start,
+            end=end,
+        )
+
+        if not ohlcv_list:
+            return pd.DataFrame(columns=["timestamp", "open", "high", "low", "close", "volume"])
+
+        # Convert pydantic models to dicts for proper DataFrame construction
+        records = [candle.model_dump() for candle in ohlcv_list]
+        df = pd.DataFrame(records)
+        if df.empty:
+            return df
+
+        # Select only the needed columns (dropping 'symbol')
+        df = df[["timestamp", "open", "high", "low", "close", "volume"]]
+
+        return df
+
+    def _timeframe_to_enum(self, timeframe: str) -> TimeFrame:
+        """Convert string timeframe to TimeFrame enum."""
+        mapping = {
+            "1m": TimeFrame.M1,
+            "5m": TimeFrame.M5,
+            "15m": TimeFrame.M15,
+            "30m": TimeFrame.M30,
+            "1h": TimeFrame.H1,
+            "4h": TimeFrame.H4,
+            "1d": TimeFrame.D1,
+            "1wk": TimeFrame.W1,
+            "1M": TimeFrame.MO1,
+        }
+        return mapping.get(timeframe, TimeFrame.H1)

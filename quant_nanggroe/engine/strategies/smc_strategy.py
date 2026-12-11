@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any, Dict, Optional
 
 from quant_nanggroe.engine.strategies.base import (
@@ -42,11 +43,23 @@ class SMCStrategy(Strategy):
             params.set("ob_lookback", 10)
         if not params.get("liquidity_sweep_pct"):
             params.set("liquidity_sweep_pct", 0.005)  # 0.5% sweep threshold
+        if not params.get("req_rrr"):
+            params.set("req_rrr", 2.5)  # minimum realized R:R veto
+        if not params.get("ema_filter_period"):
+            params.set("ema_filter_period", 50)  # EMA period for trend filter
+        if not params.get("use_trend_filter"):
+            params.set("use_trend_filter", True)  # only trade in direction of EMA trend
+        if not params.get("sl_mult"):
+            params.set("sl_mult", 5.0)  # stop-loss multiplier (x ATR)
+        if not params.get("tp_mult"):
+            params.set("tp_mult", 4.0)  # take-profit multiplier (x ATR)
         super().__init__(parameters=params)
 
     def generate_signal(self, data: Any, **kwargs) -> StrategySignal:
         """Generate SMC-based trading signal."""
         try:
+            sl_mult = float(self._parameters.get("sl_mult", 1.5))
+            tp_mult = float(self._parameters.get("tp_mult", 3.0))
             if hasattr(data, "iloc"):
                 close = data["close"].values
                 high = data["high"].values
@@ -73,7 +86,10 @@ class SMCStrategy(Strategy):
                 signals_found.append(fvg)
 
             # Detect Order Blocks
-            ob = self._detect_order_block(close, high, low, open_prices)
+            ob = self._detect_order_block(
+                close, high, low, open_prices,
+                lookback=int(self._parameters.get("ob_lookback", 10)),
+            )
             if ob:
                 indicators["order_block"] = ob
                 signals_found.append(ob)
@@ -98,6 +114,16 @@ class SMCStrategy(Strategy):
             bullish_count = sum(1 for s in signals_found if s.get("direction") == "bullish")
             bearish_count = sum(1 for s in signals_found if s.get("direction") == "bearish")
 
+            # Trend filter: only trade in direction of EMA
+            if self._parameters.get("use_trend_filter", True):
+                ema_period = int(self._parameters.get("ema_filter_period", 50))
+                ema = self._calculate_ema(close, ema_period)
+                current_price = close[-1]
+                if bullish_count > bearish_count and current_price < ema:
+                    return self._hold("Trend filter: bullish signal but price below EMA", indicators)
+                if bearish_count > bullish_count and current_price > ema:
+                    return self._hold("Trend filter: bearish signal but price above EMA", indicators)
+
             current_price = close[-1]
             recent_low = min(low[-20:]) if len(low) >= 20 else min(low)
             recent_high = max(high[-20:]) if len(high) >= 20 else max(high)
@@ -113,15 +139,19 @@ class SMCStrategy(Strategy):
 
             if bullish_count > bearish_count:
                 direction = SignalDirection.BUY
-                sl = current_price - 1.5 * atr
-                tp = current_price + 3.0 * atr
+                sl = current_price - sl_mult * atr
+                tp = current_price + tp_mult * atr
+                if not self._passes_guard(entry_price=current_price, sl=sl, tp=tp, params=self._parameters):
+                    return self._hold("Guard: realized R:R below req_rrr", indicators)
                 strength = SignalStrength.STRONG if bullish_count >= 2 else SignalStrength.MODERATE
                 confidence = min(0.5 + bullish_count * 0.15, 0.9)
                 reasoning = f"SMC Bullish: {bullish_count} bullish patterns ({', '.join(s.get('type','') for s in signals_found if s.get('direction')=='bullish')})"
             elif bearish_count > bullish_count:
                 direction = SignalDirection.SELL
-                sl = current_price + 1.5 * atr
-                tp = current_price - 3.0 * atr
+                sl = current_price + sl_mult * atr
+                tp = current_price - tp_mult * atr
+                if not self._passes_guard(entry_price=current_price, sl=sl, tp=tp, params=self._parameters):
+                    return self._hold("Guard: realized R:R below req_rrr", indicators)
                 strength = SignalStrength.STRONG if bearish_count >= 2 else SignalStrength.MODERATE
                 confidence = min(0.5 + bearish_count * 0.15, 0.9)
                 reasoning = f"SMC Bearish: {bearish_count} bearish patterns"
@@ -173,18 +203,25 @@ class SMCStrategy(Strategy):
 
         return None
 
-    def _detect_order_block(self, close, high, low, open_prices) -> Optional[Dict]:
-        """Detect Order Block."""
-        if len(close) < 4:
+    def _detect_order_block(self, close, high, low, open_prices, lookback: int = 10) -> Optional[Dict]:
+        """Detect the most recent Order Block within ``lookback`` candles.
+
+        ``ob_lookback`` was declared and never read; the scan was hard-wired to the
+        previous candle only, so tuning the parameter changed nothing.
+        """
+        lookback = max(2, min(int(lookback), 200))
+        if len(close) < 3 or len(open_prices) < 2:
             return None
 
-        # Bullish OB: last bearish candle before bullish move
-        if close[-1] > close[-2] and close[-2] < open_prices[-2]:
-            return {"type": "bullish_ob", "direction": "bullish", "level": high[-2]}
-
-        # Bearish OB: last bullish candle before bearish move
-        if close[-1] < close[-2] and close[-2] > open_prices[-2]:
-            return {"type": "bearish_ob", "direction": "bearish", "level": low[-2]}
+        span = min(lookback, len(close) - 1)
+        for back in range(2, span + 1):
+            prior = -back
+            # Bullish OB: last bearish candle before the bullish move into close[-1]
+            if close[-1] > close[prior] and close[prior] < open_prices[prior]:
+                return {"type": "bullish_ob", "direction": "bullish", "level": high[prior]}
+            # Bearish OB: last bullish candle before the bearish move into close[-1]
+            if close[-1] < close[prior] and close[prior] > open_prices[prior]:
+                return {"type": "bearish_ob", "direction": "bearish", "level": low[prior]}
 
         return None
 
@@ -228,6 +265,33 @@ class SMCStrategy(Strategy):
             return {"type": "bearish_sweep", "direction": "bearish", "swept_level": recent_high}
 
         return None
+
+    def _calculate_ema(self, close, period):
+        """Calculate EMA for trend filter."""
+        if len(close) < period:
+            return close[-1] if len(close) > 0 else 0.0
+        alpha = 2.0 / (period + 1.0)
+        ema = close[0]
+        for price in close[1:]:
+            ema = alpha * price + (1.0 - alpha) * ema
+        return ema
+
+    def _passes_guard(self, entry_price: float, sl: float, tp: float, params: Any) -> bool:
+        """Fail-closed guard: reject entries below the required realized R:R."""
+        req_rrr = float(params.get("req_rrr", os.environ.get("SMC_GUARD_RRR", 2.5)) or 2.5)
+        # Long: profit / risk
+        if tp > entry_price:
+            risk = abs(entry_price - sl)
+            if risk <= 0:
+                return False
+            return (tp - entry_price) / risk >= req_rrr
+        # Short: profit / risk
+        if sl > entry_price:
+            risk = abs(entry_price - sl)
+            if risk <= 0:
+                return False
+            return (sl - entry_price) / risk >= req_rrr
+        return False
 
     def _hold(self, reason: str, indicators: Optional[Dict] = None) -> StrategySignal:
         return StrategySignal(

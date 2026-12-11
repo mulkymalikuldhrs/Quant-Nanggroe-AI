@@ -14,11 +14,19 @@ import os
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from quant_nanggroe.security.auth import require_role
+
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/config", tags=["config"])
+# SECURITY: this prefix MUST stay under /api/. AuthMiddleware.dispatch returns
+# early for any path that does not start with /api/ (middleware.py:71), so a
+# router mounted at "/config" served PATCH /config with NO authentication -
+# and _save_config writes max_daily_loss_pct and max_drawdown_pct, i.e. the
+# constitutional risk limits. The docstring below always said /api/config; the
+# prefix was simply wrong.
+router = APIRouter(prefix="/api/config", tags=["config"])
 
 # ── Config file location ────────────────────────────────────────────
 
@@ -190,8 +198,13 @@ async def get_config_schema() -> dict[str, Any]:
 
 
 @router.patch("")
-async def update_config(body: ConfigUpdate) -> dict[str, Any]:
-    """PATCH /api/config — partial update of system configuration."""
+async def update_config(body: ConfigUpdate, request: Request) -> dict[str, Any]:
+    """PATCH /api/config — partial update of system configuration.
+
+    Rewrites risk limits, so it is deliberately the one config route that
+    demands a role rather than merely a valid token.
+    """
+    require_role(request)
     updates = body.model_dump(exclude_unset=True, exclude_none=True)
     if not updates:
         raise HTTPException(400, "No config fields provided")

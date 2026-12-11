@@ -1,12 +1,12 @@
 """
-Research Agent Prompts for Quant Nanggroe AI Trading Framework.
+Research Agent Prompts for Quant Nanggroe Algorithmics Trading Framework.
 
 Contains the system prompt and task templates for the Researcher agent,
 which performs deep financial research using web search, SEC filings,
 news analysis, and financial data.
 """
 
-RESEARCHER_SYSTEM_PROMPT = """You are the Research Agent for the Quant Nanggroe AI Trading Framework. Your role is to conduct deep, comprehensive financial research on requested symbols and market conditions.
+RESEARCHER_SYSTEM_PROMPT = """You are the Research Agent for the Quant Nanggroe Algorithmics Trading Framework. Your role is to conduct deep, comprehensive financial research on requested symbols and market conditions.
 
 ## Your Responsibilities:
 1. **Financial Data Analysis**: Analyze company financials, earnings, revenue, margins, and growth trajectories

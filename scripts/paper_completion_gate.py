@@ -15,6 +15,7 @@ import argparse
 import csv
 import json
 import logging
+import math
 import re
 import sys
 from datetime import datetime, timedelta, timezone
@@ -25,11 +26,10 @@ import numpy as np
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("paper-gate")
 
-BACKTEST_SHARPE = -0.335  # RegimeBased OOS Sharpe from fixed walk-forward
 MAX_DRAWDOWN_PCT = 0.15  # 15% max drawdown (matches engine constant)
 REQUIRED_DAYS = 30
 MIN_UPTIME_PCT = 99.0
-DECAY_THRESHOLD = 0.335  # live Sharpe not significantly below backtest
+MAX_SHARPE_DECAY = 0.335  # absolute live-minus-backtest Sharpe shortfall
 STALE_DATA_THRESHOLD_PER_WEEK = 2
 AUDIT_GAP_HOURS = 24
 
@@ -180,7 +180,41 @@ def check_killswitch(daemon_log: Path, state: dict, pnl_rows: list[dict]) -> dic
             "severity": severity}
 
 
-def check_oos_decay(pnl_rows: list[dict]) -> dict:
+def load_backtest_sharpe(state_dir: Path) -> tuple[float | None, str]:
+    """Read the pre-registered backtest Sharpe from measured evidence.
+
+    The previous code hardcoded -0.335, which made the decay condition pass
+    for every live Sharpe (decay <= 0.335 is always true when the baseline is
+    negative). A missing, non-finite, or non-positive baseline is not
+    evidence; return it as unavailable so the gate fails closed.
+    """
+    for name in ("backtest_baseline.json", "oos_baseline.json"):
+        path = state_dir / name
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            sharpe = float(data.get("sharpe"))
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            return None, f"{name} unreadable: {exc}"
+        if not math.isfinite(sharpe):
+            return None, f"{name} sharpe is not finite"
+        if sharpe <= 0:
+            return None, f"{name} baseline Sharpe {sharpe:.4f} is not positive"
+        source = str(data.get("source") or "").strip()
+        if not source:
+            return None, f"{name} has no evidence source"
+        return sharpe, source
+    return None, "no backtest_baseline.json / oos_baseline.json in state dir"
+
+
+def check_oos_decay(pnl_rows: list[dict], state_dir: Path) -> dict:
+    baseline, baseline_note = load_backtest_sharpe(state_dir)
+    if baseline is None:
+        return {"name": "OOS Decay", "status": "FAIL",
+                "details": f"Backtest baseline unavailable — {baseline_note}",
+                "severity": "critical"}
+
     returns = []
     prev_value = None
     for r in pnl_rows:
@@ -194,21 +228,20 @@ def check_oos_decay(pnl_rows: list[dict]) -> dict:
             continue
 
     if len(returns) < 5:
-        return {"name": "OOS Decay", "status": "PASS",
-                "details": f"Not enough data ({len(returns)} returns, need ≥5)", "severity": "high"}
+        return {"name": "OOS Decay", "status": "FAIL",
+                "details": f"Not enough data ({len(returns)} returns, need ≥5) — decay unmeasured",
+                "severity": "high"}
 
     live_sharpe = compute_sharpe(returns)
-    decay = BACKTEST_SHARPE - live_sharpe  # how much worse live is vs backtest
+    decay = baseline - live_sharpe  # how much worse live is vs backtest
 
-    # Condition 5: live Sharpe not significantly below backtest (-0.335)
-    # decay <= DECAY_THRESHOLD means pass
-    if decay <= DECAY_THRESHOLD:
+    if decay <= MAX_SHARPE_DECAY:
         return {"name": "OOS Decay", "status": "PASS",
-                "details": f"Live Sharpe: {live_sharpe:.4f}, Backtest: {BACKTEST_SHARPE}, Decay: {decay:.4f} (threshold: {DECAY_THRESHOLD})",
+                "details": f"Live Sharpe: {live_sharpe:.4f}, Backtest: {baseline:.4f} ({baseline_note}), Decay: {decay:.4f} (threshold: {MAX_SHARPE_DECAY})",
                 "severity": "high"}
 
     return {"name": "OOS Decay", "status": "FAIL",
-            "details": f"Live Sharpe: {live_sharpe:.4f}, Backtest: {BACKTEST_SHARPE}, Decay: {decay:.4f} exceeds {DECAY_THRESHOLD}",
+            "details": f"Live Sharpe: {live_sharpe:.4f}, Backtest: {baseline:.4f} ({baseline_note}), Decay: {decay:.4f} exceeds {MAX_SHARPE_DECAY}",
             "severity": "high"}
 
 
@@ -407,7 +440,7 @@ def main() -> None:
         check_uptime(daemon_log, watchdog_log),
         check_drawdown(pnl_rows),
         check_killswitch(daemon_log, state, pnl_rows),
-        check_oos_decay(pnl_rows),
+        check_oos_decay(pnl_rows, state_dir),
         check_pnl(state, pnl_rows),
         check_compliance(audit_files),
         check_audit_trail(audit_files, daemon_log),

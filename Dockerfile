@@ -36,10 +36,16 @@ COPY --from=builder /build/.venv /app/.venv
 # Set PATH to include venv binaries
 ENV PATH="/app/.venv/bin:$PATH"
 
-# Copy application source (NOT config/ — credentials come from env vars at runtime)
+# Copy application source (NOT data/ — runtime state, gitignored; NOT config/ — credentials come from env vars at runtime)
 COPY quant_nanggroe/ ./quant_nanggroe/
-COPY data/         ./data/
 COPY qna.py        ./qna.py
+# One entrypoint for every image: it runs `alembic upgrade head` and then execs
+# the container command. Do not add a second copy under deploy/.
+COPY alembic.ini        ./alembic.ini
+COPY scripts/entrypoint.sh ./entrypoint.sh
+RUN chmod +x ./entrypoint.sh
+
+ENTRYPOINT ["/app/entrypoint.sh"]
 
 # Expose API port
 EXPOSE 8000

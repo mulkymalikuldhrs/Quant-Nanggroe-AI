@@ -29,7 +29,16 @@ import numpy as np
 import pandas as pd
 
 from quant_nanggroe.engine.backtest.psr import validate_backtest_metrics
-from quant_nanggroe.engine.strategy.strategies import create_strategy, list_strategies
+from quant_nanggroe.engine.data.csv_loader import read_ohlcv_csv
+from quant_nanggroe.engine.strategies import create_strategy, list_strategies
+from quant_nanggroe.engine.strategies.registry import StrategyRegistry as _STRATEGY_REGISTRY
+from quant_nanggroe.engine.strategy.registry import WalkForwardRegistry
+
+# Walk-forward rows are persisted here and read back as evidence. The registry
+# starts empty; strategies are registered by name immediately before their
+# first recorded window, so a name absent from the live registry cannot create
+# a phantom metadata row.
+STRATEGY_REGISTRY = WalkForwardRegistry()
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
 logger = logging.getLogger(__name__)
@@ -106,7 +115,7 @@ def _load_single_from_cache(symbol: str, days: int = 365) -> Optional[pd.DataFra
     if not os.path.isfile(csv_path):
         return None
     try:
-        df = pd.read_csv(csv_path, parse_dates=["date"])
+        df = read_ohlcv_csv(csv_path)
         df = df.set_index("date")
         df.index.name = None
         required = {"open", "high", "low", "close", "volume"}
@@ -376,12 +385,18 @@ def run_destruction(
         logger.info("  %s: PSR=%.3f, Sharpe=%.3f, DSR=%.3f → %s",
                      strategy_name, mean_psr, mean_sharpe, mean_dsr, verdict)
 
-    if walk_forward:
+    if walk_forward and not use_real:
+        # Walk-forward results are persisted into STRATEGY_REGISTRY and read
+        # as evidence. Synthetic bars are not evidence, so never record them.
+        logger.warning(
+            "Walk-forward registry writes skipped: synthetic data only "
+            "(re-run with --real and real OHLCV present)."
+        )
+    elif walk_forward:
         try:
             from quant_nanggroe.engine.backtest.engine import BacktestConfig, BacktestEngine, MarketType
             from quant_nanggroe.engine.backtest.walk_forward import WalkForwardAnalyzer
             from quant_nanggroe.engine.strategy.registry import WalkForwardResult as RegistryWFResult
-            from quant_nanggroe.engine.strategy.strategies import _STRATEGY_REGISTRY, STRATEGY_REGISTRY
             logger.info("\n  ── Walk-Forward Validation ──")
             engine = BacktestEngine(BacktestConfig(market=MarketType.CRYPTO))
             for strategy_name in strategies:
@@ -389,8 +404,10 @@ def run_destruction(
                 if strategy_cls is None:
                     logger.info("    %s: strategy class not found in registry, skipping", strategy_name)
                     continue
+                if STRATEGY_REGISTRY.get(strategy_name) is None:
+                    STRATEGY_REGISTRY.register(strategy_name)
                 for symbol in symbols:
-                    ohlcv = try_load_real_data(symbol, n_observations) if use_real else generate_realistic_ohlcv(n_observations)
+                    ohlcv = try_load_real_data(symbol, n_observations)
                     if ohlcv is None or len(ohlcv) < 400:
                         logger.info("    %s/%s: skipping (only %d bars)", strategy_name, symbol, len(ohlcv) if ohlcv is not None else 0)
                         continue
@@ -407,7 +424,16 @@ def run_destruction(
                         logger.info("    %s/%s: OOS Sharpe=%.3f (%d windows, IS Sharpe=%.3f)",
                                      strategy_name, symbol, avg_oos, len(oos_sharpes),
                                      wf_results.get("aggregate", {}).get("avg_is_sharpe", 0))
-                        # Record walk-forward results in registry
+                        # Record walk-forward results in registry — ONLY for
+                        # real data. A synthetic window in the canonical
+                        # registry is fabricated admission evidence (P0-02).
+                        if not use_real:
+                            logger.warning(
+                                "    %s/%s: synthetic-data WF results are for "
+                                "local audit only and are NOT recorded in the "
+                                "strategy registry",
+                                strategy_name, symbol,
+                            )
                         for idx, w in enumerate(windows):
                             registry_result = RegistryWFResult(
                                 window_index=idx,
@@ -421,9 +447,11 @@ def run_destruction(
                                 test_return=float(w.out_of_sample_return),
                                 train_max_dd=float(w.in_sample_max_dd),
                                 test_max_dd=float(w.out_of_sample_max_dd),
+                                data_source="real" if use_real else "synthetic",
                                 parameter_set={},
                             )
-                            STRATEGY_REGISTRY.record_walk_forward(strategy_name, registry_result)
+                            if use_real:
+                                STRATEGY_REGISTRY.record_walk_forward(strategy_name, registry_result)
                         summary = STRATEGY_REGISTRY.summary(strategy_name)
                         logger.info("    %s registry: avg IS Sharpe=%.4f, avg OOS Sharpe=%.4f, decay=%.4f",
                                      strategy_name, summary["avg_train_sharpe"],

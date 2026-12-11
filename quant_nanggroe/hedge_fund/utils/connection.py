@@ -1,11 +1,17 @@
-"""MT5 terminal connection and initialization utilities."""
+"""MT5 terminal connection and initialization utilities.
+
+MT5 account identity is auto-detected from the logged-in terminal session
+only (user mandate 2026-10-31). No credential fallback from env vars.
+
+The terminal must be open and logged in for no-credential attach to work.
+Use the MT5 terminal GUI to log in; QNA never stores or supplies credentials.
+"""
 
 import subprocess
 import threading
 import time
 
 from quant_nanggroe.hedge_fund.utils.config import (
-    CREDS,
     TERMINAL,
     mt5,
 )
@@ -16,8 +22,9 @@ _MT5_CREDS_CHECKED = False
 def connect(timeout=15):
     """Connect to MT5 terminal.
 
-    1st try: bare initialize() — works if terminal already running and authed.
-    2nd try: with CREDS — starts terminal or re-auths if logged out.
+    Attach to the already-running, already-authenticated terminal session.
+    No credential fallback — QNA does not store or supply MT5 credentials.
+    Returns False when the terminal is not logged in.
     """
     r = [False]
     def _try(**kw):
@@ -27,24 +34,21 @@ def connect(timeout=15):
     if th.is_alive(): return False
     if r[0]:
         return True
-    # terminal not authed — try with credentials
-    _pwd = CREDS["password"]() if callable(CREDS["password"]) else CREDS["password"]
-    if not _pwd:
-        return False
-    kw2 = {"login": CREDS["login"], "password": _pwd, "server": CREDS["server"], "timeout": 15000}
-    th2 = threading.Thread(target=_try, kwargs=kw2); th2.daemon = True; th2.start(); th2.join(timeout)
-    if th2.is_alive(): return False
-    return r[0]
+    # No credential fallback — terminal must be logged in manually.
+    return False
 
 
 def ensure_terminal():
-    # Try connecting first — don't kill existing terminal
+    # Try attaching to the running terminal first — don't kill it.
     if mt5.initialize():
         return True
-    # Only kill if MT5 is genuinely stuck (e.g. hanging from prev crash)
+    # Terminal is genuinely stuck (e.g. hanging from prev crash) — restart.
     subprocess.run(["taskkill", "/IM", "terminal64.exe", "/F"], capture_output=True)
     time.sleep(2)
-    _pwd = CREDS["password"]() if callable(CREDS["password"]) else CREDS["password"]
-    subprocess.Popen([TERMINAL, f"/login:{CREDS['login']}", f"/password:{_pwd}", f"/server:{CREDS['server']}"])
+    if not TERMINAL:
+        return False
+    subprocess.Popen([TERMINAL])
     time.sleep(20)
-    return mt5.initialize()
+    # Attach without credentials — terminal auto-logs-in if saved credentials
+    # exist in the terminal profile; QNA never supplies credentials.
+    return mt5.initialize(timeout=15000)

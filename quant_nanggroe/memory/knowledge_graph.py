@@ -1,4 +1,4 @@
-"""Knowledge Graph for Quant Nanggroe AI Trading Framework.
+"""Knowledge Graph for Quant Nanggroe Algorithmics Trading Framework.
 
 Implements a domain-specific knowledge graph for trading knowledge,
 representing entities (symbols, strategies, events, indicators),

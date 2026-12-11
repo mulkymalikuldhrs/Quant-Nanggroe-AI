@@ -23,13 +23,22 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
+
+# Canonical audit DB: data/ (persisted runtime, gitignored via /data/ + *.db).
+# QNA_AUDIT_DB overrides. Default was CWD-relative "audit.db" (scattered).
+_DEFAULT_AUDIT_DB = os.environ.get(
+    "QNA_AUDIT_DB",
+    str(Path(__file__).resolve().parent.parent.parent / "data" / "audit.db"),
+)
 
 # ---------------------------------------------------------------------------
 # Pydantic models
@@ -133,7 +142,7 @@ class AuditLogger:
     --------
     .. code-block:: python
 
-        audit = AuditLogger(db_path="audit.db")
+        audit = AuditLogger()  # data/audit.db (QNA_AUDIT_DB overrides)
         await audit.log_event(
             agent="risk_agent",
             event_type="risk_check",
@@ -145,7 +154,7 @@ class AuditLogger:
 
     def __init__(
         self,
-        db_path: Optional[str] = "audit.db",
+        db_path: Optional[str] = _DEFAULT_AUDIT_DB,
         auto_create: bool = True,
     ) -> None:
         self._db_path = db_path or ":memory:"
@@ -193,6 +202,8 @@ class AuditLogger:
     def _get_connection(self) -> sqlite3.Connection:
         """Get or create the database connection."""
         if self._conn is None:
+            if self._db_path != ":memory:":
+                Path(self._db_path).parent.mkdir(parents=True, exist_ok=True)
             self._conn = sqlite3.connect(self._db_path)
             self._conn.row_factory = sqlite3.Row
         return self._conn

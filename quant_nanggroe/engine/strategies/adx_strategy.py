@@ -15,6 +15,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class ADXStrategy(Strategy):
     """ADX trend strength — trade direction when ADX > threshold."""
+    required_indicators = ["close", "high", "low"]
 
     name = "adx"
     description = "ADX trend strength with +DI/-DI direction"

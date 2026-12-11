@@ -112,7 +112,7 @@ class OKXClient(BaseRestClient):
             return "SWAP" if "SWAP" in symbol.upper() else "FUTURES"
         return "SPOT"
 
-    async def place_order(self, order: OrderRequest) -> OrderResult:
+    async def _place_order(self, order: OrderRequest) -> OrderResult:
         """Place order on OKX."""
         inst_type = self._get_inst_type(order.symbol)
         params: Dict[str, Any] = {

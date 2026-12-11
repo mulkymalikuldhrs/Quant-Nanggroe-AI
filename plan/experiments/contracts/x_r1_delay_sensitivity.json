@@ -1,0 +1,86 @@
+{
+  "task": "X-R1",
+  "status": "pre_registered",
+  "registered_utc": "2026-12-04T11:43:45Z",
+  "owner": "OMP (AGENTS 15)",
+  "source": {
+    "paper": "arXiv:2610.23749",
+    "claim_under_test": "net Sharpe is flat across assumed entry delays",
+    "claims_explicitly_not_tested": [
+      "the paper's 10-17% execution-cost saving",
+      "Sharpe-optimal scheduling",
+      "concave market impact",
+      "Hurst-scaled execution"
+    ]
+  },
+  "data": {
+    "path": "data/cached_ohlcv/BTC-USD_1d.tradeable.5y.csv",
+    "sha256": "bc0ae406c1760b9d18b2cd7fcdb770ac63e2e0c4253a40edf263b6a704b8b065",
+    "rows": 1825,
+    "start": "2021-12-04",
+    "end": "2026-12-02",
+    "timeframe": "1d",
+    "provenance": "data/cached_ohlcv/BTC-USD_1d.tradeable.5y.csv.provenance.json",
+    "audit": "data/strategy_campaign/audit5y.json"
+  },
+  "signal": {
+    "name": "20-bar long-only time-series momentum",
+    "rule": "at close t, long if close[t] > close[t-20]; flat otherwise",
+    "lookback_bars": 20,
+    "holding_bars": 5,
+    "position": "long_only_all_in",
+    "signal_time": "close t",
+    "earliest_entry": "open t+1"
+  },
+  "delay": {
+    "unit": "trading bars",
+    "definition": "entry bar = signal bar + 1 + delay; exit bar = entry bar + holding_bars - 1 at that bar's close",
+    "grid_bars": [0, 1, 2, 3, 5, 7, 10, 15, 20]
+  },
+  "costs": {
+    "commission_rate_per_side": 0.0002,
+    "slippage_bps_per_side": 1.0,
+    "total_rate_per_side": 0.0003,
+    "entry_effective": "open * (1 + total_rate_per_side)",
+    "exit_effective": "close * (1 - total_rate_per_side)",
+    "applies_to": "every strategy trade and the buy-and-hold benchmark"
+  },
+  "null_hypothesis": "net Sharpe is unchanged across the delay grid",
+  "benchmark": "buy-and-hold BTC from the first close to the last close, charged the same round-trip cost",
+  "flatness_criteria": {
+    "delay_zero_sharpe": "reference",
+    "early_delay_max_bars": 5,
+    "supported_max_abs_early_delta": 0.10,
+    "supported_min_spearman": -0.50,
+    "falsified_max_spearman": -0.80,
+    "falsified_min_drop": 0.30,
+    "supported_if": "max absolute Sharpe difference for delays 0..5 <= 0.10 and Spearman(delay, Sharpe) > -0.50",
+    "falsified_if": "Spearman(delay, Sharpe) <= -0.80 and (Sharpe[0] - min(Sharpe)) >= 0.30",
+    "otherwise": "inconclusive"
+  },
+  "uncertainty": {
+    "method": "iid bootstrap of daily equity returns, 2000 resamples, 95% percentile interval",
+    "seed": 20261204,
+    "limit": "does not correct for overlapping trades or regime dependence"
+  },
+  "negative_control": {
+    "method": "shuffle close-to-close log returns with seed 20261204, compound a synthetic close path, set open/high/low equal to close, rerun the full grid",
+    "purpose": "destroy serial dependence while preserving the return distribution",
+    "pass_if": "the shuffled control does not satisfy the falsification rule",
+    "failure_action": "block the report and report the control failure instead of a delay verdict",
+    "not_history": "the shuffled path is a control only and must never be used as market evidence"
+  },
+  "reporting": {
+    "all_trials_reported": true,
+    "post_hoc_trimming": false,
+    "evidence_path": "plan/reports/X_R1_DELAY_2026-12-04.md"
+  },
+  "limits": [
+    "single asset, long only, daily bars",
+    "one fixed signal and holding period; results do not generalize to every strategy",
+    "delay is a bar shift, not a fill schedule or impact model",
+    "1825 bars give limited power for small Sharpe differences",
+    "no intraday fills, order size, or volume participation model"
+  ],
+  "capital_status": "NO-GO"
+}

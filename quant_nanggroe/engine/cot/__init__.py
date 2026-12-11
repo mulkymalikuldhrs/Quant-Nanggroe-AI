@@ -19,11 +19,12 @@ from quant_nanggroe.engine.cot.cot_analyzer import (
     POSITIONING_SIGNAL,
     COTAnalyzer,
 )
-from quant_nanggroe.engine.cot.cot_fetcher import COTFetcher
+from quant_nanggroe.engine.cot.cot_fetcher import COTFetcher, resolve_market_name
 
 __all__ = [
     "COTFetcher",
     "COTAnalyzer",
+    "resolve_market_name",
     "CME_TO_COT_MAP",
     "POSITIONING_SIGNAL",
 ]

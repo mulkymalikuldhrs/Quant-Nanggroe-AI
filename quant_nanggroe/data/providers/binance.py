@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import ccxt.async_support as ccxt
@@ -131,7 +131,7 @@ class BinanceProvider(DataProvider):
                     continue
                 ohlcv = OHLCV(
                     symbol=symbol,
-                    timestamp=datetime.fromtimestamp(candle[0] / 1000),
+                    timestamp=datetime.fromtimestamp(candle[0] / 1000, tz=timezone.utc),
                     open=float(candle[1]),
                     high=float(candle[2]),
                     low=float(candle[3]),
@@ -154,7 +154,7 @@ class BinanceProvider(DataProvider):
             data = await self._exchange.fetch_ticker(symbol)
             t = Ticker(
                 symbol=symbol,
-                timestamp=datetime.now(),
+                timestamp=datetime.now(timezone.utc),
                 last_price=float(data.get("last", 0)),
                 bid=float(data["bid"]) if data.get("bid") else None,
                 ask=float(data["ask"]) if data.get("ask") else None,
@@ -187,7 +187,7 @@ class BinanceProvider(DataProvider):
 
             ob = OrderBook(
                 symbol=symbol,
-                timestamp=datetime.now(),
+                timestamp=datetime.now(timezone.utc),
                 bids=bids,
                 asks=asks,
                 spread=spread,
@@ -255,7 +255,7 @@ class BinanceProvider(DataProvider):
                 result.append({
                     "symbol": item.get("symbol", ""),
                     "funding_rate": float(item.get("fundingRate", 0)),
-                    "funding_time": datetime.fromtimestamp(item.get("fundingTime", 0) / 1000).isoformat(),
+                    "funding_time": datetime.fromtimestamp(item.get("fundingTime", 0) / 1000, tz=timezone.utc).isoformat(),
                     "mark_price": float(item.get("markPrice", 0)) if item.get("markPrice") else None,
                 })
 
@@ -341,7 +341,7 @@ class BinanceProvider(DataProvider):
                     "symbol": item.get("symbol", ""),
                     "sum_open_interest": float(item.get("sumOpenInterest", 0)),
                     "sum_open_interest_value": float(item.get("sumOpenInterestValue", 0)),
-                    "timestamp": datetime.fromtimestamp(item.get("timestamp", 0) / 1000).isoformat(),
+                    "timestamp": datetime.fromtimestamp(item.get("timestamp", 0) / 1000, tz=timezone.utc).isoformat(),
                 })
 
             self.mark_success()
@@ -377,9 +377,9 @@ class BinanceProvider(DataProvider):
                 "index_price": float(data.get("indexPrice", 0)),
                 "estimated_settle_price": float(data.get("estimatedSettlePrice", 0)) if data.get("estimatedSettlePrice") else None,
                 "last_funding_rate": float(data.get("lastFundingRate", 0)),
-                "next_funding_time": datetime.fromtimestamp(data.get("nextFundingTime", 0) / 1000).isoformat() if data.get("nextFundingTime") else None,
+                "next_funding_time": datetime.fromtimestamp(data.get("nextFundingTime", 0) / 1000, tz=timezone.utc).isoformat() if data.get("nextFundingTime") else None,
                 "interest_rate": float(data.get("interestRate", 0)) if data.get("interestRate") else None,
-                "time": datetime.fromtimestamp(data.get("time", 0) / 1000).isoformat() if data.get("time") else None,
+                "time": datetime.fromtimestamp(data.get("time", 0) / 1000, tz=timezone.utc).isoformat() if data.get("time") else None,
             }
 
             self.mark_success()
@@ -430,13 +430,13 @@ class BinanceProvider(DataProvider):
             result = []
             for k in data:
                 result.append({
-                    "open_time": datetime.fromtimestamp(k[0] / 1000).isoformat(),
+                    "open_time": datetime.fromtimestamp(k[0] / 1000, tz=timezone.utc).isoformat(),
                     "open": float(k[1]),
                     "high": float(k[2]),
                     "low": float(k[3]),
                     "close": float(k[4]),
                     "volume": float(k[5]),
-                    "close_time": datetime.fromtimestamp(k[6] / 1000).isoformat(),
+                    "close_time": datetime.fromtimestamp(k[6] / 1000, tz=timezone.utc).isoformat(),
                     "quote_volume": float(k[7]),
                     "trades": int(k[8]),
                     "taker_buy_base_volume": float(k[9]),

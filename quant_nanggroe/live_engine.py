@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-# NOTE: Use pipeline/ module for new code — see quant_nanggroe.pipeline.UnifiedPipeline
+# NOTE: there is no quant_nanggroe/pipeline/ module. This engine's strategy
+# routing is engine/live/adaptive_integration.py (create_live_pipeline) and its
+# LLM-routed cycle is engine/agentic/autonomous.py (AutonomousPipeline).
 """
 QUANT NANGGROE — Autonomous Multi-Asset Hedge Fund Engine
 ==========================================================
@@ -47,8 +49,9 @@ from quant_nanggroe.engine.risk.kill_switch import KillSwitch, configure_kill_sw
 from quant_nanggroe.engine_bridge import EnginePriceProvider, EngineRiskManager, StalePositionAnalyzer
 from quant_nanggroe.engine_production_bridge import create_production_engine
 from quant_nanggroe.notifier import format_error_message, format_heartbeat, send_telegram
-from quant_nanggroe.strategies.trend_follow import TrendFollow
-from quant_nanggroe.strategies.tsmom import TSMOM
+from quant_nanggroe.engine.strategies.trend_follow import TrendFollow
+from quant_nanggroe.engine.strategies.tsmom import TSMOM
+from quant_nanggroe.utils.process import pid_is_running
 
 logging.basicConfig(
     level=logging.INFO,
@@ -88,6 +91,9 @@ CLEANUP_INTERVAL = CLEANUP_INTERVAL
 REPORT_INTERVAL = REPORT_INTERVAL
 DCC_UPDATE_INTERVAL = DCC_UPDATE_INTERVAL
 
+# ponytail: promote to module-level — was local to init_db(), caused F821 in generate_report/status/dashboard
+STARTING_CAPITAL = float(os.environ.get("QNA_STARTING_CAPITAL", "10000.0"))
+
 def _env_bool(name: str, default: bool = False) -> bool:
     value = os.environ.get(name)
     if value is None:
@@ -113,9 +119,17 @@ def init_db():
             quantity REAL, entry_time TEXT, highest_since_entry REAL,
             strategy TEXT, stop_loss REAL DEFAULT 0, take_profit REAL DEFAULT 0,
             partial_exit_price REAL DEFAULT 0, exited_qty REAL DEFAULT 0,
-            status TEXT DEFAULT 'open'
+            status TEXT DEFAULT 'open', contract_size REAL DEFAULT 1
         )
     """)
+    # Migration for pre-existing databases: quantity is in lots, so realized
+    # PnL must be (exit-entry) * qty * contract_size. Default 1 keeps legacy
+    # unit-sized rows unchanged; new FX rows record the broker contract size.
+    try:
+        db.execute("ALTER TABLE positions ADD COLUMN contract_size REAL DEFAULT 1")
+        db.commit()
+    except Exception:
+        pass
     db.execute("""
         CREATE TABLE IF NOT EXISTS trades (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -160,9 +174,9 @@ def init_db():
             portfolio_value REAL
         )
     """)
-    # TODO: Starting capital should come from config, not hardcoded
-    db.execute("INSERT OR IGNORE INTO portfolio VALUES ('balance', 10000.0)")
-    db.execute("INSERT OR IGNORE INTO portfolio VALUES ('peak', 10000.0)")
+    starting_capital = STARTING_CAPITAL  # use module-level constant
+    db.execute("INSERT OR IGNORE INTO portfolio VALUES ('balance', ?)", (starting_capital,))
+    db.execute("INSERT OR IGNORE INTO portfolio VALUES ('peak', ?)", (starting_capital,))
     db.execute("INSERT OR IGNORE INTO portfolio VALUES ('total_trades', 0)")
     db.execute("INSERT OR IGNORE INTO portfolio VALUES ('winning_trades', 0)")
     for s in ["SMC", "Momentum", "MeanReversion", "Grid", "TrendStrength",
@@ -418,8 +432,8 @@ class PerformanceTracker:
             "=== QNA PERFORMANCE REPORT ===",
             f"Balance: ${balance:.2f}",
             f"Portfolio Value: ${portfolio_value:.2f}",
-            f"Total PnL: ${portfolio_value - 10000:.2f}",
-            f"Return: {((portfolio_value - 10000) / 10000 * 100):.2f}%",
+            f"Total PnL: ${portfolio_value - STARTING_CAPITAL:.2f}",
+            f"Return: {((portfolio_value - STARTING_CAPITAL) / STARTING_CAPITAL * 100):.2f}%",
             f"Drawdown: {dd:.2%}",
             f"Sharpe (annualized): {sharpe:.2f}",
             f"Volatility (annualized): {vol:.2%}",
@@ -487,7 +501,12 @@ class PerformanceTracker:
 # ─── Live Engine ──────────────────────────────────────────────────
 
 class LiveEngine:
+    # Real warp.status() costs ~4s (shell + socket probe); the dashboard and
+    # status payloads both call _get_routing_status(), so cache briefly.
+    _WARP_STATUS_TTL = 60.0
+
     def __init__(self):
+        self._warp_status_cache: Optional[tuple] = None
         self.db = init_db()
         self.price_provider = EnginePriceProvider()
         self.connector = self.price_provider
@@ -534,16 +553,21 @@ class LiveEngine:
         self._sync_broker_positions()  # Phase A: sync ledger with broker on startup
         # ── Adaptive integration (replaces inline strategies) ──
         self._signal_pipeline, self._risk_gate, self._data_feeds = create_live_pipeline(
-            initial_equity=10000.0,
+            initial_equity=0.0,  # ponytail: mt5 not imported here; equity set via set_broker_handle() later
             enable_mtf=True,
             enable_cot=True,
             enable_calendar=True,
         )
         summary = self._signal_pipeline.get_summary()
+        # mtf_enabled now reports whether alignment is actually wired, not
+        # whether it was requested, so this line can no longer announce MTF
+        # while the code path is dead.
         log.info(
             f"Adaptive pipeline: {summary['strategies_loaded']} strategies, "
             f"MTF={summary['mtf_enabled']}, COT={summary['cot_enabled']}, "
-            f"Calendar={summary['calendar_enabled']}"
+            f"Calendar={summary['calendar_enabled']}, "
+            f"regime_detect={summary['regime_detection_available']}, "
+            f"regime_select={summary['regime_selection_available']}"
         )
         self._cot_analysis: Dict = {}
         self._calendar_events: List = []
@@ -599,10 +623,29 @@ class LiveEngine:
         row = cur.fetchone()
         return row[0] if row and row[0] > 0 else 0.25
 
+    def _contract_size_for(self, symbol: str) -> float:
+        """Broker contract size (units per lot) for ``symbol``; 1.0 fallback.
+
+        quantity in this engine is broker volume (lots). Without the contract
+        size, close PnL understates FX by 100,000x. Paper/no-connector paths
+        size in units, so 1.0 is the correct fallback there.
+        """
+        try:
+            _get_conn = getattr(self._exec, "get_mt5_connector", None)
+            conn = _get_conn() if callable(_get_conn) else None
+            if conn is not None and hasattr(conn, "get_contract_size"):
+                cs = float(conn.get_contract_size(symbol))
+                if cs > 0:
+                    return cs
+        except Exception as exc:
+            log.warning("contract size lookup failed for %s: %s", symbol, exc)
+        return 1.0
+
     def _get_open_position(self, symbol: str) -> Optional[Dict]:
         cur = self.db.execute(
             "SELECT id, symbol, side, entry_price, quantity, entry_time, "
-            "highest_since_entry, strategy, partial_exit_price, exited_qty "
+            "highest_since_entry, strategy, partial_exit_price, exited_qty, "
+            "contract_size "
             "FROM positions WHERE symbol=? AND status='open' ORDER BY id DESC LIMIT 1",
             (symbol,)
         )
@@ -614,7 +657,7 @@ class LiveEngine:
             "entry_price": row[3], "quantity": row[4], "entry_time": row[5],
             "highest_since_entry": row[6] or row[3],
             "strategy": row[7], "partial_exit_price": row[8] or 0,
-            "exited_qty": row[9] or 0,
+            "exited_qty": row[9] or 0, "contract_size": row[10] or 1.0,
         }
 
     def _can_open_new_position(self, symbol: str) -> tuple[bool, str]:
@@ -699,139 +742,240 @@ class LiveEngine:
             if not hasattr(self, "_exec") or self._exec is None:
                 return
             # Use public API — not self._exec._mt5 (private, always None)
-            mt5 = self._exec.get_mt5_connector()
+            # ponytail: getattr guard; ProductionExecutionManager lacks get_mt5_connector.
+            _get_conn = getattr(self._exec, "get_mt5_connector", None)
+            mt5 = _get_conn() if callable(_get_conn) else None
             if mt5 is not None and mt5.connected:
                 for p in mt5.get_positions():
                     sym = p.symbol
                     # reverse map MT5 BTCUSD -> QNA BTCUSDT not needed; keep MT5 symbol
                     if self._get_open_position(sym) is None:
+                        # Side comes from the broker position type, never the
+                        # sign of quantity: MT5 volume is always positive, so
+                        # "quantity > 0" labelled every recovered short 'long'.
+                        # A recovered short stored long would be closed with a
+                        # SELL (same direction as the short), which the
+                        # reduce-only proof refuses, leaving it unclosable.
+                        _raw_side = str(getattr(p, "side", "") or "").lower()
+                        if _raw_side in ("buy", "long"):
+                            _side = "long"
+                        elif _raw_side in ("sell", "short"):
+                            _side = "short"
+                        else:
+                            log.warning(
+                                "SYNC skipped %s: broker side %r is not long/short",
+                                sym, _raw_side,
+                            )
+                            continue
+                        _sync_cs = getattr(p, "contract_size", None) or self._contract_size_for(sym)
+                        _sync_tp = (
+                            p.entry_price * 1.05 if _side == "long"
+                            else p.entry_price * 0.95
+                        )
                         self.db.execute(
                             "INSERT INTO positions (symbol, side, entry_price, quantity, "
-                            "entry_time, highest_since_entry, strategy, take_profit) "
-                            "VALUES (?,?,?,?,?,?,?,?)",
-                            (sym, "long" if p.quantity > 0 else "short", p.entry_price,
+                            "entry_time, highest_since_entry, strategy, take_profit, "
+                            "contract_size) "
+                            "VALUES (?,?,?,?,?,?,?,?,?)",
+                            (sym, _side, p.entry_price,
                              abs(p.quantity), datetime.now().isoformat(), p.entry_price,
-                             "mt5-sync", p.entry_price * 1.05))
+                             "mt5-sync", _sync_tp, float(_sync_cs) or 1.0))
                         self.db.commit()
                         log.info(f"SYNCED broker position {sym} {p.quantity}")
         except Exception as e:
             log.warning(f"Broker position sync skipped: {e}")
 
-    def _open_position(self, symbol: str, price: float, qty: float, strategy: str):
+    def _open_position(self, symbol: str, price: float, strategy: str) -> bool:
         allowed, reason = self._can_open_new_position(symbol)
         if not allowed:
-            log.warning(f"OPEN BLOCKED {symbol} ({strategy}): {reason}")
-            return
+            log.warning("OPEN BLOCKED %s (%s): %s", symbol, strategy, reason)
+            return False
+
         now = datetime.now().isoformat()
         tp_target = TP_TARGETS.get(strategy, 0.05)
-        tp_price = price * (1 + tp_target)
-        # Phase A: push real order through wired execution manager (MT5 or paper)
-        # P0 FIX: only record position AFTER confirming fill — no phantom positions on failure
         try:
-            result = self._exec.execute_signal(
-                type("Sig", (), {"symbol": symbol, "side": "buy", "strategy": strategy,
-                                 "stop_loss": price * (1 - TRAILING_STOP_PCT),
-                                 "take_profit": tp_price})(),
-                price, self.risk.get_balance())
-            mode = (result or {}).get("mode", "unknown")
-            status = (result or {}).get("status", "")
-            # Reject if backend explicitly rejected the order or returned no fill
-            if status in ("rejected", "failed") or (result or {}).get("fill_id") is False:
-                log.error(f"ORDER REJECTED {symbol} ({strategy}): {result}")
-                return
-            log.info(f"ORDER SENT {symbol} {qty:.4f} @ {price:.2f} ({strategy}) -> {mode}")
-            # Ledger insert only after confirmed fill (audit trail)
+            # Live size comes from actual broker equity, current executable
+            # quote, stop distance, and instrument-specific MT5 contract data.
+            entry_price = float(self._exec.get_current_price(symbol, "buy"))
+            if entry_price <= 0:
+                raise RuntimeError("Broker returned a non-positive entry quote")
+            stop_loss = entry_price * (1 - TRAILING_STOP_PCT)
+            quantity = float(
+                self._exec.calculate_position_size(
+                    symbol, "buy", entry_price, stop_loss
+                )
+            )
+            if quantity <= 0:
+                raise RuntimeError("Broker-native position sizing returned no tradable volume")
+            take_profit = entry_price * (1 + tp_target)
+            account_balance = float(self._exec.get_exchange_balance())
+
+            signal = type("Sig", (), {
+                "symbol": symbol,
+                "side": "buy",
+                "strategy": strategy,
+                "quantity": quantity,
+                "metadata": {"strategy": strategy},
+                "stop_loss": stop_loss,
+                "take_profit": take_profit,
+            })()
+            result = self._exec.execute_signal(signal, entry_price, account_balance)
+            if not result or result.get("executed") is not True or result.get("status") != "filled":
+                log.error("ORDER NOT FILLED %s (%s): %s", symbol, strategy, result)
+                return False
+
+            fill_price = float(result["price"])
+            fill_quantity = float(result["quantity"])
+            actual_stop_loss = float(result.get("stop_loss") or stop_loss)
+            actual_take_profit = float(result.get("take_profit") or take_profit)
+            if fill_price <= 0 or fill_quantity <= 0:
+                log.critical("Broker returned invalid fill for %s: %s", symbol, result)
+                return False
+
             self.db.execute(
                 "INSERT INTO positions (symbol, side, entry_price, quantity, entry_time, "
-                "highest_since_entry, strategy, take_profit) VALUES (?,?,?,?,?,?,?,?)",
-                (symbol, "long", price, qty, now, price, strategy, tp_price)
+                "highest_since_entry, strategy, stop_loss, take_profit, contract_size) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    symbol, "long", fill_price, fill_quantity, now, fill_price,
+                    strategy, actual_stop_loss, actual_take_profit,
+                    self._contract_size_for(symbol),
+                ),
             )
             self.db.commit()
-            log.info(f"BUY {symbol} {qty:.4f} @ {price:.2f} ({strategy})")
-        except Exception as e:
-            log.error(f"Live order failed {symbol}: {e}")
-            return  # P0 FIX: do NOT record position on exception
-        # Register position with ThesisDriftGuard for macro thesis monitoring
+            log.info(
+                "ORDER FILLED %s %.4f @ %.5f (%s); stop=%s target=%s",
+                symbol, fill_quantity, fill_price, strategy,
+                actual_stop_loss, actual_take_profit,
+            )
+        except Exception as exc:
+            log.error("Live order failed %s: %s", symbol, exc)
+            return False
+
         try:
             event_type = os.environ.get("QNA_MACRO_EVENT", "UNKNOWN")
             self.production["risk"].thesis_register_position(
-                symbol, "long", event_type=event_type, entry_price=price,
+                symbol, "long", event_type=event_type, entry_price=fill_price,
             )
-        except Exception as e:
-            log.debug("Thesis register: %s", e)
+        except Exception as exc:
+            log.debug("Thesis register: %s", exc)
+        return True
 
-    def _close_position(self, pos: dict, price: float, reason: str = "signal"):
-        remaining = pos["quantity"] - pos["exited_qty"]
-        if remaining <= 0:
-            return
-        pnl = (price - pos["entry_price"]) * remaining
+    def _close_position(
+        self, pos: dict, price: float, reason: str = "signal",
+        quantity: Optional[float] = None,
+    ) -> bool:
+        remaining = float(pos["quantity"]) - float(pos["exited_qty"])
+        requested_qty = remaining if quantity is None else min(remaining, float(quantity))
+        if requested_qty <= 0:
+            return False
+
         balance = self.risk.get_balance()
-        new_balance = balance + pnl
-        # Phase A: send real close order through wired execution manager (MT5, paper, or engine)
         try:
             close_signal = type("Sig", (), {
-                "symbol": pos["symbol"], "side": "sell", "strategy": pos.get("strategy", ""),
-                "stop_loss": None, "take_profit": None,
+                "symbol": pos["symbol"],
+                "side": "sell" if pos.get("side", "long") == "long" else "buy",
+                "strategy": pos.get("strategy", ""),
+                "quantity": requested_qty,
+                "metadata": {
+                    "strategy": pos.get("strategy", ""),
+                    "reduce_only": True,
+                },
+                "stop_loss": None,
+                "take_profit": None,
             })()
             result = self._exec.execute_signal(close_signal, price, balance)
-            mode = (result or {}).get("mode", "unknown")
-            log.info(f"CLOSE ORDER SENT {pos['symbol']} {remaining:.4f} @ {price:.2f} -> {mode}")
-        except Exception as e:
-            log.error(f"Live close failed {pos['symbol']}: {e}")
-            # record lesson — import here to avoid circular or missing import
+            if not result or result.get("executed") is not True or result.get("status") != "filled":
+                log.error("CLOSE NOT FILLED %s: %s", pos["symbol"], result)
+                return False
+
+            fill_price = float(result.get("price", 0.0))
+            fill_qty = float(result.get("quantity", 0.0))
+            if fill_price <= 0 or fill_qty <= 0 or fill_qty > requested_qty + max(1e-8, requested_qty * 1e-6):
+                log.critical("Invalid close fill for %s: %s", pos["symbol"], result)
+                return False
+
+            is_long = pos.get("side", "long") == "long"
+            # Realized PnL in account currency: price move * lots * contract
+            # size. Omitting contract size understated every FX close by
+            # 100,000x (1 lot EURUSD in at 1.1000, out at 1.1010 is +$1,000,
+            # not +$0.01) and fed the balance/evolver garbage.
+            _cs = float(pos.get("contract_size") or 1.0)
+            if not (_cs > 0):
+                _cs = 1.0
+            pnl = (
+                (fill_price - float(pos["entry_price"])) * fill_qty * _cs
+                if is_long
+                else (float(pos["entry_price"]) - fill_price) * fill_qty * _cs
+            )
+            new_balance = balance + pnl
+            exited_total = float(pos["exited_qty"]) + fill_qty
+            fully_closed = exited_total >= float(pos["quantity"]) - max(1e-8, float(pos["quantity"]) * 1e-6)
+
+            self.db.execute("UPDATE portfolio SET value=? WHERE key='balance'", (new_balance,))
+            self.db.execute("UPDATE portfolio SET value=value+1 WHERE key=?", ("total_trades",))
+            if pnl > 0:
+                self.db.execute("UPDATE portfolio SET value=value+1 WHERE key=?", ("winning_trades",))
+            self.db.execute(
+                "INSERT INTO trades (symbol, side, entry_price, exit_price, quantity, "
+                "entry_time, exit_time, pnl, strategy) VALUES (?,?,?,?,?,?,?,?,?)",
+                (
+                    pos["symbol"],
+                    "long" if fully_closed and is_long else ("short" if fully_closed else "partial"),
+                    pos["entry_price"],
+                    fill_price,
+                    fill_qty,
+                    pos["entry_time"],
+                    datetime.now().isoformat(),
+                    pnl,
+                    pos["strategy"] if fully_closed else f"{pos['strategy']}_PARTIAL",
+                ),
+            )
+            if fully_closed:
+                self.db.execute("UPDATE positions SET status='closed', exited_qty=? WHERE id=?", (exited_total, pos["id"]))
+            else:
+                self.db.execute(
+                    "UPDATE positions SET exited_qty=?, partial_exit_price=? WHERE id=?",
+                    (exited_total, fill_price, pos["id"]),
+                )
+            self.db.commit()
+
+            total_pnl = pnl
+            if fully_closed and float(pos.get("exited_qty", 0.0)) > 0:
+                partial_pnl = (
+                    (float(pos["partial_exit_price"]) - float(pos["entry_price"])) * float(pos["exited_qty"])
+                    if is_long
+                    else (float(pos["entry_price"]) - float(pos["partial_exit_price"])) * float(pos["exited_qty"])
+                )
+                total_pnl += partial_pnl
+            self.perf.record_trade_result(pos["strategy"], total_pnl)
+
+            if fully_closed:
+                try:
+                    self.production["risk"].thesis_unregister(pos["symbol"])
+                except Exception as exc:
+                    log.debug("Thesis unregister: %s", exc)
+
+            log.info(
+                "%s %s %.4f @ %.5f | PnL: %.2f | Reason: %s | Balance: %.2f",
+                "CLOSE" if fully_closed else "PARTIAL CLOSE",
+                pos["symbol"], fill_qty, fill_price, pnl, reason, new_balance,
+            )
+            return True
+        except Exception as exc:
+            log.error("Live close failed %s: %s", pos["symbol"], exc)
             try:
                 from quant_nanggroe.engine_production_bridge import _record_lesson
-                _record_lesson(e, f"close_position {pos['symbol']}")
+                _record_lesson(exc, f"close_position {pos['symbol']}")
             except Exception:
                 pass
-        self.db.execute("UPDATE portfolio SET value=? WHERE key='balance'", (new_balance,))
-        self.db.execute("UPDATE portfolio SET value=value+1 WHERE key='total_trades'")
-        if pnl > 0:
-            self.db.execute("UPDATE portfolio SET value=value+1 WHERE key='winning_trades'")
-        total_pnl = pnl
-        if pos["exited_qty"] > 0:
-            partial_pnl = (pos["partial_exit_price"] - pos["entry_price"]) * pos["exited_qty"]
-            total_pnl += partial_pnl
-        self.db.execute(
-            "INSERT INTO trades (symbol, side, entry_price, exit_price, quantity, "
-            "entry_time, exit_time, pnl, strategy) VALUES (?,?,?,?,?,?,?,?,?)",
-            (pos["symbol"], "long", pos["entry_price"], price, remaining,
-             pos["entry_time"], datetime.now().isoformat(), pnl, pos["strategy"])
-        )
-        self.db.execute("UPDATE positions SET status='closed' WHERE id=?", (pos["id"],))
-        self.db.commit()
-        self.perf.record_trade_result(pos["strategy"], total_pnl)
-        # Unregister from thesis drift guard
-        try:
-            self.production["risk"].thesis_unregister(pos["symbol"])
-        except Exception as e:
-            log.debug("Thesis unregister: %s", e)
-        log.info(f"SELL {pos['symbol']} @ {price:.2f} | PnL: ${pnl:.2f} | Reason: {reason} | "
-                 f"Balance: ${new_balance:.2f}")
+            return False
 
     def _partial_exit(self, pos: dict, price: float):
         if pos["exited_qty"] > 0:
-            return
-        exit_qty = pos["quantity"] / 2
-        pnl = (price - pos["entry_price"]) * exit_qty
-        balance = self.risk.get_balance()
-        new_balance = balance + pnl
-        self.db.execute("UPDATE portfolio SET value=? WHERE key='balance'", (new_balance,))
-        self.db.execute("UPDATE portfolio SET value=value+1 WHERE key='total_trades'")
-        if pnl > 0:
-            self.db.execute("UPDATE portfolio SET value=value+1 WHERE key='winning_trades'")
-        self.db.execute(
-            "UPDATE positions SET partial_exit_price=?, exited_qty=? WHERE id=?",
-            (price, exit_qty, pos["id"])
-        )
-        self.db.execute(
-            "INSERT INTO trades (symbol, side, entry_price, exit_price, quantity, "
-            "entry_time, exit_time, pnl, strategy) VALUES (?,?,?,?,?,?,?,?,?)",
-            (pos["symbol"], "partial", pos["entry_price"], price, exit_qty,
-             pos["entry_time"], datetime.now().isoformat(), pnl, pos["strategy"] + "_TP")
-        )
-        self.db.commit()
-        log.info(f"PARTIAL EXIT {pos['symbol']} {exit_qty:.4f} @ {price:.2f} | PnL: ${pnl:.2f}")
+            return False
+        exit_qty = float(pos["quantity"]) / 2.0
+        return self._close_position(pos, price, "take_profit_partial", quantity=exit_qty)
 
     def _update_positions(self):
         for sym in ASSET_SYMBOLS:
@@ -918,16 +1062,13 @@ class LiveEngine:
                 continue
 
             if ls.side == "buy" and not pos:
-                kelly = self._get_kelly(ls.strategy)
-                qty = self._risk_gate.position_size(current_price, balance, kelly)
-                if qty > 0:
-                    self._open_position(symbol, current_price, qty, ls.strategy)
+                if self._open_position(symbol, current_price, ls.strategy):
                     self._risk_gate.add_position(symbol)
                     pos = self._get_open_position(symbol)
             elif ls.side == "sell" and pos:
-                self._close_position(pos, current_price, ls.strategy)
-                self._risk_gate.remove_position(symbol)
-                pos = None
+                if self._close_position(pos, current_price, ls.strategy):
+                    self._risk_gate.remove_position(symbol)
+                    pos = self._get_open_position(symbol)
 
         # Also run inline strategies as fallback for strategies not in adaptive pipeline
         if not adaptive_signals and symbol in self.strategies:
@@ -962,13 +1103,11 @@ class LiveEngine:
                             log.debug(f"Risk veto {strategy.name} {symbol}: {msg}")
                             continue
                     if signal == "buy" and not pos:
-                        kelly = self._get_kelly(strategy.name)
-                        qty = self.risk.position_size(current_price, kelly)
-                        self._open_position(symbol, current_price, qty, strategy.name)
-                        pos = self._get_open_position(symbol)
+                        if self._open_position(symbol, current_price, strategy.name):
+                            pos = self._get_open_position(symbol)
                     elif signal == "sell" and pos:
-                        self._close_position(pos, current_price, strategy.name)
-                        pos = None
+                        if self._close_position(pos, current_price, strategy.name):
+                            pos = self._get_open_position(symbol)
 
     def _execute_np_signals(self, symbol: str, current_price: float):
         candles = self.asset_candles.get(symbol, [])
@@ -995,19 +1134,29 @@ class LiveEngine:
                         log.debug(f"Risk veto {name} {symbol}: {msg}")
                         continue
                 if sig == "buy" and not pos:
-                    kelly = self._get_kelly(name)
-                    qty = self.risk.position_size(current_price, kelly)
-                    self._open_position(symbol, current_price, qty, name)
-                    pos = self._get_open_position(symbol)
+                    if self._open_position(symbol, current_price, name):
+                        pos = self._get_open_position(symbol)
                 elif sig == "sell" and pos:
-                    self._close_position(pos, current_price, name)
-                    pos = None
+                    if self._close_position(pos, current_price, name):
+                        pos = self._get_open_position(symbol)
             except Exception as e:
                 log.debug(f"{name} {symbol}: {e}")
 
     def execute_cycle(self):
         # ── KillSwitch gate (cross-process fail-closed) ──
-        if self._kill_switch.is_active:
+        # `can_trade()` not `is_active`: `is_active` reads this process's
+        # memory only, so another worker that halted the account leaves this
+        # gate reading INACTIVE. `can_trade()` reconciles the shared state
+        # file first — same read engine/execution/manager.py uses.
+        try:
+            _ks_allows = bool(self._kill_switch.can_trade())
+        except Exception as ks_err:
+            # Unreadable switch is not a switch that says "go".
+            log.critical(
+                "KillSwitch state unreadable (%s) — halting all trading in "
+                "execute_cycle", ks_err)
+            return
+        if not _ks_allows:
             log.critical("KillSwitch ACTIVE — halting all trading in execute_cycle")
             return
 
@@ -1021,8 +1170,14 @@ class LiveEngine:
             if pos and price > 0:
                 portfolio_val += (pos["quantity"] - pos["exited_qty"]) * price
         self.production["risk"].update_drawdown(portfolio_val)
-        if self.production["risk"].is_kill_switch_triggered():
-            log.critical("KILL SWITCH ACTIVE — halting all trading")
+        # assert_can_trade() is the bridge's fail-closed enforcement API: it
+        # raises if the switch blocks, and (since the fix) also raises if the
+        # switch cannot be evaluated. The previous `if is_kill_switch_triggered()`
+        # form silently returned "allowed" whenever the check itself raised.
+        try:
+            self.production["risk"].assert_can_trade()
+        except RuntimeError as ks_block:
+            log.critical("KILL SWITCH ACTIVE — halting all trading: %s", ks_block)
             return
 
         # ── DCC-GARCH: auto-fit dynamic correlation every N cycles ──
@@ -1150,23 +1305,19 @@ class LiveEngine:
             self.asset_candles, self.prices, active_strats)
         safe_signals = self.production["risk"].filter_signals(prod_signals)
         for sig in safe_signals:
+            signal_price = self.prices.get(sig.symbol, 0.0)
+            if signal_price <= 0:
+                continue
             if sig.side == "buy":
                 ok, msg = self._can_open_new_position(sig.symbol)
                 if not ok:
                     log.debug(f"Production risk veto {sig.strategy} {sig.symbol}: {msg}")
                     continue
-            exec_order = self.production["execution"].execute_signal(
-                sig, self.prices.get(sig.symbol, 0), balance)
-            if exec_order and exec_order["mode"] == "fallback":
-                # Fallback: use existing position management
-                if exec_order["side"] == "buy" and not self._get_open_position(sig.symbol):
-                    kelly = self._get_kelly(sig.strategy)
-                    qty = self.risk.position_size(exec_order["price"], kelly)
-                    self._open_position(sig.symbol, exec_order["price"], qty, sig.strategy)
-                elif exec_order["side"] == "sell":
-                    pos = self._get_open_position(sig.symbol)
-                    if pos:
-                        self._close_position(pos, exec_order["price"], sig.strategy)
+                self._open_position(sig.symbol, signal_price, sig.strategy)
+            elif sig.side == "sell":
+                pos = self._get_open_position(sig.symbol)
+                if pos:
+                    self._close_position(pos, signal_price, sig.strategy)
 
         # Production bridge: automated backtest every 100 cycles
         if self.cycle_count > 0:
@@ -1253,7 +1404,10 @@ class LiveEngine:
                         except Exception:
                             pass
                         mutated = {k: v * (1 + random.uniform(-0.15, 0.15)) for k, v in baseline.items()}
-                        att = ev.evaluate(s, baseline, mutated)
+                        # apply=False: this unattended loop only evaluates the
+                        # mutation; persisting random-mutated params into the
+                        # live registry without human admission is self-promotion.
+                        att = ev.evaluate(s, baseline, mutated, apply=False)
                         log.info(f"Evolver {s}: {att.reason}")
                     except Exception as e:
                         log.debug(f"Evolver skip {s}: {e}")
@@ -1350,8 +1504,7 @@ class LiveEngine:
         if self.pid_file.exists():
             try:
                 pid = int(self.pid_file.read_text().strip())
-                os.kill(pid, 0)
-                return True
+                return pid_is_running(pid)
             except (OSError, ValueError):
                 pass
         return self.running
@@ -1414,7 +1567,7 @@ class LiveEngine:
         print(f"  Assets: {len(ASSETS)}")
         print(f"  Balance: ${balance:.2f}")
         print(f"  Portfolio Value: ${portfolio_value:.2f}")
-        print(f"  Total PnL: ${portfolio_value - 10000:.2f}")
+        print(f"  Total PnL: ${portfolio_value - STARTING_CAPITAL:.2f}")
         print(f"  Total Trades: {total}")
         print(f"  Win Rate: {win_rate:.1f}%")
         print(f"  Drawdown: {dd:.2%}")
@@ -1428,14 +1581,39 @@ class LiveEngine:
         print(f"  Volatility (ann.): {vol:.2%}")
 
     def _get_routing_status(self) -> dict:
-        try:
+        """Report transport routing, including the real WARP provider status.
+
+        The real provider is `data.providers.warp`. The old top-level module
+        name referenced here does not exist in this tree, so this previously
+        always reported connected=False/registered=False regardless of the
+        actual tunnel state.
+
+        `warp.status()` costs ~4s on this host (it shells out to `wg` and
+        probes the proxy endpoint), and this method feeds the dashboard/status
+        payload, so the result is cached for a short TTL. A cache miss reports
+        `source: "live"` so a reader can tell a fresh reading from a cached
+        one; a probe failure says so instead of claiming a clean false.
+        """
+        now = time.time()
+        cached = self._warp_status_cache
+        if cached is not None and (now - cached[0]) < self._WARP_STATUS_TTL:
+            ws = dict(cached[1])
+            ws["source"] = "cache"
+        else:
             try:
-                from quant_nanggroe.warp_provider import status as warp_status
-            except ImportError:
-                warp_status = lambda: {"connected": False, "registered": False, "account_type": "none"}
-            ws = warp_status()
-        except Exception:
-            ws = {"connected": False, "registered": False, "account_type": "none"}
+                from quant_nanggroe.data.providers.warp import status as warp_status
+
+                ws = dict(warp_status())
+                ws["source"] = "live"
+            except Exception as exc:
+                ws = {
+                    "connected": False,
+                    "registered": False,
+                    "account_type": "none",
+                    "source": "error",
+                    "error": str(exc)[:200],
+                }
+            self._warp_status_cache = (now, ws)
         return {
             "warp": ws,
             "ssh_relay": True,
@@ -1512,7 +1690,7 @@ class LiveEngine:
             "assets_count": len(ASSETS),
             "balance": balance,
             "portfolio_value": round(portfolio_value, 2),
-            "total_pnl": round(portfolio_value - 10000, 2),
+            "total_pnl": round(portfolio_value - STARTING_CAPITAL, 2),
             "total_trades": total,
             "win_rate": f"{win_rate:.1f}%",
             "drawdown": f"{dd:.2%}",

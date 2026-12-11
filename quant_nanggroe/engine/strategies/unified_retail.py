@@ -31,6 +31,7 @@ class UnifiedRetailStrategy(Strategy):
     Each methodology contributes a weighted signal, and the
     final signal is a consensus of all methods.
     """
+    required_indicators = ["close", "high", "low"]
 
     name = "unified_retail"
     description = "Unified strategy: ICT+SMC+Wyckoff+Fibonacci+SNR"
@@ -52,7 +53,7 @@ class UnifiedRetailStrategy(Strategy):
     def generate_signal(self, data: Any, **kwargs) -> StrategySignal:
         """Generate unified signal from all methodologies."""
         from quant_nanggroe.engine.strategies.fibonacci import FibonacciStrategy
-        from quant_nanggroe.engine.strategies.ict import ICTStrategy
+        from quant_nanggroe.engine.strategies.ict import ICTOTEStrategy
         from quant_nanggroe.engine.strategies.smc_strategy import SMCStrategy
         from quant_nanggroe.engine.strategies.wyckoff import WyckoffStrategy
 
@@ -61,7 +62,7 @@ class UnifiedRetailStrategy(Strategy):
 
         # Generate signals from each sub-strategy
         sub_strategies = {
-            "ict": ICTStrategy(),
+            "ict": ICTOTEStrategy(),
             "smc": SMCStrategy(),
             "wyckoff": WyckoffStrategy(),
             "fibonacci": FibonacciStrategy(),

@@ -103,11 +103,11 @@ jobs:
             git config user.name "CTO Watchdog"
             git config user.email "dhaher-labs@email.com"
             git add -A
-            git commit -m "[cto-watchdog] safe-fix: branding and overclaim fixes
-
-Auto-fixed by CTO Watchdog on $(date -u +%Y-%m-%d)
-Risk level: LOW
-Category: branding|overclaim"
+            git commit \
+              -m "[cto-watchdog] safe-fix: branding and overclaim fixes" \
+              -m "Auto-fixed by CTO Watchdog on $(date -u +%Y-%m-%d)" \
+              -m "Risk level: LOW" \
+              -m "Category: branding|overclaim"
             git push
             echo "✅ Fixes committed and pushed"
           fi

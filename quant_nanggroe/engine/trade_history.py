@@ -14,7 +14,7 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
-DB_PATH = Path("data/trade_history.db")
+DB_PATH = Path(__file__).resolve().parents[2] / "data" / "trade_history.db"
 
 
 @dataclass

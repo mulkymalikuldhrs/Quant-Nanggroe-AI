@@ -1,0 +1,7 @@
+captured_at=2026-11-25T12:18:35Z
+branch=reconstruct_rust
+head=9ecd84bd6d819b77ecbcf584f00d3c6269db093d
+upstream=origin/reconstruct_rust
+ahead_behind=0	0
+origin_reconstruct_rust=9ecd84bd6d819b77ecbcf584f00d3c6269db093d
+codeberg_reconstruct_rust=9ecd84bd6d819b77ecbcf584f00d3c6269db093d

@@ -1,4 +1,4 @@
-"""Trade journal for Quant Nanggroe AI.
+"""Trade journal for Quant Nanggroe Algorithmics.
 
 Records all trade decisions, outcomes, and reflections
 for post-trade analysis and agent learning.

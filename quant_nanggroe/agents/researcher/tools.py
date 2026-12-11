@@ -1,5 +1,5 @@
 """
-Research Agent Tools for Quant Nanggroe AI Trading Framework.
+Research Agent Tools for Quant Nanggroe Algorithmics Trading Framework.
 
 PRODUCTION: Wired to real data providers:
 - web_search: Uses real search API when configured

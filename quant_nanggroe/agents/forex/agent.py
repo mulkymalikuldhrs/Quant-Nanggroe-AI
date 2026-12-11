@@ -1,5 +1,5 @@
 """
-Forex Agent for Quant Nanggroe AI Trading Framework.
+Forex Agent for Quant Nanggroe Algorithmics Trading Framework.
 
 Analyzes currency markets, central bank policies, and carry trade
 opportunities. Provides forex-specific signals and cross-currency

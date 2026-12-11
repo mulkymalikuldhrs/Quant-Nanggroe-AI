@@ -1,4 +1,4 @@
-"""Position types for Quant Nanggroe AI.
+"""Position types for Quant Nanggroe Algorithmics.
 
 Defines position, portfolio, and PnL tracking structures.
 Positions are tracked in real-time and used by the risk engine.

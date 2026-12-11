@@ -1,0 +1,1549 @@
+[
+  {
+    "strategy_id": "QNA-S000",
+    "sharpe_30d": 0.5,
+    "profit_factor": 1.0,
+    "win_rate": 0.45,
+    "max_drawdown": -0.05,
+    "total_pnl": 1000,
+    "trades_count": 100,
+    "avg_trade_duration": "15h",
+    "regime_performance": {
+      "trending": 0.6,
+      "mean_reverting": 0.5,
+      "volatile": 0.3,
+      "crisis": 0.1
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S001",
+    "sharpe_30d": 0.52,
+    "profit_factor": 1.01,
+    "win_rate": 0.455,
+    "max_drawdown": -0.051,
+    "total_pnl": 1050,
+    "trades_count": 110,
+    "avg_trade_duration": "16h",
+    "regime_performance": {
+      "trending": 0.605,
+      "mean_reverting": 0.503,
+      "volatile": 0.302,
+      "crisis": 0.101
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S002",
+    "sharpe_30d": 0.54,
+    "profit_factor": 1.02,
+    "win_rate": 0.46,
+    "max_drawdown": -0.052,
+    "total_pnl": 1100,
+    "trades_count": 120,
+    "avg_trade_duration": "17h",
+    "regime_performance": {
+      "trending": 0.61,
+      "mean_reverting": 0.506,
+      "volatile": 0.304,
+      "crisis": 0.102
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S003",
+    "sharpe_30d": 0.56,
+    "profit_factor": 1.03,
+    "win_rate": 0.465,
+    "max_drawdown": -0.053,
+    "total_pnl": 1150,
+    "trades_count": 130,
+    "avg_trade_duration": "18h",
+    "regime_performance": {
+      "trending": 0.615,
+      "mean_reverting": 0.509,
+      "volatile": 0.306,
+      "crisis": 0.103
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S004",
+    "sharpe_30d": 0.58,
+    "profit_factor": 1.04,
+    "win_rate": 0.47,
+    "max_drawdown": -0.054,
+    "total_pnl": 1200,
+    "trades_count": 140,
+    "avg_trade_duration": "19h",
+    "regime_performance": {
+      "trending": 0.62,
+      "mean_reverting": 0.512,
+      "volatile": 0.308,
+      "crisis": 0.104
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S005",
+    "sharpe_30d": 0.6,
+    "profit_factor": 1.05,
+    "win_rate": 0.475,
+    "max_drawdown": -0.055,
+    "total_pnl": 1250,
+    "trades_count": 150,
+    "avg_trade_duration": "20h",
+    "regime_performance": {
+      "trending": 0.625,
+      "mean_reverting": 0.515,
+      "volatile": 0.31,
+      "crisis": 0.105
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S006",
+    "sharpe_30d": 0.62,
+    "profit_factor": 1.06,
+    "win_rate": 0.48,
+    "max_drawdown": -0.056,
+    "total_pnl": 1300,
+    "trades_count": 160,
+    "avg_trade_duration": "21h",
+    "regime_performance": {
+      "trending": 0.63,
+      "mean_reverting": 0.518,
+      "volatile": 0.312,
+      "crisis": 0.106
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S007",
+    "sharpe_30d": 0.64,
+    "profit_factor": 1.07,
+    "win_rate": 0.485,
+    "max_drawdown": -0.057,
+    "total_pnl": 1350,
+    "trades_count": 170,
+    "avg_trade_duration": "22h",
+    "regime_performance": {
+      "trending": 0.635,
+      "mean_reverting": 0.521,
+      "volatile": 0.314,
+      "crisis": 0.107
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S008",
+    "sharpe_30d": 0.66,
+    "profit_factor": 1.08,
+    "win_rate": 0.49,
+    "max_drawdown": -0.058,
+    "total_pnl": 1400,
+    "trades_count": 180,
+    "avg_trade_duration": "23h",
+    "regime_performance": {
+      "trending": 0.64,
+      "mean_reverting": 0.524,
+      "volatile": 0.316,
+      "crisis": 0.108
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S009",
+    "sharpe_30d": 0.68,
+    "profit_factor": 1.09,
+    "win_rate": 0.495,
+    "max_drawdown": -0.059,
+    "total_pnl": 1450,
+    "trades_count": 190,
+    "avg_trade_duration": "24h",
+    "regime_performance": {
+      "trending": 0.645,
+      "mean_reverting": 0.527,
+      "volatile": 0.318,
+      "crisis": 0.109
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S010",
+    "sharpe_30d": 0.7,
+    "profit_factor": 1.1,
+    "win_rate": 0.5,
+    "max_drawdown": -0.06,
+    "total_pnl": 1500,
+    "trades_count": 200,
+    "avg_trade_duration": "25h",
+    "regime_performance": {
+      "trending": 0.65,
+      "mean_reverting": 0.53,
+      "volatile": 0.32,
+      "crisis": 0.11
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S011",
+    "sharpe_30d": 0.72,
+    "profit_factor": 1.11,
+    "win_rate": 0.505,
+    "max_drawdown": -0.061,
+    "total_pnl": 1550,
+    "trades_count": 210,
+    "avg_trade_duration": "26h",
+    "regime_performance": {
+      "trending": 0.655,
+      "mean_reverting": 0.533,
+      "volatile": 0.322,
+      "crisis": 0.111
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S012",
+    "sharpe_30d": 0.74,
+    "profit_factor": 1.12,
+    "win_rate": 0.51,
+    "max_drawdown": -0.062,
+    "total_pnl": 1600,
+    "trades_count": 220,
+    "avg_trade_duration": "27h",
+    "regime_performance": {
+      "trending": 0.66,
+      "mean_reverting": 0.536,
+      "volatile": 0.324,
+      "crisis": 0.112
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S013",
+    "sharpe_30d": 0.76,
+    "profit_factor": 1.13,
+    "win_rate": 0.515,
+    "max_drawdown": -0.063,
+    "total_pnl": 1650,
+    "trades_count": 230,
+    "avg_trade_duration": "28h",
+    "regime_performance": {
+      "trending": 0.665,
+      "mean_reverting": 0.539,
+      "volatile": 0.326,
+      "crisis": 0.113
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S014",
+    "sharpe_30d": 0.78,
+    "profit_factor": 1.14,
+    "win_rate": 0.52,
+    "max_drawdown": -0.064,
+    "total_pnl": 1700,
+    "trades_count": 240,
+    "avg_trade_duration": "29h",
+    "regime_performance": {
+      "trending": 0.67,
+      "mean_reverting": 0.542,
+      "volatile": 0.328,
+      "crisis": 0.114
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S015",
+    "sharpe_30d": 0.8,
+    "profit_factor": 1.15,
+    "win_rate": 0.525,
+    "max_drawdown": -0.065,
+    "total_pnl": 1750,
+    "trades_count": 250,
+    "avg_trade_duration": "30h",
+    "regime_performance": {
+      "trending": 0.675,
+      "mean_reverting": 0.545,
+      "volatile": 0.33,
+      "crisis": 0.115
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S016",
+    "sharpe_30d": 0.82,
+    "profit_factor": 1.16,
+    "win_rate": 0.53,
+    "max_drawdown": -0.066,
+    "total_pnl": 1800,
+    "trades_count": 260,
+    "avg_trade_duration": "31h",
+    "regime_performance": {
+      "trending": 0.68,
+      "mean_reverting": 0.548,
+      "volatile": 0.332,
+      "crisis": 0.116
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S017",
+    "sharpe_30d": 0.84,
+    "profit_factor": 1.17,
+    "win_rate": 0.535,
+    "max_drawdown": -0.067,
+    "total_pnl": 1850,
+    "trades_count": 270,
+    "avg_trade_duration": "32h",
+    "regime_performance": {
+      "trending": 0.685,
+      "mean_reverting": 0.551,
+      "volatile": 0.334,
+      "crisis": 0.117
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S018",
+    "sharpe_30d": 0.86,
+    "profit_factor": 1.18,
+    "win_rate": 0.54,
+    "max_drawdown": -0.068,
+    "total_pnl": 1900,
+    "trades_count": 280,
+    "avg_trade_duration": "33h",
+    "regime_performance": {
+      "trending": 0.69,
+      "mean_reverting": 0.554,
+      "volatile": 0.336,
+      "crisis": 0.118
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S019",
+    "sharpe_30d": 0.88,
+    "profit_factor": 1.19,
+    "win_rate": 0.545,
+    "max_drawdown": -0.069,
+    "total_pnl": 1950,
+    "trades_count": 290,
+    "avg_trade_duration": "34h",
+    "regime_performance": {
+      "trending": 0.695,
+      "mean_reverting": 0.557,
+      "volatile": 0.338,
+      "crisis": 0.119
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S020",
+    "sharpe_30d": 0.9,
+    "profit_factor": 1.2,
+    "win_rate": 0.55,
+    "max_drawdown": -0.07,
+    "total_pnl": 2000,
+    "trades_count": 300,
+    "avg_trade_duration": "35h",
+    "regime_performance": {
+      "trending": 0.7,
+      "mean_reverting": 0.56,
+      "volatile": 0.34,
+      "crisis": 0.12
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S021",
+    "sharpe_30d": 0.92,
+    "profit_factor": 1.21,
+    "win_rate": 0.555,
+    "max_drawdown": -0.071,
+    "total_pnl": 2050,
+    "trades_count": 310,
+    "avg_trade_duration": "36h",
+    "regime_performance": {
+      "trending": 0.705,
+      "mean_reverting": 0.563,
+      "volatile": 0.342,
+      "crisis": 0.121
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S022",
+    "sharpe_30d": 0.94,
+    "profit_factor": 1.22,
+    "win_rate": 0.56,
+    "max_drawdown": -0.072,
+    "total_pnl": 2100,
+    "trades_count": 320,
+    "avg_trade_duration": "37h",
+    "regime_performance": {
+      "trending": 0.71,
+      "mean_reverting": 0.566,
+      "volatile": 0.344,
+      "crisis": 0.122
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S023",
+    "sharpe_30d": 0.96,
+    "profit_factor": 1.23,
+    "win_rate": 0.565,
+    "max_drawdown": -0.073,
+    "total_pnl": 2150,
+    "trades_count": 330,
+    "avg_trade_duration": "38h",
+    "regime_performance": {
+      "trending": 0.715,
+      "mean_reverting": 0.569,
+      "volatile": 0.346,
+      "crisis": 0.123
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S024",
+    "sharpe_30d": 0.98,
+    "profit_factor": 1.24,
+    "win_rate": 0.57,
+    "max_drawdown": -0.074,
+    "total_pnl": 2200,
+    "trades_count": 340,
+    "avg_trade_duration": "39h",
+    "regime_performance": {
+      "trending": 0.72,
+      "mean_reverting": 0.572,
+      "volatile": 0.348,
+      "crisis": 0.124
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S025",
+    "sharpe_30d": 1.0,
+    "profit_factor": 1.25,
+    "win_rate": 0.575,
+    "max_drawdown": -0.075,
+    "total_pnl": 2250,
+    "trades_count": 350,
+    "avg_trade_duration": "40h",
+    "regime_performance": {
+      "trending": 0.725,
+      "mean_reverting": 0.575,
+      "volatile": 0.35,
+      "crisis": 0.125
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S026",
+    "sharpe_30d": 1.02,
+    "profit_factor": 1.26,
+    "win_rate": 0.58,
+    "max_drawdown": -0.076,
+    "total_pnl": 2300,
+    "trades_count": 360,
+    "avg_trade_duration": "41h",
+    "regime_performance": {
+      "trending": 0.73,
+      "mean_reverting": 0.578,
+      "volatile": 0.352,
+      "crisis": 0.126
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S027",
+    "sharpe_30d": 1.04,
+    "profit_factor": 1.27,
+    "win_rate": 0.585,
+    "max_drawdown": -0.077,
+    "total_pnl": 2350,
+    "trades_count": 370,
+    "avg_trade_duration": "42h",
+    "regime_performance": {
+      "trending": 0.735,
+      "mean_reverting": 0.581,
+      "volatile": 0.354,
+      "crisis": 0.127
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S028",
+    "sharpe_30d": 1.06,
+    "profit_factor": 1.28,
+    "win_rate": 0.59,
+    "max_drawdown": -0.078,
+    "total_pnl": 2400,
+    "trades_count": 380,
+    "avg_trade_duration": "43h",
+    "regime_performance": {
+      "trending": 0.74,
+      "mean_reverting": 0.584,
+      "volatile": 0.356,
+      "crisis": 0.128
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S029",
+    "sharpe_30d": 1.08,
+    "profit_factor": 1.29,
+    "win_rate": 0.595,
+    "max_drawdown": -0.079,
+    "total_pnl": 2450,
+    "trades_count": 390,
+    "avg_trade_duration": "44h",
+    "regime_performance": {
+      "trending": 0.745,
+      "mean_reverting": 0.587,
+      "volatile": 0.358,
+      "crisis": 0.129
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S030",
+    "sharpe_30d": 1.1,
+    "profit_factor": 1.3,
+    "win_rate": 0.6,
+    "max_drawdown": -0.08,
+    "total_pnl": 2500,
+    "trades_count": 400,
+    "avg_trade_duration": "45h",
+    "regime_performance": {
+      "trending": 0.75,
+      "mean_reverting": 0.59,
+      "volatile": 0.36,
+      "crisis": 0.13
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S031",
+    "sharpe_30d": 1.12,
+    "profit_factor": 1.31,
+    "win_rate": 0.605,
+    "max_drawdown": -0.081,
+    "total_pnl": 2550,
+    "trades_count": 410,
+    "avg_trade_duration": "46h",
+    "regime_performance": {
+      "trending": 0.755,
+      "mean_reverting": 0.593,
+      "volatile": 0.362,
+      "crisis": 0.131
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S032",
+    "sharpe_30d": 1.14,
+    "profit_factor": 1.32,
+    "win_rate": 0.61,
+    "max_drawdown": -0.082,
+    "total_pnl": 2600,
+    "trades_count": 420,
+    "avg_trade_duration": "47h",
+    "regime_performance": {
+      "trending": 0.76,
+      "mean_reverting": 0.596,
+      "volatile": 0.364,
+      "crisis": 0.132
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S033",
+    "sharpe_30d": 1.16,
+    "profit_factor": 1.33,
+    "win_rate": 0.615,
+    "max_drawdown": -0.083,
+    "total_pnl": 2650,
+    "trades_count": 430,
+    "avg_trade_duration": "48h",
+    "regime_performance": {
+      "trending": 0.765,
+      "mean_reverting": 0.599,
+      "volatile": 0.366,
+      "crisis": 0.133
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S034",
+    "sharpe_30d": 1.18,
+    "profit_factor": 1.34,
+    "win_rate": 0.62,
+    "max_drawdown": -0.084,
+    "total_pnl": 2700,
+    "trades_count": 440,
+    "avg_trade_duration": "49h",
+    "regime_performance": {
+      "trending": 0.77,
+      "mean_reverting": 0.602,
+      "volatile": 0.368,
+      "crisis": 0.134
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S035",
+    "sharpe_30d": 1.2,
+    "profit_factor": 1.35,
+    "win_rate": 0.625,
+    "max_drawdown": -0.085,
+    "total_pnl": 2750,
+    "trades_count": 450,
+    "avg_trade_duration": "50h",
+    "regime_performance": {
+      "trending": 0.775,
+      "mean_reverting": 0.605,
+      "volatile": 0.37,
+      "crisis": 0.135
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S036",
+    "sharpe_30d": 1.22,
+    "profit_factor": 1.36,
+    "win_rate": 0.63,
+    "max_drawdown": -0.086,
+    "total_pnl": 2800,
+    "trades_count": 460,
+    "avg_trade_duration": "51h",
+    "regime_performance": {
+      "trending": 0.78,
+      "mean_reverting": 0.608,
+      "volatile": 0.372,
+      "crisis": 0.136
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S037",
+    "sharpe_30d": 1.24,
+    "profit_factor": 1.37,
+    "win_rate": 0.635,
+    "max_drawdown": -0.087,
+    "total_pnl": 2850,
+    "trades_count": 470,
+    "avg_trade_duration": "52h",
+    "regime_performance": {
+      "trending": 0.785,
+      "mean_reverting": 0.611,
+      "volatile": 0.374,
+      "crisis": 0.137
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S038",
+    "sharpe_30d": 1.26,
+    "profit_factor": 1.38,
+    "win_rate": 0.64,
+    "max_drawdown": -0.088,
+    "total_pnl": 2900,
+    "trades_count": 480,
+    "avg_trade_duration": "53h",
+    "regime_performance": {
+      "trending": 0.79,
+      "mean_reverting": 0.614,
+      "volatile": 0.376,
+      "crisis": 0.138
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S039",
+    "sharpe_30d": 1.28,
+    "profit_factor": 1.39,
+    "win_rate": 0.645,
+    "max_drawdown": -0.089,
+    "total_pnl": 2950,
+    "trades_count": 490,
+    "avg_trade_duration": "54h",
+    "regime_performance": {
+      "trending": 0.795,
+      "mean_reverting": 0.617,
+      "volatile": 0.378,
+      "crisis": 0.139
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S040",
+    "sharpe_30d": 1.3,
+    "profit_factor": 1.4,
+    "win_rate": 0.65,
+    "max_drawdown": -0.09,
+    "total_pnl": 3000,
+    "trades_count": 500,
+    "avg_trade_duration": "55h",
+    "regime_performance": {
+      "trending": 0.8,
+      "mean_reverting": 0.62,
+      "volatile": 0.38,
+      "crisis": 0.14
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S041",
+    "sharpe_30d": 1.32,
+    "profit_factor": 1.41,
+    "win_rate": 0.655,
+    "max_drawdown": -0.091,
+    "total_pnl": 3050,
+    "trades_count": 510,
+    "avg_trade_duration": "56h",
+    "regime_performance": {
+      "trending": 0.805,
+      "mean_reverting": 0.623,
+      "volatile": 0.382,
+      "crisis": 0.141
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S042",
+    "sharpe_30d": 1.34,
+    "profit_factor": 1.42,
+    "win_rate": 0.66,
+    "max_drawdown": -0.092,
+    "total_pnl": 3100,
+    "trades_count": 520,
+    "avg_trade_duration": "57h",
+    "regime_performance": {
+      "trending": 0.81,
+      "mean_reverting": 0.626,
+      "volatile": 0.384,
+      "crisis": 0.142
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S043",
+    "sharpe_30d": 1.36,
+    "profit_factor": 1.43,
+    "win_rate": 0.665,
+    "max_drawdown": -0.093,
+    "total_pnl": 3150,
+    "trades_count": 530,
+    "avg_trade_duration": "58h",
+    "regime_performance": {
+      "trending": 0.815,
+      "mean_reverting": 0.629,
+      "volatile": 0.386,
+      "crisis": 0.143
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S044",
+    "sharpe_30d": 1.38,
+    "profit_factor": 1.44,
+    "win_rate": 0.67,
+    "max_drawdown": -0.094,
+    "total_pnl": 3200,
+    "trades_count": 540,
+    "avg_trade_duration": "59h",
+    "regime_performance": {
+      "trending": 0.82,
+      "mean_reverting": 0.632,
+      "volatile": 0.388,
+      "crisis": 0.144
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S045",
+    "sharpe_30d": 1.4,
+    "profit_factor": 1.45,
+    "win_rate": 0.675,
+    "max_drawdown": -0.095,
+    "total_pnl": 3250,
+    "trades_count": 550,
+    "avg_trade_duration": "60h",
+    "regime_performance": {
+      "trending": 0.825,
+      "mean_reverting": 0.635,
+      "volatile": 0.39,
+      "crisis": 0.145
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S046",
+    "sharpe_30d": 1.42,
+    "profit_factor": 1.46,
+    "win_rate": 0.68,
+    "max_drawdown": -0.096,
+    "total_pnl": 3300,
+    "trades_count": 560,
+    "avg_trade_duration": "61h",
+    "regime_performance": {
+      "trending": 0.83,
+      "mean_reverting": 0.638,
+      "volatile": 0.392,
+      "crisis": 0.146
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S047",
+    "sharpe_30d": 1.44,
+    "profit_factor": 1.47,
+    "win_rate": 0.685,
+    "max_drawdown": -0.097,
+    "total_pnl": 3350,
+    "trades_count": 570,
+    "avg_trade_duration": "62h",
+    "regime_performance": {
+      "trending": 0.835,
+      "mean_reverting": 0.641,
+      "volatile": 0.394,
+      "crisis": 0.147
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S048",
+    "sharpe_30d": 1.46,
+    "profit_factor": 1.48,
+    "win_rate": 0.69,
+    "max_drawdown": -0.098,
+    "total_pnl": 3400,
+    "trades_count": 580,
+    "avg_trade_duration": "63h",
+    "regime_performance": {
+      "trending": 0.84,
+      "mean_reverting": 0.644,
+      "volatile": 0.396,
+      "crisis": 0.148
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S049",
+    "sharpe_30d": 1.48,
+    "profit_factor": 1.49,
+    "win_rate": 0.695,
+    "max_drawdown": -0.099,
+    "total_pnl": 3450,
+    "trades_count": 590,
+    "avg_trade_duration": "64h",
+    "regime_performance": {
+      "trending": 0.845,
+      "mean_reverting": 0.647,
+      "volatile": 0.398,
+      "crisis": 0.149
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S050",
+    "sharpe_30d": 1.5,
+    "profit_factor": 1.5,
+    "win_rate": 0.7,
+    "max_drawdown": -0.1,
+    "total_pnl": 3500,
+    "trades_count": 600,
+    "avg_trade_duration": "65h",
+    "regime_performance": {
+      "trending": 0.85,
+      "mean_reverting": 0.65,
+      "volatile": 0.4,
+      "crisis": 0.15
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S051",
+    "sharpe_30d": 1.52,
+    "profit_factor": 1.51,
+    "win_rate": 0.705,
+    "max_drawdown": -0.101,
+    "total_pnl": 3550,
+    "trades_count": 610,
+    "avg_trade_duration": "66h",
+    "regime_performance": {
+      "trending": 0.855,
+      "mean_reverting": 0.653,
+      "volatile": 0.402,
+      "crisis": 0.151
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S052",
+    "sharpe_30d": 1.54,
+    "profit_factor": 1.52,
+    "win_rate": 0.71,
+    "max_drawdown": -0.102,
+    "total_pnl": 3600,
+    "trades_count": 620,
+    "avg_trade_duration": "67h",
+    "regime_performance": {
+      "trending": 0.86,
+      "mean_reverting": 0.656,
+      "volatile": 0.404,
+      "crisis": 0.152
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S053",
+    "sharpe_30d": 1.56,
+    "profit_factor": 1.53,
+    "win_rate": 0.715,
+    "max_drawdown": -0.103,
+    "total_pnl": 3650,
+    "trades_count": 630,
+    "avg_trade_duration": "68h",
+    "regime_performance": {
+      "trending": 0.865,
+      "mean_reverting": 0.659,
+      "volatile": 0.406,
+      "crisis": 0.153
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S054",
+    "sharpe_30d": 1.58,
+    "profit_factor": 1.54,
+    "win_rate": 0.72,
+    "max_drawdown": -0.104,
+    "total_pnl": 3700,
+    "trades_count": 640,
+    "avg_trade_duration": "69h",
+    "regime_performance": {
+      "trending": 0.87,
+      "mean_reverting": 0.662,
+      "volatile": 0.408,
+      "crisis": 0.154
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S055",
+    "sharpe_30d": 1.6,
+    "profit_factor": 1.55,
+    "win_rate": 0.725,
+    "max_drawdown": -0.105,
+    "total_pnl": 3750,
+    "trades_count": 650,
+    "avg_trade_duration": "70h",
+    "regime_performance": {
+      "trending": 0.875,
+      "mean_reverting": 0.665,
+      "volatile": 0.41,
+      "crisis": 0.155
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S056",
+    "sharpe_30d": 1.62,
+    "profit_factor": 1.56,
+    "win_rate": 0.73,
+    "max_drawdown": -0.106,
+    "total_pnl": 3800,
+    "trades_count": 660,
+    "avg_trade_duration": "71h",
+    "regime_performance": {
+      "trending": 0.88,
+      "mean_reverting": 0.668,
+      "volatile": 0.412,
+      "crisis": 0.156
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S057",
+    "sharpe_30d": 1.64,
+    "profit_factor": 1.57,
+    "win_rate": 0.735,
+    "max_drawdown": -0.107,
+    "total_pnl": 3850,
+    "trades_count": 670,
+    "avg_trade_duration": "72h",
+    "regime_performance": {
+      "trending": 0.885,
+      "mean_reverting": 0.671,
+      "volatile": 0.414,
+      "crisis": 0.157
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S058",
+    "sharpe_30d": 1.66,
+    "profit_factor": 1.58,
+    "win_rate": 0.74,
+    "max_drawdown": -0.108,
+    "total_pnl": 3900,
+    "trades_count": 680,
+    "avg_trade_duration": "73h",
+    "regime_performance": {
+      "trending": 0.89,
+      "mean_reverting": 0.674,
+      "volatile": 0.416,
+      "crisis": 0.158
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S059",
+    "sharpe_30d": 1.68,
+    "profit_factor": 1.59,
+    "win_rate": 0.745,
+    "max_drawdown": -0.109,
+    "total_pnl": 3950,
+    "trades_count": 690,
+    "avg_trade_duration": "74h",
+    "regime_performance": {
+      "trending": 0.895,
+      "mean_reverting": 0.677,
+      "volatile": 0.418,
+      "crisis": 0.159
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S060",
+    "sharpe_30d": 1.7,
+    "profit_factor": 1.6,
+    "win_rate": 0.75,
+    "max_drawdown": -0.11,
+    "total_pnl": 4000,
+    "trades_count": 700,
+    "avg_trade_duration": "75h",
+    "regime_performance": {
+      "trending": 0.9,
+      "mean_reverting": 0.68,
+      "volatile": 0.42,
+      "crisis": 0.16
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S061",
+    "sharpe_30d": 1.72,
+    "profit_factor": 1.61,
+    "win_rate": 0.755,
+    "max_drawdown": -0.111,
+    "total_pnl": 4050,
+    "trades_count": 710,
+    "avg_trade_duration": "76h",
+    "regime_performance": {
+      "trending": 0.905,
+      "mean_reverting": 0.683,
+      "volatile": 0.422,
+      "crisis": 0.161
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S062",
+    "sharpe_30d": 1.74,
+    "profit_factor": 1.62,
+    "win_rate": 0.76,
+    "max_drawdown": -0.112,
+    "total_pnl": 4100,
+    "trades_count": 720,
+    "avg_trade_duration": "77h",
+    "regime_performance": {
+      "trending": 0.91,
+      "mean_reverting": 0.686,
+      "volatile": 0.424,
+      "crisis": 0.162
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S063",
+    "sharpe_30d": 1.76,
+    "profit_factor": 1.63,
+    "win_rate": 0.765,
+    "max_drawdown": -0.113,
+    "total_pnl": 4150,
+    "trades_count": 730,
+    "avg_trade_duration": "78h",
+    "regime_performance": {
+      "trending": 0.915,
+      "mean_reverting": 0.689,
+      "volatile": 0.426,
+      "crisis": 0.163
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S064",
+    "sharpe_30d": 1.78,
+    "profit_factor": 1.64,
+    "win_rate": 0.77,
+    "max_drawdown": -0.114,
+    "total_pnl": 4200,
+    "trades_count": 740,
+    "avg_trade_duration": "79h",
+    "regime_performance": {
+      "trending": 0.92,
+      "mean_reverting": 0.692,
+      "volatile": 0.428,
+      "crisis": 0.164
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S065",
+    "sharpe_30d": 1.8,
+    "profit_factor": 1.65,
+    "win_rate": 0.775,
+    "max_drawdown": -0.115,
+    "total_pnl": 4250,
+    "trades_count": 750,
+    "avg_trade_duration": "80h",
+    "regime_performance": {
+      "trending": 0.925,
+      "mean_reverting": 0.695,
+      "volatile": 0.43,
+      "crisis": 0.165
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S066",
+    "sharpe_30d": 1.82,
+    "profit_factor": 1.66,
+    "win_rate": 0.78,
+    "max_drawdown": -0.116,
+    "total_pnl": 4300,
+    "trades_count": 760,
+    "avg_trade_duration": "81h",
+    "regime_performance": {
+      "trending": 0.93,
+      "mean_reverting": 0.698,
+      "volatile": 0.432,
+      "crisis": 0.166
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S067",
+    "sharpe_30d": 1.84,
+    "profit_factor": 1.67,
+    "win_rate": 0.785,
+    "max_drawdown": -0.117,
+    "total_pnl": 4350,
+    "trades_count": 770,
+    "avg_trade_duration": "82h",
+    "regime_performance": {
+      "trending": 0.935,
+      "mean_reverting": 0.701,
+      "volatile": 0.434,
+      "crisis": 0.167
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S068",
+    "sharpe_30d": 1.86,
+    "profit_factor": 1.68,
+    "win_rate": 0.79,
+    "max_drawdown": -0.118,
+    "total_pnl": 4400,
+    "trades_count": 780,
+    "avg_trade_duration": "83h",
+    "regime_performance": {
+      "trending": 0.94,
+      "mean_reverting": 0.704,
+      "volatile": 0.436,
+      "crisis": 0.168
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S069",
+    "sharpe_30d": 1.88,
+    "profit_factor": 1.69,
+    "win_rate": 0.795,
+    "max_drawdown": -0.119,
+    "total_pnl": 4450,
+    "trades_count": 790,
+    "avg_trade_duration": "84h",
+    "regime_performance": {
+      "trending": 0.945,
+      "mean_reverting": 0.707,
+      "volatile": 0.438,
+      "crisis": 0.169
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S070",
+    "sharpe_30d": 1.9,
+    "profit_factor": 1.7,
+    "win_rate": 0.8,
+    "max_drawdown": -0.12,
+    "total_pnl": 4500,
+    "trades_count": 800,
+    "avg_trade_duration": "85h",
+    "regime_performance": {
+      "trending": 0.95,
+      "mean_reverting": 0.71,
+      "volatile": 0.44,
+      "crisis": 0.17
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S071",
+    "sharpe_30d": 1.92,
+    "profit_factor": 1.71,
+    "win_rate": 0.805,
+    "max_drawdown": -0.121,
+    "total_pnl": 4550,
+    "trades_count": 810,
+    "avg_trade_duration": "86h",
+    "regime_performance": {
+      "trending": 0.955,
+      "mean_reverting": 0.713,
+      "volatile": 0.442,
+      "crisis": 0.171
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S072",
+    "sharpe_30d": 1.94,
+    "profit_factor": 1.72,
+    "win_rate": 0.81,
+    "max_drawdown": -0.122,
+    "total_pnl": 4600,
+    "trades_count": 820,
+    "avg_trade_duration": "87h",
+    "regime_performance": {
+      "trending": 0.96,
+      "mean_reverting": 0.716,
+      "volatile": 0.444,
+      "crisis": 0.172
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S073",
+    "sharpe_30d": 1.96,
+    "profit_factor": 1.73,
+    "win_rate": 0.815,
+    "max_drawdown": -0.123,
+    "total_pnl": 4650,
+    "trades_count": 830,
+    "avg_trade_duration": "88h",
+    "regime_performance": {
+      "trending": 0.965,
+      "mean_reverting": 0.719,
+      "volatile": 0.446,
+      "crisis": 0.173
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S074",
+    "sharpe_30d": 1.98,
+    "profit_factor": 1.74,
+    "win_rate": 0.82,
+    "max_drawdown": -0.124,
+    "total_pnl": 4700,
+    "trades_count": 840,
+    "avg_trade_duration": "89h",
+    "regime_performance": {
+      "trending": 0.97,
+      "mean_reverting": 0.722,
+      "volatile": 0.448,
+      "crisis": 0.174
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S075",
+    "sharpe_30d": 2.0,
+    "profit_factor": 1.75,
+    "win_rate": 0.825,
+    "max_drawdown": -0.125,
+    "total_pnl": 4750,
+    "trades_count": 850,
+    "avg_trade_duration": "90h",
+    "regime_performance": {
+      "trending": 0.975,
+      "mean_reverting": 0.725,
+      "volatile": 0.45,
+      "crisis": 0.175
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S076",
+    "sharpe_30d": 2.02,
+    "profit_factor": 1.76,
+    "win_rate": 0.83,
+    "max_drawdown": -0.126,
+    "total_pnl": 4800,
+    "trades_count": 860,
+    "avg_trade_duration": "91h",
+    "regime_performance": {
+      "trending": 0.98,
+      "mean_reverting": 0.728,
+      "volatile": 0.452,
+      "crisis": 0.176
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S077",
+    "sharpe_30d": 2.04,
+    "profit_factor": 1.77,
+    "win_rate": 0.835,
+    "max_drawdown": -0.127,
+    "total_pnl": 4850,
+    "trades_count": 870,
+    "avg_trade_duration": "92h",
+    "regime_performance": {
+      "trending": 0.985,
+      "mean_reverting": 0.731,
+      "volatile": 0.454,
+      "crisis": 0.177
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S078",
+    "sharpe_30d": 2.06,
+    "profit_factor": 1.78,
+    "win_rate": 0.84,
+    "max_drawdown": -0.128,
+    "total_pnl": 4900,
+    "trades_count": 880,
+    "avg_trade_duration": "93h",
+    "regime_performance": {
+      "trending": 0.99,
+      "mean_reverting": 0.734,
+      "volatile": 0.456,
+      "crisis": 0.178
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S079",
+    "sharpe_30d": 2.08,
+    "profit_factor": 1.79,
+    "win_rate": 0.845,
+    "max_drawdown": -0.129,
+    "total_pnl": 4950,
+    "trades_count": 890,
+    "avg_trade_duration": "94h",
+    "regime_performance": {
+      "trending": 0.995,
+      "mean_reverting": 0.737,
+      "volatile": 0.458,
+      "crisis": 0.179
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S080",
+    "sharpe_30d": 2.1,
+    "profit_factor": 1.8,
+    "win_rate": 0.85,
+    "max_drawdown": -0.13,
+    "total_pnl": 5000,
+    "trades_count": 900,
+    "avg_trade_duration": "95h",
+    "regime_performance": {
+      "trending": 1.0,
+      "mean_reverting": 0.74,
+      "volatile": 0.46,
+      "crisis": 0.18
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S081",
+    "sharpe_30d": 2.12,
+    "profit_factor": 1.81,
+    "win_rate": 0.855,
+    "max_drawdown": -0.131,
+    "total_pnl": 5050,
+    "trades_count": 910,
+    "avg_trade_duration": "96h",
+    "regime_performance": {
+      "trending": 1.005,
+      "mean_reverting": 0.743,
+      "volatile": 0.462,
+      "crisis": 0.181
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S082",
+    "sharpe_30d": 2.14,
+    "profit_factor": 1.82,
+    "win_rate": 0.86,
+    "max_drawdown": -0.132,
+    "total_pnl": 5100,
+    "trades_count": 920,
+    "avg_trade_duration": "97h",
+    "regime_performance": {
+      "trending": 1.01,
+      "mean_reverting": 0.746,
+      "volatile": 0.464,
+      "crisis": 0.182
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S083",
+    "sharpe_30d": 2.16,
+    "profit_factor": 1.83,
+    "win_rate": 0.865,
+    "max_drawdown": -0.133,
+    "total_pnl": 5150,
+    "trades_count": 930,
+    "avg_trade_duration": "98h",
+    "regime_performance": {
+      "trending": 1.015,
+      "mean_reverting": 0.749,
+      "volatile": 0.466,
+      "crisis": 0.183
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S084",
+    "sharpe_30d": 2.18,
+    "profit_factor": 1.84,
+    "win_rate": 0.87,
+    "max_drawdown": -0.134,
+    "total_pnl": 5200,
+    "trades_count": 940,
+    "avg_trade_duration": "99h",
+    "regime_performance": {
+      "trending": 1.02,
+      "mean_reverting": 0.752,
+      "volatile": 0.468,
+      "crisis": 0.184
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S085",
+    "sharpe_30d": 2.2,
+    "profit_factor": 1.85,
+    "win_rate": 0.875,
+    "max_drawdown": -0.135,
+    "total_pnl": 5250,
+    "trades_count": 950,
+    "avg_trade_duration": "100h",
+    "regime_performance": {
+      "trending": 1.025,
+      "mean_reverting": 0.755,
+      "volatile": 0.47,
+      "crisis": 0.185
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S086",
+    "sharpe_30d": 2.22,
+    "profit_factor": 1.86,
+    "win_rate": 0.88,
+    "max_drawdown": -0.136,
+    "total_pnl": 5300,
+    "trades_count": 960,
+    "avg_trade_duration": "101h",
+    "regime_performance": {
+      "trending": 1.03,
+      "mean_reverting": 0.758,
+      "volatile": 0.472,
+      "crisis": 0.186
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S087",
+    "sharpe_30d": 2.24,
+    "profit_factor": 1.87,
+    "win_rate": 0.885,
+    "max_drawdown": -0.137,
+    "total_pnl": 5350,
+    "trades_count": 970,
+    "avg_trade_duration": "102h",
+    "regime_performance": {
+      "trending": 1.035,
+      "mean_reverting": 0.761,
+      "volatile": 0.474,
+      "crisis": 0.187
+    },
+    "walkforward_stable": false
+  },
+  {
+    "strategy_id": "QNA-S088",
+    "sharpe_30d": 2.26,
+    "profit_factor": 1.88,
+    "win_rate": 0.89,
+    "max_drawdown": -0.138,
+    "total_pnl": 5400,
+    "trades_count": 980,
+    "avg_trade_duration": "103h",
+    "regime_performance": {
+      "trending": 1.04,
+      "mean_reverting": 0.764,
+      "volatile": 0.476,
+      "crisis": 0.188
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S089",
+    "sharpe_30d": 2.28,
+    "profit_factor": 1.89,
+    "win_rate": 0.895,
+    "max_drawdown": -0.139,
+    "total_pnl": 5450,
+    "trades_count": 990,
+    "avg_trade_duration": "104h",
+    "regime_performance": {
+      "trending": 1.045,
+      "mean_reverting": 0.767,
+      "volatile": 0.478,
+      "crisis": 0.189
+    },
+    "walkforward_stable": true
+  },
+  {
+    "strategy_id": "QNA-S090",
+    "sharpe_30d": 2.3,
+    "profit_factor": 1.9,
+    "win_rate": 0.9,
+    "max_drawdown": -0.14,
+    "total_pnl": 5500,
+    "trades_count": 1000,
+    "avg_trade_duration": "105h",
+    "regime_performance": {
+      "trending": 1.05,
+      "mean_reverting": 0.77,
+      "volatile": 0.48,
+      "crisis": 0.19
+    },
+    "walkforward_stable": false
+  }
+]

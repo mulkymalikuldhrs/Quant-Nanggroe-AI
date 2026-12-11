@@ -70,6 +70,7 @@ def backtest(df, strategy_fn, kelly_frac, sl_atr_mult, tp_atr_mult, sizing_mode=
 
     atr_series = calc_atr(df)
     min_bars = 30
+    entry_count = 0
 
     for i in range(min_bars, len(df)):
         row = df.iloc[i]

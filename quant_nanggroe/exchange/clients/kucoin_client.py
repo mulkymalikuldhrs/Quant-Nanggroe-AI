@@ -138,6 +138,8 @@ class KuCoinClient(BaseRestClient):
         agent_name: Optional[str] = None,
         notes: Optional[str] = None,
     ) -> Order:
+        # Fail-closed permission gate: this order path had none.
+        self._authorize_order_fields(strategy_name, reduce_only=False)
         sym = self._normalize_symbol(symbol)
         sd = side.value.lower()
         cid = client_order_id or str(self._now_ms())
@@ -169,6 +171,9 @@ class KuCoinClient(BaseRestClient):
         data = raw.get("data", {}) if isinstance(raw, dict) else {}
         order_id = str(data.get("orderId", "")) if isinstance(data, dict) else ""
 
+        # An empty order id means the venue returned nothing we can track an
+        # order by. SUBMITTED would assert the order is live at the exchange
+        # and cancellable through this client; neither is established.
         return Order(
             id=order_id,
             client_order_id=client_order_id,
@@ -177,7 +182,7 @@ class KuCoinClient(BaseRestClient):
             order_type=order_type,
             quantity=quantity,
             price=price,
-            status=OrderStatus.SUBMITTED,
+            status=(OrderStatus.SUBMITTED if order_id else OrderStatus.ERROR),
             broker_id="kucoin",
             broker_order_id=order_id,
             strategy_name=strategy_name,

@@ -1,0 +1,173 @@
+{
+  "generated_at": "2026-12-04T19:01:04.749118+00:00",
+  "db": "C:\\qna_main\\quant_nanggroe\\data\\qna_trade_journal.db",
+  "days": 365,
+  "broker": {
+    "available": true,
+    "account": {
+      "login": 113901763,
+      "server": "MetaQuotes-Demo",
+      "trade_mode": 0
+    },
+    "deals": 73
+  },
+  "integrity": {
+    "rows": 145,
+    "open_rows": 136,
+    "null_pnl_rows": 136,
+    "missing_exit_price": 136,
+    "missing_close_reason": 142,
+    "missing_account_login": 143,
+    "duplicate_tickets": 0,
+    "non_epoch_seconds_open_time": 136,
+    "null_ticket_rows": 136
+  },
+  "classifications": {
+    "journal_null_ticket": 136,
+    "matched_broker_close": 9,
+    "broker_close_not_in_journal": 27
+  },
+  "findings": [
+    {
+      "ticket": null,
+      "classification": "journal_null_ticket",
+      "detail": "136 rows"
+    },
+    {
+      "ticket": 10880206934,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10880209443,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10929388861,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10934024675,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10934024712,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10934211183,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10934211775,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10934211778,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10955517900,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10955517931,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10955517954,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10955517995,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10955518021,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10955518072,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10955556191,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10955556275,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10955556318,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10955556377,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10955556435,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10955556476,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10956048874,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10956049058,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10956049272,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10956049658,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10956049742,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 10956049910,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    },
+    {
+      "ticket": 11363864432,
+      "classification": "broker_close_not_in_journal",
+      "detail": ""
+    }
+  ],
+  "findings_truncated": 0
+}

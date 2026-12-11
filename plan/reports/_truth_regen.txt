@@ -1,0 +1,5 @@
+2026-11-26 23:57:26,294 [INFO] OpenTelemetry packages not installed — observability will use no-op providers. Install with: pip install opentelemetry-api>=1.20.0 opentelemetry-sdk>=1.20.0
+2026-11-26 23:57:26,351 [WARNING] MUE-X strategies dir not found: C:\qna_main\quant_nanggroe\external\mue_x\genes\qna_strategies
+2026-11-26 23:57:26,368 [INFO] WIRED 96/96 engine strategy providers
+wrote TRUTH.md
+  live_py=1346 parse_fail=0 strategies=103 pages=43 fab_docs=0 ahead=0

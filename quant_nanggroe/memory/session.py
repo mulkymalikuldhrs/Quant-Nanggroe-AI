@@ -1,4 +1,4 @@
-"""Session memory for Quant Nanggroe AI agents.
+"""Session memory for Quant Nanggroe Algorithmics agents.
 
 Provides in-memory and persistent storage for agent session state,
 enabling context preservation across iterations.

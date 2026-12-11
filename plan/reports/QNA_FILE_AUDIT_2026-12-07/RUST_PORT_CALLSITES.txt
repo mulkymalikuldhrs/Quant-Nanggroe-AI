@@ -1,0 +1,55 @@
+quick_veto: 1 callsites
+  quant_nanggroe\engine\risk\quick_veto.py:60: return quick_veto(
+quick_veto_dict: 1 callsites
+  quant_nanggroe\engine\risk\quick_veto.py:58: def quick_veto_dict(data: dict) -> tuple[bool, str]:
+detect_profile: 6 callsites
+  quant_nanggroe\engine\agentic\autonomous.py:2498: detect_profile(timeframe)
+  quant_nanggroe\engine\agentic\committee\agents.py:547: profile = detect_profile(timeframe)
+  quant_nanggroe\engine\risk\trading_profile.py:65: def detect_profile(timeframe: str) -> TradingProfile:
+  quant_nanggroe\engine\risk\trading_profile.py:103: return float(detect_profile(timeframe).max_hold_hours)
+  quant_nanggroe\engine\risk\trading_profile.py:125: prof = detect_profile(timeframe)
+  tests\test_time_stop_exit.py:40: assert max_hold_hours_for(tf) == detect_profile(tf).max_hold_hours
+compute_sl_tp: 14 callsites
+  quant_nanggroe\engine\agentic\autonomous.py:1117: # max_hold_hours for every profile, compute_sl_tp() returned it, and
+  quant_nanggroe\engine\agentic\autonomous.py:2500: sltp = compute_sl_tp(side=signal, entry_price=current_price, atr_value=_atr, timeframe=timeframe)
+  quant_nanggroe\engine\agentic\autonomous.py:2827: sltp = compute_sl_tp(side=signal, entry_price=current_price, atr_value=_atr, timeframe=timeframe)
+  quant_nanggroe\engine\agentic\committee\agents.py:548: sltp = compute_sl_tp(side=side, entry_price=entry, atr_value=atr, timeframe=timeframe)
+  quant_nanggroe\engine\execution\almgren_chriss.py:284: def compute_sl_tp(
+  quant_nanggroe\engine\execution\almgren_chriss.py:520: def compute_sl_tp(
+  quant_nanggroe\engine\execution\almgren_chriss.py:532: return compute_sl_tp(
+  quant_nanggroe\engine\risk\trading_profile.py:95: was emitted by compute_sl_tp(), but nothing ever consumed it: the caller at
+  quant_nanggroe\engine\risk\trading_profile.py:106: def compute_sl_tp(
+  scripts\qna_autonomous_cycle.py:76: def compute_sl_tp(atr: float, entry: float, side: str):
+  scripts\qna_autonomous_cycle.py:368: sl = strat_sl if strat_sl else compute_sl_tp(atr, entry, side.lower())[0]
+  scripts\qna_autonomous_cycle.py:369: tp = strat_tp if strat_tp else compute_sl_tp(atr, entry, side.lower())[1]
+  tests\test_time_stop_exit.py:4: every profile since the table was written, `compute_sl_tp()` returned it, and
+  tests\test_time_stop_exit.py:47: out = compute_sl_tp("buy", 1.0870, atr_value=0.0010)
+max_hold_hours_for: 10 callsites
+  quant_nanggroe\engine\agentic\autonomous.py:885: self._max_hold_enabled = max_hold_hours_for("M15")
+  quant_nanggroe\engine\agentic\autonomous.py:2921: budget = max_hold_hours_for(timeframe or "H1")
+  quant_nanggroe\engine\risk\trading_profile.py:91: def max_hold_hours_for(timeframe: str) -> float:
+  tests\test_max_hold_exit_is_armed.py:7: self._max_hold_enabled = max_hold_hours_for(timeframe or "H1")
+  tests\test_max_hold_exit_is_armed.py:25: `max_hold_hours_for(timeframe)` re-resolution is unreachable exactly when it
+  tests\test_max_hold_exit_is_armed.py:123: valid = {max_hold_hours_for(tf) for tf in _ALL_TIMEFRAMES}
+  tests\test_max_hold_exit_is_armed.py:138: max_hold_hours_for(tf) for tf in _ALL_TIMEFRAMES
+  tests\test_time_stop_exit.py:34: hours = max_hold_hours_for(tf)
+  tests\test_time_stop_exit.py:40: assert max_hold_hours_for(tf) == detect_profile(tf).max_hold_hours
+  tests\test_time_stop_exit.py:153: assert max_hold_hours_for(scalp_tf) < max_hold_hours_for(swing_tf)
+symbol_hint: 2 callsites
+  quant_nanggroe\engine\risk\trading_profile.py:154: side, symbol_hint(entry_price), entry_price, atr_value, result, prof.name,
+  quant_nanggroe\engine\risk\trading_profile.py:159: def symbol_hint(price: float) -> str:
+wilder_atr: 2 callsites
+  quant_nanggroe\engine\risk\atr_sl.py:10: def wilder_atr(high, low, close, period: int = 14) -> float:
+  quant_nanggroe\engine\risk\atr_sl.py:59: atr_value = wilder_atr(high, low, close, atr_period)
+calculate_atr_sl: 2 callsites
+  quant_nanggroe\agents\telegram_bot.py:164: atr = calculate_atr_sl(
+  quant_nanggroe\engine\risk\atr_sl.py:34: def calculate_atr_sl(
+get_vix_regime: 2 callsites
+  quant_nanggroe\engine\risk\vix_gate.py:20: def get_vix_regime(vix: float) -> str:
+  quant_nanggroe\engine\risk\vix_gate.py:52: regime = get_vix_regime(vix)
+vix_gate: 1 callsites
+  quant_nanggroe\engine\risk\vix_gate.py:77: return vix_gate(
+vix_gate_dict: 1 callsites
+  quant_nanggroe\engine\risk\vix_gate.py:75: def vix_gate_dict(data: dict) -> tuple[float, str]:
+fetch_vix_from_provider: 1 callsites
+  quant_nanggroe\engine\risk\vix_gate.py:84: def fetch_vix_from_provider() -> Optional[float]:

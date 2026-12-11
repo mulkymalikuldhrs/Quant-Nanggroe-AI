@@ -21,6 +21,3 @@ class TestEnginePriceProvider(unittest.TestCase):
         known_symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT"]
         self.assertTrue(any(sym in prices for sym in known_symbols),
                         f"At least one known symbol {known_symbols} should be in prices")
-
-if __name__ == "__main__":
-    unittest.main()

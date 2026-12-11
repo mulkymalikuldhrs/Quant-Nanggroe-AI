@@ -1,0 +1,742 @@
+[
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\adaptive_moving_average.py",
+  "cls": "AdaptiveMovingAverageStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\adx_strategy.py",
+  "cls": "ADXStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\algebra.py",
+  "cls": "AlgebraStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\amdx.py",
+  "cls": "AMDXStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low",
+   "open"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\amihud_reversal.py",
+  "cls": "AmihudReversalStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "volume"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\animus.py",
+  "cls": "Animus",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low",
+   "open",
+   "volume"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\aroon_strategy.py",
+  "cls": "AroonStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\atr_breakout.py",
+  "cls": "ATRBreakoutStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\attention_factors_stat_arb.py",
+  "cls": "AttentionFactorsStatArbStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "volume"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\bayesian_ridge.py",
+  "cls": "BayesianRidgeStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\bollinger_squeeze.py",
+  "cls": "BollingerSqueezeStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\camarilla_pivot.py",
+  "cls": "CamarillaPivotStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\carry_trade.py",
+  "cls": "CarryTradeStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\cci_strategy.py",
+  "cls": "CCIStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\choppiness_index.py",
+  "cls": "ChoppinessIndexStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\commodity_trend.py",
+  "cls": "CommodityTrendStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\cot_strategy.py",
+  "cls": "COTStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\crypto_funding.py",
+  "cls": "CryptoFundingStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\dark_cloud.py",
+  "cls": "DarkCloudCoverStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "open"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\dark_pool_flow.py",
+  "cls": "DarkPoolFlowStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "volume"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\deep_unified_mom.py",
+  "cls": "DeepUnifiedMomStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\dema_strategy.py",
+  "cls": "DEMAStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\dhaher_system.py",
+  "cls": "DhaherSystem",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low",
+   "open"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\dmi_strategy.py",
+  "cls": "DMIStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\doji_pattern.py",
+  "cls": "DojiPatternStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low",
+   "open"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\dxy_momentum.py",
+  "cls": "DXYMomentumStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\elder_ray.py",
+  "cls": "ElderRayStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\elder_triple_screen.py",
+  "cls": "ElderTripleScreenStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\em_carry.py",
+  "cls": "EMCarryStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\ema_adx.py",
+  "cls": "EMAADXStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\engulfing_pattern.py",
+  "cls": "EngulfingPatternStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "open"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\entropy_strategy.py",
+  "cls": "EntropyStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\evening_star.py",
+  "cls": "EveningStarStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "open"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\ewma_vol.py",
+  "cls": "EWMAVolStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\fibo_strategy.py",
+  "cls": "FiboStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\fibonacci.py",
+  "cls": "FibonacciStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\fibonacci_arc.py",
+  "cls": "FibonacciArcStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\fibonacci_extension.py",
+  "cls": "FibonacciExtensionStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\fibonacci_fan.py",
+  "cls": "FibonacciFanStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\fibonacci_retracement.py",
+  "cls": "FibonacciRetracementStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\fibonacci_time.py",
+  "cls": "FibonacciTimeStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\fundamental_strategy.py",
+  "cls": "FundamentalStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\garch_vol.py",
+  "cls": "GARCHVolStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\gold_inflation.py",
+  "cls": "GoldInflationStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\half_life_mean_reversion.py",
+  "cls": "HalfLifeMeanReversionStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\hammer_pattern.py",
+  "cls": "HammerPatternStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low",
+   "open"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\harami_pattern.py",
+  "cls": "HaramiPatternStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "open"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\hawkes_momentum.py",
+  "cls": "HawkesMomentumStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\hull_ma.py",
+  "cls": "HullMAStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\hurst_exponent.py",
+  "cls": "HurstExponentStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\ichimoku_cloud.py",
+  "cls": "IchimokuCloudStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\ict.py",
+  "cls": "ICTOTEStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\ict_strategy.py",
+  "cls": "ICTStructureStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low",
+   "open",
+   "volume"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\inverted_hammer.py",
+  "cls": "InvertedHammerStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low",
+   "open"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\kalman_filter.py",
+  "cls": "KalmanFilterStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\kaufman_ama.py",
+  "cls": "KaufmanAMAStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\kelly_optimal.py",
+  "cls": "KellyOptimalStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\keltner_squeeze.py",
+  "cls": "KeltnerSqueezeStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\kmeans_regime.py",
+  "cls": "KMeansRegimeStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\kronos_wrapper.py",
+  "cls": "KronosSignalProvider",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "volume"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\kronos_wrapper.py",
+  "cls": "KronosEnsembleStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\linear_regression_channel.py",
+  "cls": "LinearRegressionChannelStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\macro_fx.py",
+  "cls": "MacroFXStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\market_profile.py",
+  "cls": "MarketProfileStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low",
+   "volume"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\ml\\strategies.py",
+  "cls": "XGBoostAlphaMLStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low",
+   "volume"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\msnr.py",
+  "cls": "MSNRStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\msnr_alchemist_pro.py",
+  "cls": "MSNRAlchemistPro",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\quarterly_theory.py",
+  "cls": "QuarterlyTheoryStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\unified_retail.py",
+  "cls": "UnifiedRetailStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\vol_managed_momentum.py",
+  "cls": "VolManagedMomentumStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\volume_delta.py",
+  "cls": "VolumeDeltaStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close",
+   "high",
+   "low",
+   "volume"
+  ]
+ },
+ {
+  "file": "quant_nanggroe\\engine\\strategies\\x_trend_few_shot.py",
+  "cls": "XTrendFewShotStrategy",
+  "decl": null,
+  "has_rc": false,
+  "reads": [
+   "close"
+  ]
+ }
+]

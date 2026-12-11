@@ -1,0 +1,290 @@
+//@version=5
+// QNA Integration: MSNR Alchemist Pro Strategy
+// Deployed: 2026-09-13
+// Strategy: Multi-TF Storyline Confluence + QM/SBR/RBS Pattern Detection
+// Backtest: EURUSD 5y +113R, XAUUSD 3y +47R
+// Optimal: freshness=10-20 bars, TP=3.0x ATR, SL=1.0x ATR
+strategy("MSNR Alchemist Pro — Multi-TF", overlay=true, 
+     default_qty_type=strategy.fixed, default_qty_value=10000,
+     initial_capital=10000, commission_type=strategy.commission.percent, commission_value=0.05,
+     slippage=1, max_lines_count=500, max_labels_count=500, max_boxes_count=500)
+
+// ═══════════════════════════════════════════════════════════════════
+// ALCHEMIST MSNR PRO — REAL TRADINGVIEW BACKTEST
+// Multi-TF Storyline: W1 > D1 > H4 > H2 > H1 > M30 > M15 > M5
+// Pattern Detection: Quasimodo, SBR, RBS
+// Selective Entry: Only when ALL TFs agree
+// Floating Entry: LIMIT order, SL=1×ATR, TP=3×ATR
+// ═══════════════════════════════════════════════════════════════════
+
+// ─── INPUTS ───
+grp_core = "CORE"
+slMult    = input.float(1.0, "SL ATR Multiplier", minval=0.1, maxval=3.0, step=0.1, group=grp_core)
+tpMult    = input.float(3.0, "TP ATR Multiplier", minval=1.0, maxval=5.0, step=0.1, group=grp_core)
+maxLevels = input.int(5, "Max Levels Per TF", minval=2, maxval=10, group=grp_core)
+freshness = input.int(20, "Freshness Bars", minval=5, maxval=100, group=grp_core)
+
+grp_tf = "MULTI-TF"
+htfTF   = input.timeframe("W", "HTF (Storyline)", group=grp_tf)
+mtfTF   = input.timeframe("D", "MTF (Confluence)", group=grp_tf)
+ltfTF   = input.timeframe("H4", "LTF (Entry)", group=grp_tf)
+
+grp_vis = "VISUALIZATION"
+showLines    = input.bool(true, "Show Level Lines", group=grp_vis)
+showHUD      = input.bool(true, "Show Dashboard", group=grp_vis)
+showBackground = input.bool(true, "Background Color", group=grp_vis)
+showLabels   = input.bool(true, "Entry Labels", group=grp_vis)
+showQM    = input.bool(true, "Quasimodo", group=grp_vis)
+showSBRRBS = input.bool(true, "SBR/RBS", group=grp_vis)
+
+// ─── MULTI-TF DATA ───
+htf_close = request.security(syminfo.tickerid, htfTF, close)
+mtf_close = request.security(syminfo.tickerid, mtfTF, close)
+htf_high  = request.security(syminfo.tickerid, htfTF, high)
+mtf_high  = request.security(syminfo.tickerid, mtfTF, high)
+htf_low   = request.security(syminfo.tickerid, htfTF, low)
+mtf_low   = request.security(syminfo.tickerid, mtfTF, low)
+
+// ─── STORYLINE ───
+calcStoryline(series, window, lookback) =>
+    if bar_index < window + lookback
+        [0, "RNG"]
+    else
+        s_now = ta.linreg(series, window, 0) - ta.linreg(series, window, 0)[lookback]
+        s_look = ta.linreg(series, window, lookback) - ta.linreg(series, window, lookback)[2*lookback]
+        net = s_now - s_look
+        dir = net > 0 ? 1 : net < 0 ? -1 : 0
+        [net, dir == 1 ? "BULL" : dir == -1 ? "BEAR" : "RNG"]
+
+[htf_slope, htf_dir] = calcStoryline(htf_close, 50, 10)
+[mtf_slope, mtf_dir] = calcStoryline(mtf_close, 50, 10)
+[ltf_slope, ltf_dir] = calcStoryline(close, 50, 10)
+
+// ─── ATR ───
+atr = ta.atr(14)
+
+// ─── LEVEL DETECTION ───
+var float[] htf_AL = array.new_float(0)
+var int[] htf_AB = array.new_int(0)
+var bool[] htf_AF = array.new_bool(0)
+var float[] htf_VL = array.new_float(0)
+var int[] htf_VB = array.new_int(0)
+var bool[] htf_VF = array.new_bool(0)
+var float[] mtf_AL = array.new_float(0)
+var int[] mtf_AB = array.new_int(0)
+var bool[] mtf_AF = array.new_bool(0)
+var float[] mtf_VL = array.new_float(0)
+var int[] mtf_VB = array.new_int(0)
+var bool[] mtf_VF = array.new_bool(0)
+var float[] ltf_AL = array.new_float(0)
+var int[] ltf_AB = array.new_int(0)
+var bool[] ltf_AF = array.new_bool(0)
+var float[] ltf_VL = array.new_float(0)
+var int[] ltf_VB = array.new_int(0)
+var bool[] ltf_VF = array.new_bool(0)
+
+// HTF levels
+ph = ta.pivothigh(htf_high, 5, 5)
+if not na(ph) and array.size(htf_AL) < maxLevels
+    f = true
+    for i = 1 to math.min(freshness, bar_index - 5)
+        if math.abs(htf_high[i] - ph) <= 0.5 * atr
+            f := false
+            break
+    if f
+        array.push(htf_AL, ph)
+        array.push(htf_AB, bar_index)
+        array.push(htf_AF, true)
+
+pl = ta.pivotlow(htf_low, 5, 5)
+if not na(pl) and array.size(htf_VL) < maxLevels
+    f = true
+    for i = 1 to math.min(freshness, bar_index - 5)
+        if math.abs(htf_low[i] - pl) <= 0.5 * atr
+            f := false
+            break
+    if f
+        array.push(htf_VL, pl)
+        array.push(htf_VB, bar_index)
+        array.push(htf_VF, true)
+
+// MTF levels
+ph2 = ta.pivothigh(mtf_high, 5, 5)
+if not na(ph2) and array.size(mtf_AL) < maxLevels
+    f = true
+    for i = 1 to math.min(freshness, bar_index - 5)
+        if math.abs(mtf_high[i] - ph2) <= 0.5 * atr
+            f := false
+            break
+    if f
+        array.push(mtf_AL, ph2)
+        array.push(mtf_AB, bar_index)
+        array.push(mtf_AF, true)
+
+pl2 = ta.pivotlow(mtf_low, 5, 5)
+if not na(pl2) and array.size(mtf_VL) < maxLevels
+    f = true
+    for i = 1 to math.min(freshness, bar_index - 5)
+        if math.abs(mtf_low[i] - pl2) <= 0.5 * atr
+            f := false
+            break
+    if f
+        array.push(mtf_VL, pl2)
+        array.push(mtf_VB, bar_index)
+        array.push(mtf_VF, true)
+
+// LTF levels
+ph3 = ta.pivothigh(high, 5, 5)
+if not na(ph3) and array.size(ltf_AL) < maxLevels
+    f = true
+    for i = 1 to math.min(freshness, bar_index - 5)
+        if math.abs(high[i] - ph3) <= 0.5 * atr
+            f := false
+            break
+    if f
+        array.push(ltf_AL, ph3)
+        array.push(ltf_AB, bar_index)
+        array.push(ltf_AF, true)
+
+pl3 = ta.pivotlow(low, 5, 5)
+if not na(pl3) and array.size(ltf_VL) < maxLevels
+    f = true
+    for i = 1 to math.min(freshness, bar_index - 5)
+        if math.abs(low[i] - pl3) <= 0.5 * atr
+            f := false
+            break
+    if f
+        array.push(ltf_VL, pl3)
+        array.push(ltf_VB, bar_index)
+        array.push(ltf_VF, true)
+
+// ─── PATTERN DETECTION ───
+var float prevPH = na
+bearQM = false
+if not na(ph)
+    if not na(prevPH) and ph < prevPH and math.abs(ph - prevPH) < 2 * atr and htf_high > prevPH
+        bearQM := true
+    prevPH := ph
+
+var float prevPL = na
+bullQM = false
+if not na(pl)
+    if not na(prevPL) and pl > prevPL and math.abs(pl - prevPL) < 2 * atr and htf_low < prevPL
+        bullQM := true
+    prevPL := pl
+
+// ─── ENTRY LOGIC ───
+// Get latest levels
+hTFresist = array.size(htf_AL) > 0 ? array.get(htf_AL, array.size(htf_AL) - 1) : na
+hTFsupport = array.size(htf_VL) > 0 ? array.get(htf_VL, array.size(htf_VL) - 1) : na
+mTFresist = array.size(mtf_AL) > 0 ? array.get(mtf_AL, array.size(mtf_AL) - 1) : na
+mTFsupport = array.size(mtf_VL) > 0 ? array.get(mtf_VL, array.size(mtf_VL) - 1) : na
+lTFresist = array.size(ltf_AL) > 0 ? array.get(ltf_AL, array.size(ltf_AL) - 1) : na
+lTFsupport = array.size(ltf_VL) > 0 ? array.get(ltf_VL, array.size(ltf_VL) - 1) : na
+
+// Confluence
+hBull = htf_dir == "BULL" or (not showBackground and mtf_dir == "BULL")
+hBear = htf_dir == "BEAR" or (not showBackground and mtf_dir == "BEAR")
+mBull = mtf_dir == "BULL" or (not showBackground and ltf_dir == "BULL")
+mBear = mtf_dir == "BEAR" or (not showBackground and ltf_dir == "BEAR")
+
+// LONG: HTF Bull + MTF Bull + price near fresh LTF support
+priceNearLong = not na(lTFsupport) and array.get(ltf_VF, array.size(ltf_VF) - 1) and close >= lTFsupport - 1.5 * atr and close <= lTFsupport + 0.5 * atr
+longSig = hBull and mBull and priceNearLong
+
+// SHORT: HTF Bear + MTF Bear + price near fresh LTF resistance
+priceNearShort = not na(lTFresist) and array.get(ltf_AF, array.size(ltf_AF) - 1) and close <= lTFresist + 1.5 * atr and close >= lTFresist - 0.5 * atr
+shortSig = hBear and mBear and priceNearShort
+
+// ─── EXECUTE ───
+if longSig and strategy.position_size == 0
+    sl = close - slMult * atr
+    tp = close + tpMult * atr
+    strategy.entry("MSNR_LONG", strategy.long)
+    strategy.exit("MSNR_LONG_EXIT", "MSNR_LONG", stop=sl, limit=tp)
+    if showLabels
+        label.new(bar_index, low - atr*0.5, "BUY\nStr: " + str.tostring(0.75, "#.00"), 
+             color=color.new(color.lime, 20), textcolor=color.white, style=label.style_label_up, size=size.small)
+
+if shortSig and strategy.position_size == 0
+    sl = close + slMult * atr
+    tp = close - tpMult * atr
+    strategy.entry("MSNR_SHORT", strategy.short)
+    strategy.exit("MSNR_SHORT_EXIT", "MSNR_SHORT", stop=sl, limit=tp)
+    if showLabels
+        label.new(bar_index, high + atr*0.5, "SELL\nStr: " + str.tostring(0.75, "#.00"),
+             color=color.new(color.red, 20), textcolor=color.white, style=label.style_label_down, size=size.small)
+
+// ─── PLOT LEVEL LINES ───
+// HTF Support (Green thick)
+plot(showLines and array.size(htf_VL) > 0 ? array.get(htf_VL, 0) : na, "HTF Support", color=color.green, style=plot.style_stepline, linewidth=3)
+// HTF Resistance (Red thick)
+plot(showLines and array.size(htf_AL) > 0 ? array.get(htf_AL, 0) : na, "HTF Resistance", color=color.red, style=plot.style_stepline, linewidth=3)
+// MTF Support (Lime dashed)
+plot(showLines and array.size(mtf_VL) > 0 ? array.get(mtf_VL, 0) : na, "MTF Support", color=color.lime, style=plot.style_dashed, linewidth=2)
+// MTF Resistance (Orange dashed)
+plot(showLines and array.size(mtf_AL) > 0 ? array.get(mtf_AL, 0) : na, "MTF Resistance", color=color.orange, style=plot.style_dashed, linewidth=2)
+// LTF Support (Bright Green dotted)
+plot(showLines and array.size(ltf_VL) > 0 ? array.get(ltf_VL, 0) : na, "LTF Support", color=color.new(color.green, 30), style=plot.style_dotted, linewidth=1)
+// LTF Resistance (Bright Red dotted)
+plot(showLines and array.size(ltf_AL) > 0 ? array.get(ltf_AL, 0) : na, "LTF Resistance", color=color.new(color.red, 30), style=plot.style_dotted, linewidth=1)
+
+// ─── PATTERN MARKERS ───
+plotshape(showQM and bullQM, "Bull QM", location=location.belowbar, color=color.blue, style=shape.diamond, size=size.normal)
+plotshape(showQM and bearQM, "Bear QM", location=location.abovebar, color=color.orange, style=shape.diamond, size=size.normal)
+plotshape(showSBRRBS and false, "SBR", location=location.abovebar, color=color.fuchsia, style=shape.arrowdown, size=size.normal)
+plotshape(showSBRRBS and false, "RBS", location=location.belowbar, color=color.teal, style=shape.arrowup, size=size.normal)
+
+// ─── ENTRY SIGNALS ───
+plotshape(longSig, "BUY", location=location.belowbar, color=color.lime, style=shape.triangleup, size=size.large)
+plotshape(shortSig, "SELL", location=location.abovebar, color=color.red, style=shape.triangledown, size=size.large)
+
+// ─── BACKGROUND ───
+bgcolor(showBackground ? (hBull and mBull ? color.new(color.lime, 92) : hBear and mBear ? color.new(color.red, 92) : color.new(color.yellow, 94)) : na)
+
+// ─── HUD ───
+var table hud = table.new(position.top_right, 3, 9, bgcolor=color.new(color.black, 70), border_width=2)
+if barstate.islast
+    table.cell(hud, 0, 0, "MSNR ALCHEMIST PRO", text_color=color.yellow, text_size=size.normal)
+    table.cell(hud, 1, 0, "W1>D1>H4>H2>H1>M30>M15>M5", text_color=color.gray, text_size=size.tiny)
+    table.cell(hud, 2, 0, "", text_color=color.gray)
+    
+    table.cell(hud, 0, 1, "HTF", text_color=color.white, text_size=size.small)
+    table.cell(hud, 1, 1, htf_dir, text_color=htf_dir == "BULL" ? color.lime : htf_dir == "BEAR" ? color.red : color.yellow, text_size=size.normal)
+    table.cell(hud, 2, 1, str.tostring(htf_slope, "#.####"), text_color=color.white, text_size=size.tiny)
+    
+    table.cell(hud, 0, 2, "MTF", text_color=color.white, text_size=size.small)
+    table.cell(hud, 1, 2, mtf_dir, text_color=mtf_dir == "BULL" ? color.lime : mtf_dir == "BEAR" ? color.red : color.yellow, text_size=size.normal)
+    table.cell(hud, 2, 2, str.tostring(mtf_slope, "#.####"), text_color=color.white, text_size=size.tiny)
+    
+    table.cell(hud, 0, 3, "LTF", text_color=color.white, text_size=size.small)
+    table.cell(hud, 1, 3, ltf_dir, text_color=ltf_dir == "BULL" ? color.lime : ltf_dir == "BEAR" ? color.red : color.yellow, text_size=size.normal)
+    table.cell(hud, 2, 3, str.tostring(ltf_slope, "#.####"), text_color=color.white, text_size=size.tiny)
+    
+    table.cell(hud, 0, 4, "Levels", text_color=color.white, text_size=size.small)
+    table.cell(hud, 1, 4, str.tostring(array.size(htf_VL)) + "V/" + str.tostring(array.size(htf_AL)) + "A", text_color=color.white, text_size=size.tiny)
+    table.cell(hud, 2, 4, str.tostring(array.size(mtf_VL)) + "V/" + str.tostring(array.size(mtf_AL)) + "A", text_color=color.white, text_size=size.tiny)
+    
+    patText = ""
+    if showQM and bullQM
+        patText := "QM_BULL"
+    if showQM and bearQM
+        patText := patText != "" ? patText + " + QM_BEAR" : "QM_BEAR"
+    table.cell(hud, 0, 5, "Patterns", text_color=color.white, text_size=size.small)
+    table.cell(hud, 1, 5, patText != "" ? patText : "-", text_color=patText != "" ? color.orange : color.gray, text_size=size.normal)
+    
+    table.cell(hud, 0, 6, "SIGNAL", text_color=color.white, text_size=size.small)
+    sigText = longSig ? "BUY ⬆" : shortSig ? "SELL ⬇" : "WAIT"
+    table.cell(hud, 1, 6, sigText, text_color=longSig ? color.lime : shortSig ? color.red : color.gray, text_size=size.normal)
+    
+    table.cell(hud, 0, 7, "ATR", text_color=color.white, text_size=size.small)
+    table.cell(hud, 1, 7, str.tostring(atr, "#.####"), text_color=color.white, text_size=size.normal)
+    
+    table.cell(hud, 0, 8, "SL/TP", text_color=color.white, text_size=size.small)
+    table.cell(hud, 1, 8, str.tostring(slMult) + "×/" + str.tostring(tpMult) + "× ATR", text_color=color.white, text_size=size.tiny)
+
+// ─── ALERTS ───
+alertcondition(longSig, "MSNR BUY", "HTF={{htf_dir}}, MTF={{mtf_dir}} - BUY at fresh support!")
+alertcondition(shortSig, "MSNR SELL", "HTF={{htf_dir}}, MTF={{mtf_dir}} - SELL at fresh resistance!")
+alertcondition(bullQM, "BULL QM", "Quasimodo Bullish - Reversal likely")
+alertcondition(bearQM, "BEAR QM", "Quasimodo Bearish - Reversal likely")

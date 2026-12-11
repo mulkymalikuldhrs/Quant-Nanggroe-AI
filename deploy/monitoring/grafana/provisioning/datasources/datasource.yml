@@ -54,7 +54,7 @@ datasources:
       timescaledb: false
     # Secure settings - credentials from environment
     secureJsonData:
-      password: ${POSTGRES_PASSWORD:-changeme_secure_password}
+      password: ${POSTGRES_PASSWORD}
     user: agentic
 
 # Datasources to delete (if they exist from previous provisioning)

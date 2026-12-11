@@ -13,18 +13,20 @@ from quant_nanggroe.engine.agentic.committee.agents import (
     MacroAnalyst,
     RiskOfficer,
 )
+from quant_nanggroe.engine.risk.config_source import load_effective_risk_config
 
 logger = logging.getLogger("QNA.Committee.VoteChamber")
 
-# Consensus thresholds — lowered to allow trades (was 0.5 too strict for live)
+# Consensus thresholds — default matches the constitution (0.65).
 QUORUM = 3  # min agents that must vote (bull + bear + macro)
-CONFIDENCE_THRESHOLD = 0.10  # weighted avg confidence needed (was 0.5, too strict; 0.135 now passes)
+CONFIDENCE_THRESHOLD = 0.65  # weighted avg confidence needed (default matches constitution; was 0.5 too strict for live, then 0.10)
 VETO_POWERS = {"risk_officer"}  # agents with absolute veto
 
 # UI-tunable committee floor override (risk_config key: minCommitteeConfidence,
-# range 0.05-0.65, default 0.10 = legacy behavior). Constitution cites 0.65 but
-# raising blindly would halt trading — tune via UI with data instead.
-COMMITTEE_FLOOR_DEFAULT = 0.10
+# range 0.05-0.65). Default now matches the constitution (0.65). Operators may
+# lower the floor via the UI, but that is an explicit decision, not a silent
+# default.
+COMMITTEE_FLOOR_DEFAULT = 0.65
 COMMITTEE_FLOOR_MIN = 0.05
 COMMITTEE_FLOOR_MAX = 0.65
 
@@ -34,16 +36,14 @@ def resolve_committee_threshold(
     regime: str | None = None,
     strategy: str | None = None,
 ) -> float:
-    """Resolve the effective committee confidence floor. Fail-closed → 0.10.
+    """Resolve the effective committee confidence floor. Fail-closed → 0.65.
 
     Reads risk_config effective config (global → perSymbol → perStrategy →
     perRegime); any error / missing / out-of-range value falls back to
-    CONFIDENCE_THRESHOLD so default behavior is unchanged.
+    CONFIDENCE_THRESHOLD so the constitution floor is always enforced.
     """
     try:
-        from quant_nanggroe.api.routes.risk_config import get_effective_config
-
-        cfg = get_effective_config(symbol=symbol, strategy=strategy, regime=regime)
+        cfg = load_effective_risk_config(symbol=symbol, strategy=strategy, regime=regime)
         raw = cfg.get("minCommitteeConfidence", CONFIDENCE_THRESHOLD)
         val = float(raw)
     except Exception:
@@ -152,17 +152,22 @@ class VoteChamber:
         total_weight = 0.0
 
         analyst_votes = [v for v in [vote.bull_vote, vote.bear_vote, vote.macro_vote] if v is not None]
+        bullish_weight = 0.0
+        bearish_weight = 0.0
         for v in analyst_votes:
             w = weights.get(v.agent_name, 0.33)
             total_weight += w
             if v.bias == "bullish":
                 bullish_score += w * v.confidence
+                bullish_weight += w
             elif v.bias == "bearish":
                 bearish_score += w * v.confidence
+                bearish_weight += w
 
-        if total_weight > 0:
-            bullish_score /= total_weight
-            bearish_score /= total_weight
+        if bullish_weight > 0:
+            bullish_score /= bullish_weight
+        if bearish_weight > 0:
+            bearish_score /= bearish_weight
 
         # 4. Determine direction (threshold = UI-tunable floor, default 0.10)
         threshold = resolve_committee_threshold(
@@ -197,6 +202,10 @@ class VoteChamber:
                 vote.final_confidence = 0.0
         except Exception as exc:
             logger.warning("Risk officer failed: %s", exc)
+            vote.risk_vetoed = True
+            vote.risk_reason = f"Risk officer crashed — fail-closed hold: {exc}"
+            vote.final_action = "hold"
+            vote.final_confidence = 0.0
 
         # 6. If approved, compute SL/TP via execution agent
         if vote.final_action in ("buy", "sell") and not vote.risk_vetoed:

@@ -76,6 +76,10 @@ class MonitorHub:
         avg_pnl = sum(self.cycle_pnl) / max(len(self.cycle_pnl), 1)
         avg_risk = sum(self.risk_scores) / max(len(self.risk_scores), 1)
         avg_corr = sum(self.correlations) / max(len(self.correlations), 1)
+        # ponytail: naive weighted health; upgrade to SLO-based scorer if needed
+        health = 1.0 - min(err_rate, 1.0) * 0.5 - min(avg_risk, 1.0) * 0.3
+        health -= 0.2 if freshness > 300 else (freshness / 300.0) * 0.2
+        health = round(max(0.0, min(1.0, health)), 4)
         return MetricSnapshot(
             execution_latency_ms=round(avg_lat, 2),
             error_rate=round(err_rate, 4),
@@ -83,7 +87,7 @@ class MonitorHub:
             pnl_per_cycle=round(avg_pnl, 4),
             risk_score=round(avg_risk, 4),
             correlation=round(avg_corr, 4),
-            system_health=1.0,
+            system_health=health,
             cycle_count=self.total_cycles,
             timestamp=datetime.now(timezone.utc).isoformat(),
         )

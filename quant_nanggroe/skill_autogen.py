@@ -362,6 +362,3 @@ def main():
     result = analyzer.analyze_recent_sessions(days=args.days)
     print(f"\nSkill Autogen: {result['skills_generated']} skills from {result['sessions_analyzed']} sessions")
 
-
-if __name__ == "__main__":
-    main()

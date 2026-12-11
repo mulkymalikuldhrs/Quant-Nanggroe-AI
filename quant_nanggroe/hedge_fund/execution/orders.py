@@ -12,6 +12,10 @@ Fail-closed: raises RuntimeError when PAPER_TRADE without real MT5 price.
 import csv
 from datetime import datetime
 
+from quant_nanggroe.engine.execution.order_gateway import (
+    OrderGatewayRefused,
+    send_order_request,
+)
 from quant_nanggroe.engine.kelly import FractionalKelly, KellyParameters
 from quant_nanggroe.hedge_fund.utils.config import (
     LOG_FILE,
@@ -166,10 +170,48 @@ def execute(sig, symbol="EURUSD"):
     else:
         p, sl, tp, ot = t.bid, round(t.bid + sd, 5), round(t.bid - sd * TP_RR_MULT, 5), mt5.ORDER_TYPE_SELL
 
+    # Fail-closed gates: KillSwitch + RiskManager before order_send (money path).
+    try:
+        from quant_nanggroe.engine.risk.kill_switch import (
+            KillSwitch,
+            configure_kill_switch_file,
+        )
+
+        # A private KillSwitch() reads NO state file, so with a live halt on
+        # disk this gate reported can_trade()==True and the order proceeded.
+        # Converge on the shared truth before asking.
+        configure_kill_switch_file()
+        if not KillSwitch().can_trade():
+            log.error(f"KillSwitch ACTIVE — order blocked for {sym}")
+            return None
+    except Exception as ks_exc:
+        log.error(f"KillSwitch check failed ({ks_exc}) — failing closed, order blocked for {sym}")
+        return None
     req = {"action": mt5.TRADE_ACTION_DEAL, "symbol": sym, "volume": lot, "type": ot,
            "price": p, "sl": sl, "tp": tp, "deviation": 10, "magic": 20260718,
            "comment": f"HFv3 {sig['bias']}", "type_time": mt5.ORDER_TIME_GTC, "type_filling": mt5.ORDER_FILLING_IOC}
-    res = mt5.order_send(req)
+    # Fail-closed edge gate: no validated OOS evidence => no new position.
+    try:
+        from quant_nanggroe.engine.risk.trading_permission import (
+            enforce_trading_permission,
+        )
+        enforce_trading_permission(sig.get("strategy"))
+    except Exception as tp_exc:
+        log.error(f"Trading permission denied ({tp_exc}) - failing closed, order blocked for {sym}")
+        return None
+    # The send goes through the sanctioned gateway: it re-runs the kill switch
+    # and edge gate and applies RiskManager.check_trade (the size/exposure cap)
+    # before the terminal call. No raw mt5.order_send remains on this path.
+    try:
+        res = send_order_request(
+            mt5, req,
+            strategy=sig.get("strategy"),
+            entry=p, stop_loss=sl, take_profit=tp, account_balance=bal,
+            account_login=int(getattr(a, "login", 0) or 0),
+        )
+    except OrderGatewayRefused as gw_exc:
+        log.error(f"Order gateway refused {sym}: {gw_exc}")
+        return None
     if res and res.retcode == 10009:
         log.info(f"{sig['bias'].upper()} {lot} {sym} @ {p:.5f} SL={sl} TP={tp}")
         with open(LOG_FILE, 'a', newline='') as f:

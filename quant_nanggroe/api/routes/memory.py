@@ -24,7 +24,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 
 logger = logging.getLogger(__name__)
 
@@ -190,9 +190,13 @@ async def memory_search(
 @router.post("/store")
 async def memory_store(
     data: Dict[str, Any],
+    request: Request,
     collection: str = "general",
 ) -> Dict[str, Any]:
     """Store data in memory (vector + knowledge base)."""
+    from quant_nanggroe.security.auth import UserRole, require_role
+
+    require_role(request, UserRole.TRADER)
     content = data.get("content", data.get("data", json.dumps(data)))
     entry_id = data.get("id", f"mem-{_make_id()}")
     metadata = {k: v for k, v in data.items() if k not in ("content", "data", "id")}
@@ -356,8 +360,11 @@ async def memory_list(
 
 
 @router.delete("/entry/{entry_id:path}")
-async def memory_delete(entry_id: str) -> Dict[str, Any]:
+async def memory_delete(entry_id: str, request: Request) -> Dict[str, Any]:
     """Delete a memory entry."""
+    from quant_nanggroe.security.auth import UserRole, require_role
+
+    require_role(request, UserRole.TRADER)
     deleted = False
 
     # VectorStore
@@ -450,11 +457,15 @@ async def memory_graph_stats() -> Dict[str, Any]:
 @router.post("/graph/entity")
 async def memory_graph_add_entity(
     name: str,
+    request: Request,
     entity_type: str = "symbol",
     properties: Optional[Dict[str, Any]] = None,
     tags: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Add an entity to the knowledge graph."""
+    from quant_nanggroe.security.auth import UserRole, require_role
+
+    require_role(request, UserRole.TRADER)
     if _HAS_KNOWLEDGE_GRAPH and _knowledge_graph:
         try:
             et = EntityType(entity_type)
@@ -496,10 +507,14 @@ async def memory_graph_add_entity(
 async def memory_graph_add_relationship(
     source_id: str,
     target_id: str,
+    request: Request,
     relation_type: str = "correlated_with",
     weight: float = 1.0,
 ) -> Dict[str, Any]:
     """Add a relationship between two entities in the knowledge graph."""
+    from quant_nanggroe.security.auth import UserRole, require_role
+
+    require_role(request, UserRole.TRADER)
     if _HAS_KNOWLEDGE_GRAPH and _knowledge_graph:
         try:
             rt = RelationType(relation_type)

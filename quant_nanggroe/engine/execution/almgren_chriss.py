@@ -11,15 +11,39 @@ Extended with:
 - Volume profile integration
 - Real-time market data updates
 - Multi-asset execution
+- Spread-aware position sizing (Phase 5)
+- Tick-accurate SL/TP computation (Phase 5)
 """
+from __future__ import annotations
+
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
 logger = logging.getLogger(__name__)
 
+__all__ = [
+    "ExecutionParams",
+    "TradeSchedule",
+    "ExecutionResult",
+    "AlmgrenChriss",
+    "ExecutionSimulator",
+    "FundamentalSizer",
+    "ISResult",
+    "TWAPStrategy",
+    "VWAPStrategy",
+    "AdaptiveStrategy",
+    "DEFAULT_SPREAD_THRESHOLD",
+    "spread_aware_size",
+    "compute_sl_tp",
+    "optimal_execution_schedule",
+]
+
+# =========================================================================
+# Core dataclasses
+# =========================================================================
 
 @dataclass
 class ExecutionParams:
@@ -40,14 +64,27 @@ class ExecutionParams:
     def from_market_data(cls, shares: float, avg_daily_volume: float,
                           price: float, volatility: float = 0.2,
                           spread: float = 0.001, risk_aversion: float = 1e-6,
-                          days: int = 5, periods_per_day: int = 13) -> 'ExecutionParams':
-        """Create params from market data"""
+                          days: int = 5, periods_per_day: int = 13,
+                          symbol_profile=None) -> 'ExecutionParams':
+        """Create params from market data.
+
+        When ``symbol_profile`` (a :class:`SymbolProfile`) is supplied and
+        carries a live ``spread_pct``, that value overrides the ``spread``
+        argument so execution cost reflects the broker's real-time quoted
+        spread.  Fail-closed: a profile without a usable spread leaves the
+        supplied ``spread`` (or ``0.001`` default) untouched.
+        """
         total_periods = days * periods_per_day
         period_vol = volatility / np.sqrt(252 * periods_per_day)
 
         # Impact coefficients (simplified)
         eta = 2.5e-7 * (shares / avg_daily_volume) ** 0.5
         gamma = 1e-7
+
+        # Live spread override from SymbolProfile (Phase 5).
+        live_spread = AlmgrenChriss.estimate_spread(symbol_profile) if symbol_profile is not None else None
+        if live_spread is not None and live_spread > 0.0:
+            spread = live_spread
 
         return cls(
             total_shares=shares,
@@ -101,6 +138,320 @@ class ExecutionResult:
     metrics: Dict[str, float] = field(default_factory=dict)
 
 
+# =========================================================================
+# Phase-5 strategy wrappers (thin aliases for backward compatibility)
+# =========================================================================
+
+class TWAPStrategy:
+    """Strategy handle naming TWAP execution."""
+
+    name = "TWAP"
+
+    def __init__(self, model: Optional['AlmgrenChriss'] = None) -> None:
+        self._model = model or AlmgrenChriss()
+
+    def execute(self, params: ExecutionParams) -> ExecutionResult:
+        return self._model.twap(params)
+
+
+class VWAPStrategy:
+    """Strategy handle naming VWAP execution."""
+
+    name = "VWAP"
+
+    def __init__(self, model: Optional['AlmgrenChriss'] = None) -> None:
+        self._model = model or AlmgrenChriss()
+
+    def execute(self, params: ExecutionParams,
+                volume_profile: Optional[np.ndarray] = None) -> ExecutionResult:
+        return self._model.vwap(params, volume_profile)
+
+
+class AdaptiveStrategy:
+    """Strategy handle naming adaptive IS execution."""
+
+    name = "Adaptive"
+
+    def __init__(self, model: Optional['AlmgrenChriss'] = None) -> None:
+        self._model = model or AlmgrenChriss()
+
+    def execute(self, params: ExecutionParams,
+                price_updates: Optional[np.ndarray] = None,
+                volume_updates: Optional[np.ndarray] = None) -> ExecutionResult:
+        return self._model.adaptive(params, price_updates, volume_updates)
+
+
+@dataclass
+class ISResult:
+    """Result of an Implementation-Shortfall run, packaged for downstream use."""
+    schedule: TradeSchedule
+    params: ExecutionParams
+    result: ExecutionResult
+
+    @property
+    def total_cost(self) -> float:
+        return self.result.total_cost
+
+    @property
+    def avg_price(self) -> float:
+        return self.result.avg_price
+
+    @property
+    def market_impact(self) -> float:
+        return self.result.market_impact
+
+
+# =========================================================================
+# Phase-5: spread-aware position sizing and SL/TP computation
+# =========================================================================
+
+# Spread cost threshold above which we reduce position size, expressed as a
+# fraction of the entry price.  When the live spread exceeds this the order
+# is scaled down linearly; at 2x the threshold the size falls to zero.
+# This is a defensive default — operators can override via config.
+DEFAULT_SPREAD_THRESHOLD = 0.0005  # 0.05 % of price (5 pips on a 5-decimal pair)
+
+
+def spread_aware_size(
+    position_size_units: float,
+    spread_points: float | None,
+    point_value: float | None,
+) -> float:
+    """Reduce order size when the spread cost exceeds a defensive threshold.
+
+    Parameters
+    ----------
+    position_size_units:
+        Nominal order size (in contract units) before any spread adjustment.
+    spread_points:
+        Current bid-ask spread expressed in **points** (i.e. raw tick-quanta
+        of the instrument's ``point``).  ``None`` means *unknown*.
+    point_value:
+        Monetary value of one point (in quote currency).  ``None`` means
+        *unknown*.
+
+    Returns
+    -------
+    float
+        The shrink-adjusted order size.  When ``spread_points`` or
+        ``point_value`` is ``None`` the function is fail-closed and returns
+        ``0.0`` — we refuse to guess a size when the transaction cost is
+        unmeasurable.
+
+    Notes
+    -----
+    * ``spread_cost_usd = spread_points * point_value``
+    * The size scales linearly from the nominal down to zero as
+      ``spread_cost_usd`` goes from ``threshold`` to ``2 * threshold``.
+    * A ``position_size_units <= 0`` returns ``0.0`` immediately.
+    """
+    if position_size_units <= 0:
+        return 0.0
+
+    # Fail-closed: never guess with missing data.
+    if spread_points is None or point_value is None:
+        logger.warning(
+            "spread_aware_size: spread_points or point_value is None — "
+            "refusing to size without spread data (fail-closed)"
+        )
+        return 0.0
+
+    spread_cost_usd = spread_points * point_value
+    threshold = DEFAULT_SPREAD_THRESHOLD
+
+    if spread_cost_usd <= threshold:
+        # Spread is acceptable — return full size.
+        return float(position_size_units)
+
+    # Linear taper from threshold -> 2*threshold, then zero.
+    if spread_cost_usd >= 2 * threshold:
+        logger.warning(
+            "spread_aware_size: spread cost %.6f >= 2x threshold %.6f — "
+            "returning 0.0 (too expensive to trade)",
+            spread_cost_usd, 2 * threshold,
+        )
+        return 0.0
+
+    scale = (2 * threshold - spread_cost_usd) / threshold
+    adjusted = position_size_units * scale
+    logger.info(
+        "spread_aware_size: spread cost %.6f -> scale %.3f -> size %.4f",
+        spread_cost_usd, scale, adjusted,
+    )
+    return float(adjusted)
+
+
+def compute_sl_tp(
+    entry_price: float,
+    atr_or_vol: float | None,
+    risk_fraction: float,
+    digits: int,
+    point: float,
+) -> Tuple[Optional[float], Optional[float], Optional[float], Optional[float]]:
+    """Compute tick-accurate SL and TP prices from entry + volatility.
+
+    Parameters
+    ----------
+    entry_price:
+        The intended fill price (or current market price if unfilled).
+    atr_or_vol:
+        Volatility estimate — typically the ATR in **price units** for this
+        symbol.  ``None`` means *unknown*.
+    risk_fraction:
+        Fraction of the volatility to use as the stop distance (e.g. ``2.0``
+        means 2 x ATR).  Must be positive.
+    digits:
+        Number of decimal places the symbol quotes to.
+    point:
+        The minimum price movement (1 pip = ``point`` x 10 on 5-digit,
+        ``point`` on 3-digit, etc.).
+
+    Returns
+    -------
+    tuple of (sl_price, tp_price, sl_points, tp_points)
+    All four are ``None`` when ``atr_or_vol`` is ``None`` or ``atr_or_vol`` is
+    zero/negative — fail-closed.  When computable, prices are clamped to
+    ``digits`` precision and the *_points* values are expressed in whole ticks.
+    """
+    if atr_or_vol is None or atr_or_vol <= 0 or risk_fraction <= 0:
+        logger.warning(
+            "compute_sl_tp: atr_or_vol=%r risk_fraction=%r — cannot compute "
+            "SL/TP (fail-closed)",
+            atr_or_vol, risk_fraction,
+        )
+        return (None, None, None, None)
+
+    stop_distance = atr_or_vol * risk_fraction
+    if stop_distance <= 0:
+        return (None, None, None, None)
+
+    # TP = 1:1 reward-to-risk (conservative default; caller can scale).
+    sl_price = entry_price - stop_distance
+    tp_price = entry_price + stop_distance
+
+    # Clamp to digits precision.
+    sl_price = round(sl_price, digits)
+    tp_price = round(tp_price, digits)
+
+    # Express distances in whole points (tick-quanta).
+    sl_points = round(stop_distance / point) if point > 0 else None
+    tp_points = sl_points
+
+    logger.info(
+        "compute_sl_tp: entry=%.5f atr=%.5f -> SL=%.5f TP=%.5f (%s points)",
+        entry_price, atr_or_vol, sl_price, tp_price, sl_points,
+    )
+    return (sl_price, tp_price, sl_points, tp_points)
+
+
+# =========================================================================
+# FundamentalSizer — macro-aware gate over raw size
+# =========================================================================
+
+class FundamentalSizer:
+    """Apply a fundamental regime filter on top of a raw size estimate.
+
+    The sizer consults the economic indicator registry for the pair's
+    currency regions and returns a ``(size, reason)`` tuple.  When the macro
+    state is unknown the sizer is fail-closed: it returns ``0.0`` so that no
+    order is emitted on the basis of an unmeasured regime.
+    """
+
+    #: Per-currency-region set of indicator names to consult.
+    #: Maps a currency prefix (e.g. ``USD``) to the list of FRED indicator
+    #: friendly-names that are most relevant for that region.
+    REGIONAL_INDICATORS: Dict[str, str] = {
+        "USD": "US Fed Funds Rate",
+        "EUR": "Global Risk Sentiment",
+        "GBP": "US Unemployment Rate",
+        "JPY": "US Fed Funds Rate",
+        "AUD": "Global Risk Sentiment",
+        "CAD": "Global Risk Sentiment",
+        "CHF": "Global Risk Sentiment",
+        "NZD": "Global Risk Sentiment",
+    }
+
+    DEFAULT_THRESHOLD = 5.0  # basis points of adverse regime shift
+
+    def __init__(self, adapter: Any | None = None) -> None:
+        self._adapter = adapter or self._default_adapter()
+        self._cache: Dict[str, float] = {}
+
+    @staticmethod
+    def _default_adapter() -> Any:
+        """Lazily construct a FundamentalAdapter for fail-closed gating."""
+        from quant_nanggroe.data.providers.fundamental_adapter import (
+            FundamentalDataAdapter,
+        )
+        return FundamentalDataAdapter()
+
+    def gate_size(
+        self,
+        raw_size: float,
+        currency: str,
+        threshold_bps: float = DEFAULT_THRESHOLD,
+    ) -> Tuple[float, str]:
+        """Return ``(size, reason)`` — may reduce or zero the raw size."""
+        if raw_size <= 0:
+            return 0.0, "non-positive size"
+
+        indicator = self.REGIONAL_INDICATORS.get(currency)
+        if indicator is None:
+            return 0.0, f"no indicator mapping for currency {currency!r} (fail-closed)"
+
+        snap = self._adapter.get_macro_series(indicator)
+        if snap is None:
+            return 0.0, f"fundamental adapter returned None for {indicator!r} (fail-closed)"
+
+        from quant_nanggroe.data.providers.fundamental_adapter import MISSING
+        if snap.state != "LIVE" or snap.value is MISSING or snap.value is None:
+            return 0.0, f"fundamental state={snap.state} for {indicator!r} (fail-closed)"
+
+        # Cache the latest value for regime comparison on subsequent calls.
+        cached = self._cache.get(indicator)
+        if cached is not None and abs(snap.value - cached) > threshold_bps:
+            logger.warning(
+                "FundamentalSizer: %s shifted %.2f bps since last call — "
+                "zeroing size",
+                indicator, abs(snap.value - cached),
+            )
+            self._cache[indicator] = snap.value
+            return 0.0, (
+                f"fundamental regime shift detected for {indicator!r} "
+                f"(delta={abs(snap.value - cached):.2f} bps)"
+            )
+
+        self._cache[indicator] = snap.value
+        return float(raw_size), f"fundamental OK ({indicator!r} value={snap.value})"
+
+    def size(
+        self,
+        symbol: str,
+        nominal_size: float,
+        snapshot,
+    ) -> float:
+        """Scale ``nominal_size`` by fundamental state (Phase-5 contract).
+
+        * ``snapshot.state == "UNKNOWN"`` -> returns ``0.0`` (deny).
+        * ``snapshot.state == "LIVE"``   -> returns a ``(size, reason)``
+          via :meth:`gate_size` using the snapshot's base currency.
+
+        When ``snapshot`` is ``None`` the call is fail-closed and returns
+        ``0.0`` — an unevaluated regime must not size a position.
+        """
+        if snapshot is None:
+            return 0.0
+        if nominal_size <= 0:
+            return 0.0
+        state = getattr(snapshot, "state", "UNKNOWN")
+        if state != "LIVE":
+            return 0.0
+        # Derive the ISO base currency from the pair symbol (e.g. "EURUSD" -> "EUR").
+        base = symbol[:3].upper() if len(symbol) >= 3 else "USD"
+        scaled, _reason = self.gate_size(nominal_size, base)
+        return float(scaled)
+
+
 class AlmgrenChriss:
     """
     Full Almgren-Chriss optimal execution implementation.
@@ -114,6 +465,77 @@ class AlmgrenChriss:
 
     def __init__(self, config: Optional[Dict] = None):
         self.config = config or {}
+
+    @staticmethod
+    def estimate_spread(symbol_profile) -> float:
+        """One-way spread as a fraction of price from a :class:`SymbolProfile`.
+
+        Reads ``spread_pct`` when available; otherwise derives it from
+        ``spread`` (points) * ``point`` / mid-price.  Fail-closed: returns
+        ``0.0`` for a ``None`` profile or one without a usable spread.
+        """
+        if symbol_profile is None:
+            return 0.0
+        sp = getattr(symbol_profile, "spread_pct", None)
+        if sp is not None and isinstance(sp, float) and sp > 0.0:
+            return float(sp)
+        spread_pts = getattr(symbol_profile, "spread", None)
+        point = getattr(symbol_profile, "point", None)
+        tick = getattr(symbol_profile, "tick", None)
+        if tick is None:
+            tick = getattr(symbol_profile, "_raw_tick", None)
+        if (
+            spread_pts is not None
+            and point is not None
+            and point > 0
+            and tick is not None
+            and len(tick) >= 2
+        ):
+            bid, ask = tick[0], tick[1]
+            if bid is not None and ask is not None and ask > bid > 0:
+                mid = (bid + ask) / 2.0
+                return float(spread_pts * point / mid)
+        return 0.0
+
+    @staticmethod
+    def spread_aware_size(
+        position_size_units: float,
+        spread_points: Optional[float],
+        point_value: Optional[float],
+        threshold: float = DEFAULT_SPREAD_THRESHOLD,
+    ) -> float:
+        """Reduce order size when the spread cost exceeds a defensive threshold.
+
+        Wraps the module-level :func:`spread_aware_size` so callers can use
+        ``AlmgrenChriss.spread_aware_size(...)`` directly.  Fail-closed:
+        when ``spread_points`` or ``point_value`` is ``None`` returns ``0.0``.
+        """
+        return spread_aware_size(
+            position_size_units=position_size_units,
+            spread_points=spread_points,
+            point_value=point_value,
+        )
+
+    @staticmethod
+    def compute_sl_tp(
+        entry_price: float,
+        atr_or_vol: Optional[float],
+        risk_fraction: float,
+        digits: int,
+        point: float,
+    ) -> Tuple[Optional[float], Optional[float], Optional[float], Optional[float]]:
+        """Tick-accurate SL/TP from entry + volatility (delegates to module fn).
+
+        See :func:`compute_sl_tp` for the full contract.  Fail-closed:
+        ``None`` ATR yields all-``None`` outputs.
+        """
+        return compute_sl_tp(
+            entry_price=entry_price,
+            atr_or_vol=atr_or_vol,
+            risk_fraction=risk_fraction,
+            digits=digits,
+            point=point,
+        )
 
     def twap(self, params: ExecutionParams) -> ExecutionResult:
         """TWAP: Uniform execution across all periods"""

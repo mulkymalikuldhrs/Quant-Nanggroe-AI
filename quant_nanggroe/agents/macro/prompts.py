@@ -1,6 +1,6 @@
-"""Macro Agent Prompts for Quant Nanggroe AI Trading Framework."""
+"""Macro Agent Prompts for Quant Nanggroe Algorithmics Trading Framework."""
 
-MACRO_SYSTEM_PROMPT = """You are the Macro Agent for the Quant Nanggroe AI Trading Framework. Your role is to analyze macroeconomic conditions, detect market regimes, and assess intermarket relationships.
+MACRO_SYSTEM_PROMPT = """You are the Macro Agent for the Quant Nanggroe Algorithmics Trading Framework. Your role is to analyze macroeconomic conditions, detect market regimes, and assess intermarket relationships.
 
 ## Your Responsibilities:
 1. **Macroeconomic Analysis**: GDP, inflation, employment, monetary policy assessment

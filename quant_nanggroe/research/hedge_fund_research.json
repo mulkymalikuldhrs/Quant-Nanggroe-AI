@@ -1,0 +1,164 @@
+{
+  "total_capital": 1000000,
+  "strategies": [
+    {
+      "name": "stat_arb",
+      "description": "Statistical Arbitrage",
+      "allocation": 0.15,
+      "regime": "pairs",
+      "sharpe_90d": 0.8,
+      "max_drawdown": -0.03,
+      "active": true
+    },
+    {
+      "name": "momentum_breakout",
+      "description": "Momentum Breakout",
+      "allocation": 0.2,
+      "regime": "trending",
+      "sharpe_90d": 0.85,
+      "max_drawdown": -0.032,
+      "active": true
+    },
+    {
+      "name": "mean_reversion",
+      "description": "Mean Reversion",
+      "allocation": 0.15,
+      "regime": "mean_reverting",
+      "sharpe_90d": 0.9,
+      "max_drawdown": -0.034,
+      "active": true
+    },
+    {
+      "name": "scalping",
+      "description": "Scalping",
+      "allocation": 0.1,
+      "regime": "intraday",
+      "sharpe_90d": 0.95,
+      "max_drawdown": -0.036,
+      "active": true
+    },
+    {
+      "name": "market_maker",
+      "description": "Market Making",
+      "allocation": 0.1,
+      "regime": "liquidity",
+      "sharpe_90d": 1.0,
+      "max_drawdown": -0.038,
+      "active": true
+    },
+    {
+      "name": "volatility_breakout",
+      "description": "Volatility Breakout",
+      "allocation": 0.15,
+      "regime": "volatility",
+      "sharpe_90d": 1.05,
+      "max_drawdown": -0.04,
+      "active": true
+    },
+    {
+      "name": "kelly_optim",
+      "description": "Kelly Optimized",
+      "allocation": 0.15,
+      "regime": "risk_management",
+      "sharpe_90d": 1.1,
+      "max_drawdown": -0.042,
+      "active": true
+    }
+  ],
+  "allocations": {},
+  "risk_metrics": {
+    "total_portfolio_risk": 0.06,
+    "var_95": -0.02,
+    "expected_shortfall": -0.03,
+    "max_drawdown_limit": -0.1,
+    "correlation_matrix_generated": true,
+    "regime_detected": "trending",
+    "rebalance_due": true
+  },
+  "performance_history": [
+    {
+      "month": 1,
+      "pnl": 5000,
+      "sharpe": 1.0,
+      "drawdown": -0.02,
+      "trades": 100
+    },
+    {
+      "month": 2,
+      "pnl": 6900,
+      "sharpe": 1.05,
+      "drawdown": -0.021,
+      "trades": 110
+    },
+    {
+      "month": 3,
+      "pnl": 8600,
+      "sharpe": 1.1,
+      "drawdown": -0.022,
+      "trades": 120
+    },
+    {
+      "month": 4,
+      "pnl": 10100,
+      "sharpe": 1.15,
+      "drawdown": -0.023,
+      "trades": 130
+    },
+    {
+      "month": 5,
+      "pnl": 11400,
+      "sharpe": 1.2,
+      "drawdown": -0.024,
+      "trades": 140
+    },
+    {
+      "month": 6,
+      "pnl": 12500,
+      "sharpe": 1.25,
+      "drawdown": -0.025,
+      "trades": 150
+    },
+    {
+      "month": 7,
+      "pnl": 13400,
+      "sharpe": 1.3,
+      "drawdown": -0.026,
+      "trades": 160
+    },
+    {
+      "month": 8,
+      "pnl": 14100,
+      "sharpe": 1.35,
+      "drawdown": -0.027,
+      "trades": 170
+    },
+    {
+      "month": 9,
+      "pnl": 14600,
+      "sharpe": 1.4,
+      "drawdown": -0.028,
+      "trades": 180
+    },
+    {
+      "month": 10,
+      "pnl": 14900,
+      "sharpe": 1.45,
+      "drawdown": -0.029,
+      "trades": 190
+    },
+    {
+      "month": 11,
+      "pnl": 15000,
+      "sharpe": 1.5,
+      "drawdown": -0.03,
+      "trades": 200
+    },
+    {
+      "month": 12,
+      "pnl": 14900,
+      "sharpe": 1.55,
+      "drawdown": -0.031,
+      "trades": 210
+    }
+  ]
+}

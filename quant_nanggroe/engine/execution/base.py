@@ -39,6 +39,9 @@ class OrderStatus(str, Enum):
     SUBMITTED = "SUBMITTED"
     PARTIALLY_FILLED = "PARTIALLY_FILLED"
     FILLED = "FILLED"
+    #: Submission accepted or possibly accepted but the outcome cannot be
+    #: established locally. Never a rejection: the broker may hold the order.
+    UNKNOWN = "UNKNOWN"
     CANCELLED = "CANCELLED"
     REJECTED = "REJECTED"
     EXPIRED = "EXPIRED"
@@ -79,6 +82,10 @@ class Order:
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     updated_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     metadata: Dict[str, Any] = field(default_factory=dict)
+    copytrade_id: Optional[str] = None
+    # Broker login this order belongs to. 0 means "unspecified" — the manager
+    # then routes as before and derives the identity from the broker it picks.
+    account_login: int = 0
 
 
 @dataclass
@@ -93,7 +100,9 @@ class Fill:
         quantity: Filled quantity.
         price: Fill price.
         commission: Commission paid.
-        slippage: Slippage from order price.
+        slippage: Slippage from order price, in BASIS POINTS, or None when
+            the intended price was never known. None means unmeasured — it is
+            not zero, and a measured 0.0 stays a real 0.0.
         timestamp: Fill timestamp.
     """
 
@@ -104,8 +113,41 @@ class Fill:
     quantity: float
     price: float
     commission: float = 0.0
-    slippage: float = 0.0
+    slippage: Optional[float] = None
+    #: MT5 ``TRADE_RETCODE_*`` from the broker's ``order_send`` result for the
+    #: order that produced this fill. ``None`` when the fill came from a broker
+    #: that does not expose one (paper, simulated) or when the retcode was not
+    #: captured. Callers that gate on it MUST treat ``None`` as "not verified"
+    #: and fail closed — it is not the same as a success code.
+    retcode: Optional[int] = None
     timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+@dataclass
+class CopytradeFill:
+    """Result of one broker's leg in a copytrade broadcast.
+
+    Attributes:
+        broker_name: Name of the broker that received the leg.
+        order_id: ID of the (cloned) order submitted to this broker.
+        symbol_resolved: The BROKER-native symbol (e.g. XAUUSDc).
+        broker_order_id: Broker-assigned order ID, or "" if not returned.
+        fill_price: Fill price, or 0.0 if not filled.
+        quantity: Filled quantity, or order.quantity if rejected.
+        status: "FILLED" | "REJECTED" | "FAILED" | "SKIPPED".
+        error_code: Broker-assigned error code, if any.
+        reason: Human-readable reason for non-FILLED statuses.
+    """
+
+    broker_name: str
+    order_id: str
+    symbol_resolved: str
+    broker_order_id: str
+    fill_price: float
+    quantity: float
+    status: str
+    error_code: Optional[str] = None
+    reason: Optional[str] = None
 
 
 @dataclass

@@ -1,0 +1,12 @@
+{
+  "name": "cot",
+  "description": "not validated on BTC-USD daily (Yahoo): 0 OOS folds measured, status=ERROR_UNMEASURED",
+  "status": "unvalidated",
+  "folds": 0,
+  "description_details": "Not validated",
+  "experiment_type": "walk-forward",
+  "data_source": "Yahoo Finance",
+  "timeframe": "1d",
+  "strategy_type": "cot",
+  "version": "1.0"
+}

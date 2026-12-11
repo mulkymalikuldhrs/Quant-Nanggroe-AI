@@ -87,9 +87,9 @@ def init_db():
     logger.info("All tables created successfully")
 
 def get_db_session():
-    """Get a database session."""
+    """Yield a database session (caller uses; closed on exit)."""
     session = SessionLocal()
     try:
-        return session
+        yield session
     finally:
         session.close()

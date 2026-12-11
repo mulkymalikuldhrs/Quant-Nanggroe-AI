@@ -4,11 +4,15 @@ Allocates capital across strategies so each contributes EQUAL RISK,
 not equal capital. Prevents one high-vol strategy from dominating PnL.
 
 Algorithms:
-    - HRP (Hierarchical Risk Parity): scipy clustering → quasi-diagonal → bisection
-    - ERC (Equal Risk Contribution): Newton-Raphson iterative solver
+    - HRP (Hierarchical Risk Parity): scipy clustering → quasi-diagonal →
+      bisection. Correlation-aware.
+    - ERC (Equal Risk Contribution): least-squares on wᵢ·(Σw)ᵢ against the
+      portfolio's own volatility, solved by SLSQP. Needs the full covariance
+      matrix.
+    - `inv_vol_weights` (inverse-volatility): the cheap baseline, NOT ERC.
 
 Reference: López de Prado (2016) "Building Diversified Portfolios that
-Outperform Out-of-Sample"
+Outperform Out-of-Sample"; Spinu (2013) for the ERC formulation.
 """
 from __future__ import annotations
 
@@ -131,11 +135,20 @@ def _recursive_bisection(rets: np.ndarray) -> np.ndarray:
     return weights / max(weights.sum(), 1e-10)
 
 
-def erc_weights(volatilities: Dict[str, float]) -> Dict[str, float]:
-    """Equal Risk Contribution — simpler alternative to HRP.
+def inv_vol_weights(volatilities: Dict[str, float]) -> Dict[str, float]:
+    """Inverse-volatility weighting — NOT equal risk contribution.
 
-    Each strategy contributes equally to total portfolio risk.
-    Weight ∝ 1/volatility, then normalized.
+    Weight ∝ 1/volatility, normalized. This is *not* ERC: equal risk
+    contribution requires solving w_i·(Σw)_i equalised across assets, which
+    depends on the full covariance matrix, not on each asset's variance alone.
+    With positively correlated assets this over-weights the low-volatility
+    names, because every position carries some of the others' risk too.
+
+    The previous name was ``erc_weights``, which asserted a property the body
+    did not have — the same defect as the ``ensemble_trades`` key in
+    `CANONICAL.md` §5.9. It had zero callers, so the rename costs nothing.
+
+    Use `hrp_weights` when correlation matters; it does handle it.
 
     Args:
         volatilities: {strategy_name: annualized_volatility}
@@ -146,3 +159,92 @@ def erc_weights(volatilities: Dict[str, float]) -> Dict[str, float]:
     inv_vols = {name: 1.0 / max(vol, 1e-10) for name, vol in volatilities.items()}
     total = sum(inv_vols.values())
     return {name: round(w / total, 6) for name, w in inv_vols.items()}
+
+
+def erc_weights(cov_matrix: np.ndarray, names: List[str] | None = None) -> np.ndarray:
+    """Equal Risk Contribution — every position carries the same risk.
+
+    Solves for weights where each asset's marginal risk contribution
+    ``rc_i = w_i · (Σw)_i`` equals ``σ_p / n``. Unlike `inv_vol_weights`, this
+    uses the full covariance matrix, so it stays correct when assets are
+    positively correlated — the regime that matters when every strategy trades
+    the same macro factor.
+
+    Long-only, weights sum to 1. The SLSQP constraint ``Σw = 1`` is what makes
+    the solution unique; without it the objective has a flat direction.
+
+    Args:
+        cov_matrix: (n, n) covariance matrix, annualized, consistent units.
+        names: optional labels, for the error message only.
+
+    Returns:
+        (n,) array of weights summing to 1.0. Empty input returns empty array.
+
+    Raises:
+        ValueError: if the matrix is not square and symmetric.
+    """
+    cov = np.asarray(cov_matrix, dtype=float)
+    if cov.ndim != 2 or cov.shape[0] != cov.shape[1]:
+        raise ValueError(f"cov_matrix must be square 2-D, got shape {cov.shape}")
+    n = cov.shape[0]
+    if n == 0:
+        return np.array([], dtype=float)
+    if not np.allclose(cov, cov.T, atol=1e-8):
+        raise ValueError("cov_matrix must be symmetric")
+    # A diagonal that is not positive-definite means the inputs carried no
+    # variance; every solution would be arbitrary, so refuse instead of
+    # returning weights that look meaningful.
+    if np.any(np.diag(cov) <= 0):
+        label = names[0] if names else "an asset"
+        raise ValueError(
+            f"cov_matrix has a non-positive variance for {label}; "
+            "equal risk contribution is undefined for a zero-variance asset"
+        )
+
+    def portfolio_vol(w: np.ndarray) -> float:
+        return float(np.sqrt(max(w @ cov @ w, 0.0)))
+
+    def erc_objective(w: np.ndarray) -> float:
+        vol = portfolio_vol(w)
+        if vol < 1e-12:
+            return 0.0
+        marginal = cov @ w / vol
+        contribution = w * marginal
+        target = vol / n
+        return float(np.sum((contribution - target) ** 2))
+
+    # Start from inverse-volatility: it is a good warm start and, unlike
+    # equal weight, already respects the scale differences in the diagonal.
+    inv = 1.0 / np.sqrt(np.diag(cov))
+    w0 = inv / inv.sum()
+
+    try:
+        from scipy.optimize import minimize
+    except ImportError:  # pragma: no cover - scipy is a hard dependency
+        logger.warning("scipy unavailable — falling back to inverse-volatility, "
+                       "which is NOT equal risk contribution")
+        return w0
+
+    result = minimize(
+        erc_objective,
+        w0,
+        method="SLSQP",
+        bounds=[(0.0, 1.0)] * n,
+        constraints=[{"type": "eq", "fun": lambda w: float(np.sum(w) - 1.0)}],
+        options={"ftol": 1e-12, "maxiter": 2000},
+    )
+    if not getattr(result, "success", False):
+        # Do not fail the caller: return the best point found rather than
+        # raising, but say so, because a non-converged allocation is a
+        # materially different object from a converged one.
+        logger.warning(
+            "ERC solver did not converge (%s); using best-found weights. "
+            "These are NOT guaranteed equal-risk.",
+            getattr(result, "message", "unknown"),
+        )
+    w = np.clip(np.asarray(result.x, dtype=float), 0.0, 1.0)
+    total = w.sum()
+    if total <= 1e-12:  # pragma: no cover - solver would have to return all-zero
+        logger.warning("ERC produced a zero vector; falling back to inverse-volatility")
+        return w0
+    return w / total

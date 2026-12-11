@@ -1,5 +1,5 @@
 """
-Multi-Signal Voting System — ported from E:\\trading\\hedge_fund.py
+Multi-Signal Voting System — ported from trading/hedge_fund.py
 Enhanced for QNA integration with proper async support.
 
 Each signal provider returns:
@@ -81,6 +81,7 @@ class SignalVotingSystem:
         self.source_weights: dict[str, float] = self.config.get("source_weights", {})
         self.min_confidence_threshold = self.config.get("min_confidence", 0.3)
         self.min_consensus = self.config.get("min_consensus", 0.5)
+        self.min_margin = self.config.get("min_margin", 0.25)
         self.default_weight = self.config.get("default_weight", 1.0)
 
     def get_weight(self, source: str) -> float:
@@ -146,6 +147,22 @@ class SignalVotingSystem:
             )
             final_bias = Bias.NEUTRAL
             weighted_confidence *= 0.5  # penalize
+
+        # ponytail: dissent-margin gate. Winner 0.51 vs runner-up 0.49 is not
+        # agreement, it's a coin flip — conflicted votes must NOT trade.
+        if final_bias != Bias.NEUTRAL and total_weight > 0:
+            runner_up = max(
+                w for b, w in bias_weights.items() if b != final_bias
+            )
+            margin = (winning_weight - runner_up) / total_weight
+            if margin < self.min_margin:
+                logger.info(
+                    "Contested vote (margin %.2f < %.2f), forcing NEUTRAL",
+                    margin,
+                    self.min_margin,
+                )
+                final_bias = Bias.NEUTRAL
+                weighted_confidence *= 0.5  # penalize
 
         return VoteResult(
             final_bias=final_bias,

@@ -59,7 +59,11 @@ deploy_e2b() {
     check_deps "e2b" "docker"
 
     log "Building E2B sandbox image..."
-    e2b build --template "$SCRIPT_DIR/e2b.toml" 2>&1 | tee -a "$LOG_FILE"
+    # The template moved to deploy/platform/e2b.toml; this line was never
+    # updated and so passed a path that does not exist, making `e2b build`
+    # fail against a missing template. SCRIPT_DIR is the repo's own idiom
+    # (set at line 9 from BASH_SOURCE), so it stays correct from any cwd.
+    e2b build --template "$SCRIPT_DIR/platform/e2b.toml" 2>&1 | tee -a "$LOG_FILE"
 
     log "Deploying sandbox..."
     local SANDBOX_ID
@@ -126,7 +130,8 @@ deploy_vps() {
         python3.12 -m venv venv
         source venv/bin/activate
         pip install --upgrade pip
-        pip install -r requirements.txt
+        # No requirements.txt in repo — install from pyproject (canonical: uv sync locally)
+        pip install -e ".[dev,ml,data]"
 
         # Create systemd service
         log "Creating systemd service..."
@@ -140,7 +145,7 @@ Type=exec
 User=$USER
 WorkingDirectory=$DEPLOY_DIR
 Environment=PATH=$DEPLOY_DIR/venv/bin:/usr/bin
-ExecStart=$DEPLOY_DIR/venv/bin/python -m uvicorn quant_nanggroe_ai.api.app:create_app --factory --host 0.0.0.0 --port 8000 --workers 4
+ExecStart=$DEPLOY_DIR/venv/bin/python qna.py api
 Restart=always
 RestartSec=5
 StandardOutput=journal

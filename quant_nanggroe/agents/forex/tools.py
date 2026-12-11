@@ -1,4 +1,4 @@
-"""Forex Agent Tools for Quant Nanggroe AI Trading Framework.
+"""Forex Agent Tools for Quant Nanggroe Algorithmics Trading Framework.
 
 PRODUCTION: Wired to real forex data:
 - fetch_forex_data: Uses MarketDataTool for real forex price data

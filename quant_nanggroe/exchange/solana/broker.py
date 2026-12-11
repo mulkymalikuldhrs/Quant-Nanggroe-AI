@@ -350,10 +350,15 @@ class SolanaBroker(ExchangeInterface):
                 order_type=order_type,
                 quantity=quantity,
                 price=price,
+                # Three states, not two. `unknown` means the chain never
+                # reported the outcome, and folding it into REJECTED states
+                # a fact that was not measured: the swap may still settle.
+                # Filing it as a rejection tells a position tracker the order
+                # is dead when it is simply unobserved.
                 status=(
-                    OrderStatus.FILLED
-                    if result.status == "confirmed"
-                    else OrderStatus.REJECTED
+                    OrderStatus.FILLED if result.status == "confirmed"
+                    else OrderStatus.REJECTED if result.status == "failed"
+                    else OrderStatus.PENDING
                 ),
                 filled_quantity=quantity if result.status == "confirmed" else 0.0,
                 average_fill_price=None,
@@ -366,6 +371,33 @@ class SolanaBroker(ExchangeInterface):
                 agent_name=agent_name,
                 notes=notes,
             )
+
+            # The order is live on-chain, so the stateful guards have to hear
+            # about it: without this the cooldown never starts and the position
+            # cap keeps seeing an empty book, so both pass every order.
+            #
+            # Two defects sat on this line. It read `_status`, a name the
+            # function never received or bound, so every successful swap
+            # raised NameError -- AFTER execute_swap had broadcast it. The
+            # bare `except Exception` below then re-raised that as
+            # `OrderError("Failed to place swap order")`, so the caller was
+            # told the order failed while the swap was live on-chain: capital
+            # leaves the wallet and the system reports failure.
+            #
+            # The values it compared were also not in the vocabulary
+            # `JupiterV6Client.execute_swap` produces. jupiter.py:408-418
+            # returns exactly "confirmed" / "failed" / "unknown"; "closed",
+            # "partially_closed" and "placed" cannot occur, so even with the
+            # name bound this notification could never fire.
+            #
+            # Gate on the chain's own vocabulary, and only on `confirmed` --
+            # the same value that produced OrderStatus.FILLED above. "failed"
+            # did not trade, and "unknown" means the chain never reported the
+            # outcome (jupiter.py:400-408): the swap may still settle, so
+            # telling the guards it filled would be a claim that was not
+            # measured, and so would telling them it did not.
+            if result.status == "confirmed":
+                self._guard_pipeline.on_fill(order)
 
             self._local_orders[order.id] = order
             return order

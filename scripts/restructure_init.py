@@ -4,8 +4,9 @@ Restructure Phase 1: Add missing __init__.py files and fill empty ones.
 Dhaher Labs Quant Nanggroe Hedge Fund
 """
 import os
+from pathlib import Path
 
-BASE = r"D:\repositories\Quant-Nanggroe-AI-worktree"
+BASE = str(Path(__file__).resolve().parents[1])
 
 print("=== PHASE 1: Adding missing __init__.py files ===")
 print()

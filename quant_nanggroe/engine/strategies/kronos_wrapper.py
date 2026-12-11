@@ -5,7 +5,7 @@ Provider #10 untuk Hedge Fund Pipeline
 Integrasi Kronos (AAAI 2026) sebagai signal provider:
 - Zero-shot price forecasting via hierarchical tokenization
 - Signals based on predicted price direction (OHLCV)
-- Falls back to classical momentum when model unavailable
+- FAIL-CLOSED: raises when model unavailable, never random forecast
 
 Architecture:
     OHLCV → BSQuantizer → Hierarchical Tokens → Transformer → Price Forecast → Signal
@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from quant_nanggroe.engine.strategies._df_signal_adapter import DFStrategyAdapter
 from quant_nanggroe.engine.strategies.base import Strategy
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 log = logging.getLogger('kronos')
 
@@ -45,41 +46,18 @@ if os.path.isdir(_KRONOS_DIR):
 else:
     log.info("Kronos dir %s absent — using fallback momentum mode", _KRONOS_DIR)
 
-# ─── Fallback: momentum-based signal when Kronos model not loaded ──────────────
+# ─── Fallback: REFUSED — fail-closed when Kronos model not loaded ──────────────
 class _FallbackKronosPredictor:
-    """Lightweight fallback that simulates Kronos-like signal using momentum + volatility."""
+    """Fail-closed stub: raises instead of fabricating a random forecast."""
     def __init__(self):
         self.price_cols = ['open', 'high', 'low', 'close']
-    
+
     def predict(self, df, x_timestamp, y_timestamp, pred_len=10, **kw):
-        """Generate synthetic prediction based on recent trend + volatility."""
-        c = df['close'].values
-        if len(c) < 50:
-            return pd.DataFrame(0, index=y_timestamp, columns=self.price_cols + ['volume', 'amount'])
-        
-        # Recent momentum (last 20 bars)
-        mom_short = c[-1] / c[-5] - 1 if len(c) >= 5 else 0
-        mom_med = c[-1] / c[-20] - 1 if len(c) >= 20 else 0
-        mom_long = c[-1] / c[-50] - 1 if len(c) >= 50 else 0
-        
-        # Volatility estimate
-        returns = np.diff(c) / c[:-1]
-        vol = np.std(returns[-20:]) if len(returns) >= 20 else 0.001
-        
-        # Bias: weighted momentum
-        bias = mom_short * 0.5 + mom_med * 0.3 + mom_long * 0.2
-        
-        # Generate forecast with momentum drift
-        last_close = c[-1]
-        forecast = pd.DataFrame(index=range(pred_len), columns=self.price_cols + ['volume', 'amount'])
-        forecast['close'] = last_close * (1 + bias * np.linspace(0.001, 0.01, pred_len))
-        forecast['open'] = forecast['close'] * (1 + np.random.randn(pred_len) * vol * 0.3)
-        forecast['high'] = forecast[['open', 'close']].max(axis=1) * (1 + np.abs(np.random.randn(pred_len)) * vol)
-        forecast['low'] = forecast[['open', 'close']].min(axis=1) * (1 - np.abs(np.random.randn(pred_len)) * vol)
-        forecast['volume'] = 0
-        forecast['amount'] = 0
-        forecast.index = y_timestamp
-        return forecast
+        """FAIL-CLOSED: no model → raise, never random walk."""
+        raise RuntimeError(
+            "Kronos model unavailable — refusing synthetic forecast. "
+            "Load the Kronos weights or exclude provider 'kronos'."
+        )
 
 
 @StrategyRegistry.register
@@ -101,6 +79,7 @@ class KronosSignalProvider(DFStrategyAdapter, Strategy):
         ensemble_count: Jumlah sample untuk averaging
         fallback_momentum: Gunakan momentum fallback jika model tak tersedia
     """
+    required_indicators = ["close", "volume"]
     name = "kronos"
     description = "Kronos Financial Foundation Model — Provider #10 (AAAI 2026)"
     
@@ -149,14 +128,11 @@ class KronosSignalProvider(DFStrategyAdapter, Strategy):
                 )
                 log.info(f"✅ Kronos model loaded: {self.model_name}")
             except Exception as e:
-                log.warning(f"Kronos load failed ({e}) — using fallback")
-                if self.fallback_momentum:
-                    self._predictor = _FallbackKronosPredictor()
-                else:
-                    self._predictor = None
-        elif self.fallback_momentum:
-            log.info("Using Kronos fallback predictor (momentum-based)")
-            self._predictor = _FallbackKronosPredictor()
+                log.error(f"Kronos load failed ({e}) — predictor unavailable (fail-closed)")
+                self._predictor = None
+        else:
+            log.error("Kronos model absent — predictor unavailable (fail-closed, no momentum fallback)")
+            self._predictor = None
     
     def generate_signals(self, df):
         """
@@ -245,6 +221,7 @@ class KronosEnsembleStrategy(DFStrategyAdapter, Strategy):
     Kronos Ensemble — Multi-timeframe Kronos signals + momentum confirmation.
     Menggabungkan Kronos forecast dengan teknikal konfirmasi untuk sinyal lebih akurat.
     """
+    required_indicators = ["close", "high", "low"]
     name = "kronos_ensemble"
     description = "Kronos Ensemble: Kronos forecast + trend + volatility filter"
     
@@ -305,46 +282,43 @@ class KronosEnsembleStrategy(DFStrategyAdapter, Strategy):
         
         return df
 
+    def check_take_profit(self, entry_price: float, current_price: float, side: str = "LONG") -> bool:
+        """Check if take profit target is reached."""
+        if side == "LONG":
+            return current_price >= entry_price * (1 + self.take_profit_pct / 100)
+        return current_price <= entry_price * (1 - self.take_profit_pct / 100)
+
+    def check_stop_loss(self, entry_price: float, current_price: float, side: str = "LONG") -> bool:
+        """Check if stop loss is triggered."""
+        if side == "LONG":
+            return current_price <= entry_price * (1 - self.stop_loss_pct / 100)
+        return current_price >= entry_price * (1 + self.stop_loss_pct / 100)
+
+    def calculate_exit_price(self, entry_price: float, side: str = "LONG", 
+                              target: str = "take_profit") -> float:
+        """Calculate exit price based on strategy type."""
+        pct = self.take_profit_pct if target == "take_profit" else self.stop_loss_pct
+        if side == "LONG":
+            return entry_price * (1 + pct / 100) if target == "take_profit" else entry_price * (1 - pct / 100)
+        return entry_price * (1 - pct / 100) if target == "take_profit" else entry_price * (1 + pct / 100)
+
+    def trailing_stop_update(self, entry_price: float, current_price: float, 
+                              trailing_pct: float = 1.0) -> float:
+        """Update trailing stop price."""
+        if current_price > entry_price:
+            return current_price * (1 - trailing_pct / 100)
+        return entry_price * (1 - trailing_pct / 100)
+
+    def dynamic_position_exit(self, position: dict, market_volatility: float) -> str:
+        """Determine exit decision based on market conditions."""
+        if market_volatility > self.max_volatility:
+            return "EXIT_IMMEDIATE"
+        if position.get("pnl_pct", 0) > self.take_profit_pct:
+            return "EXIT_TAKE_PROFIT"
+        if position.get("pnl_pct", 0) < -self.stop_loss_pct:
+            return "EXIT_STOP_LOSS"
+        return "HOLD"
+
+
 
 # ─── Test / Backtest ───────────────────────────────────────────────────────────
-if __name__ == '__main__':
-    logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s')
-    
-    print("=== Kronos Wrapper Test ===\n")
-    
-    # Generate dummy OHLCV data
-    np.random.seed(42)
-    n = 1000
-    dates = pd.date_range('2025-01-01', periods=n, freq='15min')
-    
-    price = 100.0
-    prices = []
-    for _ in range(n):
-        price += np.random.randn() * 0.1
-        prices.append(price)
-    
-    df = pd.DataFrame({
-        'open': prices,
-        'high': np.array(prices) + np.abs(np.random.randn(n) * 0.15),
-        'low': np.array(prices) - np.abs(np.random.randn(n) * 0.15),
-        'close': np.array(prices) + np.random.randn(n) * 0.05,
-        'volume': np.abs(np.random.randn(n) * 100 + 1000),
-    }, index=dates)
-    df['high'] = df[['open', 'close', 'high']].max(axis=1)
-    df['low'] = df[['open', 'close', 'low']].min(axis=1)
-    
-    # Test KronosSignalProvider
-    strat = KronosSignalProvider(lookback=200, pred_len=5)
-    result = strat.generate_signals(df)
-    signals = result['entry'].value_counts()
-    print(f"KronosSignalProvider signals: {signals.to_dict()}")
-    print(f"  Total bars: {len(result)}, signals: {(result['entry'] != 0).sum()}")
-    
-    # Test KronosEnsembleStrategy
-    strat2 = KronosEnsembleStrategy(lookback=200, pred_len=5)
-    result2 = strat2.generate_signals(df)
-    signals2 = result2['entry'].value_counts()
-    print(f"\nKronosEnsembleStrategy signals: {signals2.to_dict()}")
-    print(f"  Total bars: {len(result2)}, signals: {(result2['entry'] != 0).sum()}")
-    
-    print("\n✅ Kronos Wrapper ready")

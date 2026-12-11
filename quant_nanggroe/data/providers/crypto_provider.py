@@ -1,5 +1,5 @@
 """
-Crypto Market Data Provider for Quant Nanggroe AI Trading Framework.
+Crypto Market Data Provider for Quant Nanggroe Algorithmics Trading Framework.
 
 Aggregates OHLCV data from Bybit, OKX, and Kraken via CCXT with
 automatic failover, rate limiting, and exponential-backoff retry.

@@ -1,5 +1,5 @@
 """
-Risk Agent Tools for Quant Nanggroe AI Trading Framework.
+Risk Agent Tools for Quant Nanggroe Algorithmics Trading Framework.
 
 PRODUCTION: Wired to real risk engine components:
 - compute_var: Uses VaRCalculator from engine.risk.var for real parametric/historical/MC VaR
@@ -34,6 +34,7 @@ from quant_nanggroe.agents.state import (
     MAX_POSITION_SIZE_PCT,
     MAX_WEEKLY_LOSS,
 )
+from quant_nanggroe.engine.risk.kill_switch import level_for_reason
 
 logger = logging.getLogger(__name__)
 
@@ -115,7 +116,10 @@ def compute_var(
 
     PRODUCTION: Uses VaRCalculator from engine.risk.var for real
     parametric/historical/Monte Carlo VaR calculations.
-    Falls back to in-file calculation if engine unavailable.
+    FAIL-CLOSED: VaRCalculator requires real portfolio returns, which this
+    tool does not receive — the engine path is disabled (no synthetic
+    sampling). Uses deterministic in-file parametric math from the
+    caller-supplied daily_volatility instead.
 
     Args:
         portfolio_value: Total portfolio value in USD
@@ -126,37 +130,10 @@ def compute_var(
     Returns:
         JSON string with VaR calculation
     """
-    # PRODUCTION: Wired to real engine — try VaRCalculator
-    var_calc = _get_var_calculator()
-    if var_calc is not None:
-        try:
-            import numpy as np
-            # Generate synthetic returns for the VaR calculator
-            # In production, real portfolio returns would be used
-            np.random.seed(42)
-            returns = np.random.normal(0, daily_volatility, 252)
-            var_result = var_calc.calculate(
-                returns=returns,
-                confidence_level=confidence_level,
-                method="parametric",
-                portfolio_value=portfolio_value,
-            )
-            return json.dumps({  # PRODUCTION: Wired to real engine
-                "portfolio_value": portfolio_value,
-                "confidence_level": confidence_level,
-                "holding_period_days": holding_period_days,
-                "daily_volatility": daily_volatility,
-                "var_amount": round(abs(var_result.var_value) * portfolio_value, 2),
-                "var_pct": round(abs(var_result.var_value) * 100, 4),
-                "cvar_amount": round(abs(var_result.cvar_value) * portfolio_value, 2),
-                "cvar_pct": round(abs(var_result.cvar_value) * 100, 4),
-                "method": var_result.method,
-                "timestamp": datetime.now().isoformat(),
-                "_source": "VaRCalculator",
-            }, indent=2)
-        except Exception as exc:
-            logger.error("VaRCalculator failed: %s", exc)
-            # Fall through to in-file calculation
+    # FAIL-CLOSED: VaRCalculator needs real portfolio returns; this tool has
+    # none. Synthetic sampling (np.random.normal) is refused — use the
+    # deterministic in-file parametric calculation below.
+    # (Engine path intentionally disabled; see above.)
 
     # In-file calculation (real math, not mock)
     z_scores = {0.90: 1.282, 0.95: 1.645, 0.99: 2.326}
@@ -189,7 +166,8 @@ def compute_cvar(
     Compute Conditional Value at Risk (CVaR / Expected Shortfall).
 
     PRODUCTION: Uses VaRCalculator from engine.risk.var for real CVaR.
-    Falls back to in-file calculation if engine unavailable.
+    FAIL-CLOSED: engine path disabled (no real returns available, synthetic
+    sampling refused). Uses deterministic in-file calculation below.
 
     Args:
         portfolio_value: Total portfolio value in USD
@@ -199,33 +177,10 @@ def compute_cvar(
     Returns:
         JSON string with CVaR calculation
     """
-    # PRODUCTION: Wired to real engine — try VaRCalculator
-    var_calc = _get_var_calculator()
-    if var_calc is not None:
-        try:
-            import numpy as np
-            np.random.seed(42)
-            returns = np.random.normal(0, daily_volatility, 252)
-            var_result = var_calc.calculate(
-                returns=returns,
-                confidence_level=confidence_level,
-                method="parametric",
-                portfolio_value=portfolio_value,
-            )
-            return json.dumps({  # PRODUCTION: Wired to real engine
-                "portfolio_value": portfolio_value,
-                "confidence_level": confidence_level,
-                "daily_volatility": daily_volatility,
-                "var_amount": round(abs(var_result.var_value) * portfolio_value, 2),
-                "cvar_amount": round(abs(var_result.cvar_value) * portfolio_value, 2),
-                "cvar_pct": round(abs(var_result.cvar_value) * 100, 4),
-                "interpretation": f"Expected loss beyond VaR at {confidence_level*100}% confidence",
-                "method": var_result.method,
-                "timestamp": datetime.now().isoformat(),
-                "_source": "VaRCalculator",
-            }, indent=2)
-        except Exception as exc:
-            logger.error("VaRCalculator CVaR failed: %s", exc)
+    # FAIL-CLOSED: VaRCalculator needs real portfolio returns; this tool has
+    # none. Synthetic sampling (np.random.normal) is refused — use the
+    # deterministic in-file calculation below.
+    # (Engine path intentionally disabled; see above.)
 
     # In-file calculation (real math, not mock)
     z_scores = {0.90: 1.282, 0.95: 1.645, 0.99: 2.326}
@@ -444,7 +399,30 @@ def kill_switch(
                 auto_reason = "AUTO_WEEKLY_LIMIT"
 
             if action == "activate" or should_auto_trigger:
-                result = ks.activate(reason=auto_reason)
+                # Pass the level explicitly. `activate(reason=...)` with no
+                # level did not merely under-classify the halt — it raised a
+                # pydantic ValidationError part way through activation, AFTER
+                # `_status`/`_current_level` were mutated and BEFORE
+                # `_flush()`, so no halt reached the shared state file and a
+                # fresh process read `can_trade() == True` while this one
+                # reported an active switch. (`can_trade()` itself still
+                # returned False correctly — the `and` short-circuits on
+                # `_status`; it was `status()`/`stats` reading
+                # `_current_level.value` that raised.) Classify through the
+                # canonical mapping so the recorded level matches the breach
+                # that caused it.
+                result = ks.activate(
+                    level=level_for_reason(auto_reason),
+                    reason=auto_reason,
+                    auto_activated=should_auto_trigger,
+                )
+                # activate() returns a KillSwitchEvent (a pydantic model), not
+                # a dict: `.update()` on it raised AttributeError, which the
+                # broad `except` below swallowed into the in-file fallback.
+                # So every activation through this tool reported
+                # `_source: in_file_calculation` — claiming a halt from the
+                # fallback while the real switch had recorded none.
+                result = json.loads(result.model_dump_json())
                 result.update({
                     "daily_pnl_pct": daily_pnl_pct,
                     "weekly_pnl_pct": weekly_pnl_pct,

@@ -70,7 +70,7 @@ class PairsTradeStrategy(Strategy):
                 return self._hold("Insufficient pair data")
 
             # Run legacy PairsTrade analysis
-            from quant_nanggroe.strategies.pairs_trade import PairsTrade
+            from quant_nanggroe.engine.strategies.pairs_trade import PairsTrade
 
             pt = PairsTrade(
                 lookback=self._parameters.get("lookback", 60),

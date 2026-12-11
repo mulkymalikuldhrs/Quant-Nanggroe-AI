@@ -19,6 +19,14 @@ import {
   CheckCircle,
   RefreshCw,
 } from "lucide-react";
+// GET /api/security/events returns {events, total, source}, not a bare array,
+// and GET /api/security/status returns {kill_switch_active, level, status,
+// reason, total_activations, source} (security.py:57-71) — no sandbox state at
+// all. Both shapes are now declared truthfully in lib/api-client.ts, so this
+// page no longer has to re-declare and defensively re-derive them. The old
+// SecurityStatus interface claimed sandboxRunning / permissions / activeRules,
+// none of which exist on the wire; reading them produced a permanent
+// "12 permissions / 4 active rules / Sandbox Stopped".
 
 function SecurityContent() {
   const [events, setEvents] = useState<SecurityEvent[]>([]);
@@ -32,11 +40,11 @@ function SecurityContent() {
     setError(null);
     setBackendUnavailable(false);
     try {
-      const [evts, st] = await Promise.all([
+      const [audit, st] = await Promise.all([
         securityApi.getEvents(),
         securityApi.getStatus(),
       ]);
-      setEvents(evts);
+      setEvents(Array.isArray(audit.events) ? audit.events : []);
       setStatus(st);
     } catch {
       setEvents([]);
@@ -80,20 +88,48 @@ function SecurityContent() {
     <div className="space-y-4 animate-slide-up">
       {/* Header */}
       <div>
-        <h1 className="text-xl font-bold text-white flex items-center gap-2">
+        <h2 className="text-xl font-bold text-white flex items-center gap-2">
           <Shield className="w-5 h-5 text-cyan-400" />
           Security & Audit
-        </h1>
-        <p className="text-sm text-white/40 mt-0.5">
-          {status?.activeRules || 0} active rules &bull; Sandbox: {status?.sandboxRunning ? "Running" : "Stopped"}
-        </p>
+        </h2>
+        {/* Backend /api/security/status (security.py:57-71) returns
+            {kill_switch_active, level, status, reason, total_activations, source}.
+            It carries no sandbox state at all, so naming a sandbox here would be
+            asserting a runtime environment nobody reports. */}
+      <p className="text-sm text-white/40 mt-0.5">
+     Kill switch: {status?.status ?? "—"}
+     {/* `level` was already in the payload (security.py:66) and named in the
+          comment directly above, then dropped on the floor: level_1 and
+          level_3 rendered an identical line. It is reported only when the
+ backend actually sent a non-empty one. */}
+        {status?.level && status.level !== "none"
+    ? ` · level ${status.level}`
+  : ""}
+      {status?.reason ? ` — ${status.reason}` : ""}
+        {" • "}Active rules: —{" "}(not reported by /api/security/status)
+      </p>
       </div>
 
       {/* Summary Cards */}
       <div className="grid grid-cols-3 gap-3">
-        <StatusCard title="Info Events" value={infoCount} variant="info" />
-        <StatusCard title="Warnings" value={warningCount} variant={warningCount > 0 ? "warning" : "success"} />
-        <StatusCard title="Critical" value={criticalCount} variant={criticalCount > 0 ? "danger" : "success"} />
+        {/* A failed fetch yields no measurement, so these must not read "0" —
+            an unreadable audit log is not a clean one. Each card falls back to
+            "—" and drops the success variant when the events call failed. */}
+        <StatusCard
+          title="Info Events"
+          value={backendUnavailable ? "—" : infoCount}
+          variant="info"
+        />
+        <StatusCard
+          title="Warnings"
+          value={backendUnavailable ? "—" : warningCount}
+          variant={backendUnavailable ? "info" : warningCount > 0 ? "warning" : "success"}
+        />
+        <StatusCard
+          title="Critical"
+          value={backendUnavailable ? "—" : criticalCount}
+          variant={backendUnavailable ? "info" : criticalCount > 0 ? "danger" : "success"}
+        />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -131,55 +167,72 @@ function SecurityContent() {
 
         {/* Sandbox & Permissions */}
         <div className="space-y-4">
-          <ChartCard title="Sandbox Status" subtitle="Isolated execution environments">
+          <ChartCard
+            title="Sandbox Status"
+            subtitle="Isolated execution environments — not instrumented"
+          >
+            {/* F5: the previous Docker/WASM rows (with a green "running" badge and
+                invented CPU/memory percentages) and the permission/rule counts
+                were literals. No endpoint reports sandbox processes, their
+                resource usage, a permission count, or a rule count, so nothing
+                here is a measurement. Each row says which field would be needed. */}
             <div className="space-y-3">
               {[
-                { name: "Docker Sandbox", status: "running", cpu: 34, memory: 52 },
-                { name: "WASM Sandbox", status: "idle", cpu: 0, memory: 8 },
+                { name: "Docker Sandbox", need: "a sandbox status field plus per-process CPU/memory from a runtime telemetry endpoint" },
+                { name: "WASM Sandbox", need: "a sandbox status field plus per-process CPU/memory from a runtime telemetry endpoint" },
               ].map((sb) => (
                 <div key={sb.name} className="p-3 rounded-lg bg-white/[0.02] border border-white/5">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-white/70 text-xs font-medium">{sb.name}</span>
-                    <Badge variant={sb.status === "running" ? "success" : "info"} className="text-[10px]">{sb.status}</Badge>
+                    <Badge variant="info" className="text-[10px]">Not measured</Badge>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <span className="text-[10px] text-white/30">CPU: <span className="text-xs text-cyan-400">{sb.cpu}%</span></span>
-                    <span className="text-[10px] text-white/30">Memory: <span className="text-xs text-purple-400">{sb.memory}%</span></span>
+                    <span className="text-[10px] text-white/30">CPU: <span className="text-xs text-white/50">—</span></span>
+                    <span className="text-[10px] text-white/30">Memory: <span className="text-xs text-white/50">—</span></span>
                   </div>
+                  <p className="text-[10px] text-white/20 mt-1.5">
+                    Not reported — would require {sb.need}.
+                  </p>
                 </div>
               ))}
               <div className="p-3 rounded-lg bg-white/[0.02] border border-white/5 flex items-center justify-between">
                 <span className="text-xs text-white/50">Permissions</span>
-                <span className="text-xs font-mono text-white/70">{status?.permissions || 12}</span>
+                <span className="text-xs font-mono text-white/70">—</span>
               </div>
+              <p className="text-[10px] text-white/20">
+                Not reported — /api/security/status (security.py:57-71) returns
+                kill-switch state only; a granted-permission count would have to
+                come from a permission registry it does not carry.
+              </p>
               <div className="p-3 rounded-lg bg-white/[0.02] border border-white/5 flex items-center justify-between">
                 <span className="text-xs text-white/50">Active Rules</span>
-                <span className="text-xs font-mono text-white/70">{status?.activeRules || 4}</span>
+                <span className="text-xs font-mono text-white/70">—</span>
               </div>
+              <p className="text-[10px] text-white/20">
+                Not reported — a count of enabled rules would require a rules
+                listing; /api/security/status carries no rule inventory.
+              </p>
             </div>
           </ChartCard>
 
-          <ChartCard title="Permission Rules" subtitle="Sandbox permissions">
-            <div className="space-y-2">
-              {[
-                { rule: "shell_execution", scope: "executor", action: "grant" },
-                { rule: "file_write_etc", scope: "all", action: "deny" },
-                { rule: "docker_management", scope: "colony", action: "grant" },
-                { rule: "network_access", scope: "browser", action: "grant" },
-              ].map((p) => (
-                <div key={p.rule} className="flex items-center justify-between p-2 rounded-lg bg-white/[0.02] hover:bg-white/[0.04] transition-colors">
-                  <div>
-                    <span className="text-white/50 text-xs font-mono">{p.rule}</span>
-                    <span className="text-[9px] text-white/20 ml-2">({p.scope})</span>
-                  </div>
-                  {p.action === "grant" ? (
-                    <Badge variant="success" className="text-[9px]">GRANT</Badge>
-                  ) : (
-                    <Badge variant="danger" className="text-[9px]">DENY</Badge>
-                  )}
-                </div>
-              ))}
-            </div>
+          <ChartCard
+            title="Permission Rules"
+            subtitle="Sandbox permissions — not instrumented"
+          >
+            {/* The GRANT/DENY table was a hardcoded literal, not a policy read
+                from anywhere: it asserted that shell execution and network access
+                are granted to the executor and browser, and that the engine
+                cannot write /etc, with no policy file behind it. Displaying a
+                permission grant that was never read is worse than showing none,
+                so this names the missing source instead. */}
+            <p className="text-xs text-white/35 leading-relaxed border border-dashed border-white/10 rounded-lg px-3 py-3">
+              Not measured. No endpoint returns a permission policy, so no rule
+              can be shown as granted or denied. The engine&apos;s permission gate
+              would need to expose its active rules (e.g. a
+              <span className="font-mono"> GET /api/security/permissions</span>{" "}
+              returning each rule, its scope, and its effective action) before any
+              GRANT or DENY shown here would be a fact rather than a guess.
+            </p>
           </ChartCard>
         </div>
       </div>

@@ -70,7 +70,7 @@ import { useWebSocket, useRealtimeData } from "../websocket";
 // if the name is not in scope. We use Object.defineProperty on globalThis
 // with configurable:true to properly register the global.
 
-let mockInstances: any[] = [];
+let mockInstances: MockWebSocket[] = [];
 
 class MockWebSocket {
   url: string;
@@ -131,7 +131,7 @@ afterEach(() => {
     cleanup();
   }
   reactCleanups.clear();
-  delete (globalThis as any).WebSocket;
+  delete (globalThis as unknown as Record<string, unknown>).WebSocket;
   vi.clearAllMocks();
 });
 
@@ -139,36 +139,52 @@ afterEach(() => {
 //  WSMessage Type
 // ═════════════════════════════════════════════════════════════════════
 
+// Payloads below are copied verbatim from quant_nanggroe/api/routes/ws.py
+// (_get_regime:263, _get_risk:344-348, _get_portfolio:363-367). They are the
+// contract; if a declared field drifts from these names, these must fail.
 describe("WSMessage interface", () => {
   it("supports price message shape", () => {
     const msg: WSMessage = {
-      price: { BTC: { price: 65000, change_24h: 2.5 } },
+      price: { BTC: { price: 65000, change_24h: 2.5, volume: 10 } },
     };
     expect(msg.price?.BTC.price).toBe(65000);
     expect(msg.price?.BTC.change_24h).toBe(2.5);
   });
 
-  it("supports regime message shape", () => {
+  it("supports the regime shape ws.py actually sends", () => {
     const msg: WSMessage = {
-      regime: { market: "bullish", confidence: 0.85 },
+      regime: { market: "bullish", regime_score: 0.75, available: true },
     };
     expect(msg.regime?.market).toBe("bullish");
-    expect(msg.regime?.confidence).toBe(0.85);
+    expect(msg.regime?.regime_score).toBe(0.75);
+    expect(msg.regime?.available).toBe(true);
   });
 
-  it("supports risk message shape", () => {
+  it("carries regime.available=false for an unmeasured regime", () => {
+    // ws.py:241 is fail-closed: no source answered, yet the server still sends
+    // market:"neutral". available is what stops that reading as a measurement.
     const msg: WSMessage = {
-      risk: { var_95: -5000, drawdown: -2.1, kill_switch: true },
+      regime: { market: "neutral", regime_score: 0.5, available: false },
     };
-    expect(msg.risk?.var_95).toBe(-5000);
-    expect(msg.risk?.kill_switch).toBe(true);
+    expect(msg.regime?.available).toBe(false);
   });
 
-  it("supports portfolio message shape", () => {
+  it("supports the risk shape ws.py actually sends", () => {
     const msg: WSMessage = {
-      portfolio: { total_value: 1000000, daily_pnl: 15000, positions: 7 },
+      risk: { kill_switch_active: true, daily_pnl: -12.5, drawdown: 0.021 },
+    };
+    expect(msg.risk?.kill_switch_active).toBe(true);
+    expect(msg.risk?.daily_pnl).toBe(-12.5);
+    expect(msg.risk?.drawdown).toBe(0.021);
+  });
+
+  it("supports the portfolio shape ws.py actually sends", () => {
+    const msg: WSMessage = {
+      portfolio: { total_value: 1000000, position_count: 7, unrealized_pnl: 15000 },
     };
     expect(msg.portfolio?.total_value).toBe(1000000);
+    expect(msg.portfolio?.position_count).toBe(7);
+    expect(msg.portfolio?.unrealized_pnl).toBe(15000);
   });
 
   it("supports type field", () => {
@@ -196,10 +212,10 @@ describe("WSSubscription interface", () => {
   it("creates valid subscription", () => {
     const sub: WSSubscription = {
       channels: ["price", "regime"],
-      symbols: ["BTC/USDT", "ETH/USDT"],
+      symbols: ["EURUSD.vx", "XAUUSD.vx"],
     };
     expect(sub.channels).toContain("price");
-    expect(sub.symbols).toContain("BTC/USDT");
+    expect(sub.symbols).toContain("EURUSD.vx");
   });
 });
 
@@ -269,8 +285,17 @@ describe("useWebSocket — messages", () => {
     const onMessage = vi.fn();
     useWebSocket("ws://localhost:8000/ws", { onMessage });
     mockInstances[0]._triggerOpen();
+    mockInstances[0]._triggerMessage(JSON.stringify({ type: "price", symbol: "EURUSD" }));
+    expect(onMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "price" }));
+  });
+
+  it("answers server ping with pong and does not forward it", () => {
+    const onMessage = vi.fn();
+    useWebSocket("ws://localhost:8000/ws", { onMessage });
+    mockInstances[0]._triggerOpen();
     mockInstances[0]._triggerMessage(JSON.stringify({ type: "ping" }));
-    expect(onMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "ping" }));
+    expect(onMessage).not.toHaveBeenCalled();
+    expect(mockInstances[0].send).toHaveBeenCalledWith(JSON.stringify({ action: "pong" }));
   });
 
   it("ignores non-JSON messages gracefully", () => {
@@ -285,8 +310,8 @@ describe("useWebSocket — messages", () => {
     const onMessage = vi.fn();
     useWebSocket("ws://localhost:8000/ws", { onMessage });
     mockInstances[0]._triggerOpen();
-    mockInstances[0]._triggerMessage(JSON.stringify({ type: "ping" }));
-    mockInstances[0]._triggerMessage(JSON.stringify({ type: "pong" }));
+    mockInstances[0]._triggerMessage(JSON.stringify({ type: "price" }));
+    mockInstances[0]._triggerMessage(JSON.stringify({ type: "risk" }));
     expect(onMessage).toHaveBeenCalledTimes(2);
   });
 });
@@ -313,7 +338,7 @@ describe("useWebSocket — send / subscribe / unsubscribe / ping", () => {
       JSON.stringify({
         action: "subscribe",
         channels: ["price", "regime"],
-        symbols: ["BTC/USDT"],
+        symbols: ["EURUSD.vx", "XAUUSD.vx"],
       }),
     );
   });
@@ -395,7 +420,7 @@ describe("useWebSocket — reconnection", () => {
 
 describe("useWebSocket — errors", () => {
   it("handles constructor exception without crashing", () => {
-    (globalThis as any).WebSocket = vi.fn(() => {
+    (globalThis as unknown as Record<string, unknown>).WebSocket = vi.fn(() => {
       throw new Error("Invalid URL");
     });
     const ws = useWebSocket("invalid-url");

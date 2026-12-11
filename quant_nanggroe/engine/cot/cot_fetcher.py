@@ -31,6 +31,118 @@ COT_CACHE_DIR = Path("data/cot_cache")
 COT_CACHE_FILE = "cot_legacy_fut.parquet"
 COT_CACHE_PATH = COT_CACHE_DIR / COT_CACHE_FILE
 
+# ══════════════════════════════════════════════════════════════════════
+#  Exact CFTC market names (legacy futures-only report)
+# ══════════════════════════════════════════════════════════════════════
+# The CFTC "Market and Exchange Names" field is a full string like
+# "GOLD - COMMODITY EXCHANGE INC." - never the bare word "GOLD". Several markets
+# were also renamed over time ("10 YEAR US TREASURY NOTE" is now
+# "UST 10Y NOTE - CHICAGO BOARD OF TRADE"), so a substring lookup for those
+# symbols silently matches NOTHING.
+#
+# Why this table exists (measured 2026-10-05, cache as-of 2026-09-29):
+# matching the short keys as SUBSTRINGS unioned 2-4 unrelated row sets per
+# symbol. "GOLD" also pulled in 'GOLD -1 TROY OUNCE - COINBASE DERIVATIVES,
+# LLC' and 'PAX GOLD PERP STYLE - COINBASE DERIVATIVES, LLC'; "EURO FX" also
+# pulled in the EUR/GBP and EUR/JPY XRATE cross-rate markets. The CFTC lists
+# markets alphabetically, so that union put the real 'GOLD - COMMODITY
+# EXCHANGE INC.' LAST - meaning .iloc[-1] (used by _evaluate_inner and
+# get_cot_params_for_engine) could address a different contract than the one
+# named, and a weekly change then compared one market against ITSELF and read
+# exactly 0.0. A failure that renders as perfect stability.
+CFTC_LEGACY_EXACT_NAMES: dict[str, str] = {
+    # Precious metals
+    "GOLD": "GOLD - COMMODITY EXCHANGE INC.",
+    "SILVER": "SILVER - COMMODITY EXCHANGE INC.",
+    "PLATINUM": "PLATINUM - NEW YORK MERCANTILE EXCHANGE",
+    "PALLADIUM": "PALLADIUM - NEW YORK MERCANTILE EXCHANGE",
+    # FX - the plain legs only, never the XRATE cross-rate markets
+    "EURO FX": "EURO FX - CHICAGO MERCANTILE EXCHANGE",
+    "BRITISH POUND": "BRITISH POUND - CHICAGO MERCANTILE EXCHANGE",
+    "JAPANESE YEN": "JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE",
+    "SWISS FRANC": "SWISS FRANC - CHICAGO MERCANTILE EXCHANGE",
+    "AUSTRALIAN DOLLAR": "AUSTRALIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "CANADIAN DOLLAR": "CANADIAN DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "NEW ZEALAND DOLLAR": "NEW ZEALAND DOLLAR - CHICAGO MERCANTILE EXCHANGE",
+    "MEXICAN PESO": "MEXICAN PESO - CHICAGO MERCANTILE EXCHANGE",
+    # Rates / bonds
+    "10 YEAR US TREASURY NOTE": "UST 10Y NOTE - CHICAGO BOARD OF TRADE",
+    "5 YEAR US TREASURY NOTE": "UST 5Y NOTE - CHICAGO BOARD OF TRADE",
+    "2 YEAR US TREASURY NOTE": "UST 2Y NOTE - CHICAGO BOARD OF TRADE",
+    "30 YEAR US TREASURY BOND": "UST BOND - CHICAGO BOARD OF TRADE",
+    "US TREASURY BOND": "UST BOND - CHICAGO BOARD OF TRADE",
+    # Equity indices — measured against data/cot_cache/cot_legacy_fut.csv
+    # (cache as-of 2026-12-04). NOTE: parquet only has 3 years of history.
+    # "NZD" and "US DOLLAR INDEX" are absent from the current cache. When the
+    # fetcher restores them they resolve via the substring fallback.
+    "S&P 500 STOCK INDEX": "E-MINI S&P 500 - CHICAGO MERCANTILE EXCHANGE",
+    "NASDAQ STOCK INDEX": "NASDAQ-100 Consolidated - CHICAGO MERCANTILE EXCHANGE",
+    "DOW JONES STOCK INDEX": "DOW JONES U.S. REAL ESTATE IDX - CHICAGO BOARD OF TRADE",
+    "RUSSELL 2000": "MICRO E-MINI RUSSELL 2000 INDX - CHICAGO MERCANTILE EXCHANGE",
+    # Energy — NYMEX renamed HEATING OIL to NY HARBOR ULSD; NATURAL GAS (the
+    # NYMEX contract) is listed as "NATURAL GAS - NEW YORK MERCANTILE EXCHANGE"
+    # but E-MINI NATURAL GAS also exists, so the substring alone is ambiguous.
+    "WTI CRUDE OIL": "CRUDE OIL, LIGHT SWEET - NEW YORK MERCANTILE EXCHANGE",
+    "NATURAL GAS": "E-MINI NATURAL GAS - NEW YORK MERCANTILE EXCHANGE",
+    "HEATING OIL": "NY HARBOR ULSD - NEW YORK MERCANTILE EXCHANGE",
+    "RBOB GASOLINE": "GASOLINE RBOB - NEW YORK MERCANTILE EXCHANGE",
+    # Agriculture — CFTC lists grain variants; pick the primary CBOT contract.
+    "WHEAT": "WHEAT-SRW - CHICAGO BOARD OF TRADE",
+    "CORN": "CORN - CHICAGO BOARD OF TRADE",
+    "SOYBEAN": "SOYBEANS - CHICAGO BOARD OF TRADE",
+    "COFFEE": "COFFEE C - ICE FUTURES U.S.",
+    "SUGAR": "SUGAR NO. 11 - ICE FUTURES U.S.",
+    "COTTON": "COTTON NO. 2 - ICE FUTURES U.S.",
+    # Crypto (CME)
+    "BITCOIN": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
+}
+
+
+def resolve_market_name(names: "pd.Index", market_name: str) -> "Optional[str]":
+    """Resolve a short market key to EXACTLY ONE CFTC market name.
+
+    Preference order:
+      1. Exact match against ``CFTC_LEGACY_EXACT_NAMES``.
+      2. Case-insensitive exact match on the full column value.
+      3. Unique case-insensitive substring match.
+
+    Returns None when the key is absent, or when a substring match would be
+    AMBIGUOUS (more than one market). Ambiguity returns None rather than
+    picking one: a union or an arbitrary pick is how a weekly delta silently
+    compares two different contracts, or one contract against itself.
+
+    Args:
+        names: The distinct "Market and Exchange Names" values in the cache.
+        market_name: Short key, e.g. "GOLD" or "EURO FX".
+
+    Returns:
+        The single matching market name, or None if absent/ambiguous.
+    """
+    exact = CFTC_LEGACY_EXACT_NAMES.get(market_name)
+    if exact is not None and exact in set(names):
+        return exact
+
+    upper = market_name.upper()
+    exact_ci = [n for n in names if str(n).upper() == upper]
+    if len(exact_ci) == 1:
+        return exact_ci[0]
+    if len(exact_ci) > 1:
+        logger.warning("COT: ambiguous exact market name '%s' (%d hits)", market_name, len(exact_ci))
+        return None
+
+    partial = [n for n in names if upper in str(n).upper()]
+    if len(partial) == 1:
+        return partial[0]
+    if len(partial) > 1:
+        logger.warning(
+            "COT: '%s' matches %d markets, refusing to guess: %s",
+            market_name, len(partial), sorted(partial)[:5],
+        )
+        return None
+    logger.warning("COT: no market matches '%s'", market_name)
+    return None
+
+
 # ET = UTC-5 (standard) / UTC-4 (daylight). COT releases Friday 5:30 PM ET.
 # Friday 5:30 PM ET = Saturday 0:30 UTC (simplified: check on Saturday)
 # For simplicity, we define "Friday threshold" as Saturday 00:00 UTC.
@@ -217,10 +329,19 @@ class COTFetcher:
             logger.warning("COT data not loaded — call fetch() first")
             return pd.DataFrame()
 
-        mask = self._data["Market and Exchange Names"].str.contains(
-            market_name, case=False, na=False
+        # Resolve to exactly ONE market first. A substring union mixes
+        # unrelated contracts (Coinbase gold perps, FX cross-rates) into one
+        # frame, which corrupts every per-week delta computed from it.
+        resolved = resolve_market_name(
+            self._data["Market and Exchange Names"].dropna().unique(), market_name
         )
-        result = self._data[mask].copy()
+        if resolved is None:
+            logger.warning("COT: no data for market '%s'", market_name)
+            return pd.DataFrame()
+
+        result = self._data[
+            self._data["Market and Exchange Names"] == resolved
+        ].copy()
         if result.empty:
             logger.warning("COT: no data for market '%s'", market_name)
             return pd.DataFrame()

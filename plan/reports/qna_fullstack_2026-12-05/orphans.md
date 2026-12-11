@@ -1,0 +1,772 @@
+# Orphan / unwired inventory
+
+Generated: 2026-12-04T20:38:35.159587+00:00
+
+Every file the audit could not tie to a runtime path is listed here with the reason code. `STATIC_ORPHAN` means no first-party module imports it; `STATIC_UNREACHABLE` means it has importers but no path from an entry point. Neither is proof the file is dead - dynamic imports, plugin loaders, CLI use and reflective registries must be traced before deletion. This file records visibility, not a deletion mandate.
+
+## STATIC_ORPHAN (321)
+
+- `config/__init__.py` — stage=other, reach=unreachable, importers=0
+- `conftest.py` — stage=other, reach=unreachable, importers=0
+- `fedwatch/__init__.py` — stage=other, reach=unreachable, importers=0
+- `fedwatch/fedwatch_simple.py` — stage=other, reach=unreachable, importers=0
+- `gui/__init__.py` — stage=other, reach=unreachable, importers=0
+- `gui/screens/__init__.py` — stage=other, reach=unreachable, importers=0
+- `gui/screens/activity.py` — stage=other, reach=unreachable, importers=0
+- `gui/screens/intelligence.py` — stage=other, reach=unreachable, importers=0
+- `gui/screens/operations.py` — stage=other, reach=unreachable, importers=0
+- `gui/screens/portfolio.py` — stage=other, reach=unreachable, importers=0
+- `gui/screens/risk.py` — stage=other, reach=unreachable, importers=0
+- `gui/screens/today.py` — stage=other, reach=unreachable, importers=0
+- `qna_journal_analysis.py` — stage=data, reach=unreachable, importers=0
+- `qna_tray.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/agents/browser.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/agents/coder.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/agents/colony.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/agents/debate_engine.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/agents/executor.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/agents/gold_trader.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/agents/marketplace.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/agents/personas/__init__.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/agents/personas/cathie_wood.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/agents/personas/michael_burry.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/agents/personas/peter_lynch.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/agents/personas/ray_dalio.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/agents/personas/stanley_druckenmiller.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/agents/personas/warren_buffett.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/agents/planner.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/agents/protocols.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/agents/security.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/agents/telegram_bot.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/agents/voice.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/backtest/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/bridge/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/channels/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/core/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/core/config/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/daemons/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/data/correlation_provider.py` — stage=data, reach=unreachable, importers=0
+- `quant_nanggroe/data/providers/lse_provider.py` — stage=data, reach=unreachable, importers=0
+- `quant_nanggroe/database/alembic/versions/001_initial_schema.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/database/alembic/versions/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/database/signal_repository.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/agentic/dashboard.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/api/ws/market_stream.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/backtest/qlib_backtest_adapter.py` — stage=backtest, reach=unreachable, importers=0
+- `quant_nanggroe/engine/backtest/quantmuse_backtest.py` — stage=backtest, reach=unreachable, importers=0
+- `quant_nanggroe/engine/backtest/visualization.py` — stage=backtest, reach=unreachable, importers=0
+- `quant_nanggroe/engine/browser_tester.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/causal/lead_lag.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/causal/master_engine.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/causal/smt_alert_system.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/causal/thesis_guard.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/correction.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/council_integration.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/cross_matrix.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/data/financepy_fetchers.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/data/processors/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/data/qlib_dataset_adapter.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/data/quantmuse_fetchers.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/edge_automation.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/execution/algo_execution.py` — stage=execution, reach=unreachable, importers=0
+- `quant_nanggroe/engine/execution/brokers/__init__.py` — stage=execution, reach=unreachable, importers=0
+- `quant_nanggroe/engine/execution/brokers/paper.py` — stage=execution, reach=unreachable, importers=0
+- `quant_nanggroe/engine/execution/rl_execution.py` — stage=execution, reach=unreachable, importers=0
+- `quant_nanggroe/engine/expert_suite.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/factors/academic.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/factors/alpha101.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/factors/gtja191.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/factors/qlib158.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/grid_executor_pkg/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/grounding.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/integration/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/mcp_bridge.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/microstructure.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/ml/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/ml/feature_engineer.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/ml/model_manager.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/model_registry.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/online/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/online/qlib_online_adapter.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/options/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/orchestrator/__init__.py` — stage=agents, reach=unreachable, importers=0
+- `quant_nanggroe/engine/portfolio/covariance_risk.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/portfolio/risk_budget.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/portfolio/risk_parity_native.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/pricing/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/pricing/curves/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/pricing/financepy_curves.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/pricing/greeks.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/qna_autonomous_loop.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/qna_final_integration.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/qna_hedge_expansion.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/qna_walkforward.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/regime_detector.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/risk/causal_engine_pkg/__init__.py` — stage=risk, reach=unreachable, importers=0
+- `quant_nanggroe/engine/risk/optim/__init__.py` — stage=risk, reach=unreachable, importers=0
+- `quant_nanggroe/engine/risk/optim/pyportfolioopt_adapter.py` — stage=risk, reach=unreachable, importers=0
+- `quant_nanggroe/engine/risk/orderflow_monitor_pkg/__init__.py` — stage=risk, reach=unreachable, importers=0
+- `quant_nanggroe/engine/risk/profile_mapper_pkg/__init__.py` — stage=risk, reach=unreachable, importers=0
+- `quant_nanggroe/engine/risk/quantlib/__init__.py` — stage=risk, reach=unreachable, importers=0
+- `quant_nanggroe/engine/risk/quantmuse_risk.py` — stage=risk, reach=unreachable, importers=0
+- `quant_nanggroe/engine/risk/quick_veto_pkg/__init__.py` — stage=risk, reach=unreachable, importers=0
+- `quant_nanggroe/engine/risk/vix_gate_pkg/__init__.py` — stage=risk, reach=unreachable, importers=0
+- `quant_nanggroe/engine/scanner/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/screener/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/shadow/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/shadow/account.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/shadow/codegen.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/smc/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/state/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/adaptive_moving_average.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/algebra.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/alternative_data_signals.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/amdx.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/__init__.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_macro_rates.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_market_making.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_mean_reversion_stat.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_mfi_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_momentum.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_momentum_crash_filter.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_momentum_factor.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_monte_carlo_barrier.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_morning_star.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_multi_indicator_voting.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_new_proposals.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_obv_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_on_chain_momentum.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_options_put_call.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_options_straddle.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_pairs_cointegration.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_pairs_trading.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_parabolic_sar.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_particle_filter.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_pca_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_piercing_line.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_pivot_points.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_polynomial_regression.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_quality_factor.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_regime_based.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_regime_hmm.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_relative_vigor.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_risk_parity.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_rsi_divergence_macd.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_shooting_star.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_size_factor.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_social_sentiment.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_stat_arb_zscore.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_stochastic_oscillator.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_supply_demand_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_support_resistance_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_t3_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_tema_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_three_black_crows.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_three_white_soldiers.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_trend_follow.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_trend_following_cta.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_trix_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_value_factor.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_vix_term_structure.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_vol_surface_arb.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_volatility_arbitrage.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_volatility_regime.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_volatility_selling.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_vortex_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_williams_r.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_woodie_pivot.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_wrappers.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_wyckoff_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/archive_yield_curve.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/msnr_fixed.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/quarterly_fixed.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/archive/smc_fixed.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/aroon_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/atr_breakout.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/attention_factors_stat_arb.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/bayesian_ridge.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/bollinger_mr.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/bollinger_squeeze.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/calendar_month_effect.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/camarilla_pivot.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/carry_trade.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/cci_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/choppiness_index.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/commodity_trend.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/cot_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/cross_sectional_momentum.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/crypto_funding.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/dark_cloud.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/dark_pool_flow.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/deep_unified_mom.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/dema_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/dmi_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/doji_pattern.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/donchian_trend.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/dxy_momentum.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/e_feature_adapter.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/elder_ray.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/elder_triple_screen.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/em_carry.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/ema_adx.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/engulfing_pattern.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/entropy_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/evening_star.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/ewma_vol.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/factor_model_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/fibo_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/fibonacci_arc.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/fibonacci_extension.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/fibonacci_time.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/fundamental_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/gap_trading.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/garch_vol.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/gold_inflation.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/half_life_mean_reversion.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/hammer_pattern.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/harami_pattern.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/hull_ma.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/hurst_exponent.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/ichimoku_cloud.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/ict_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/inverted_hammer.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/kalman_filter.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/kaufman_ama.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/kelly_optimal.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/keltner_squeeze.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/kmeans_regime.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/kronos_wrapper.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/linear_regression_channel.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/liquidity_filter.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/low_vol_anomaly.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/macd_trend.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/macro_fx.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/market_anomalies.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/market_maker.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/market_profile.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/microstructure_alpha.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/ml/__init__.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/momentum_breakout.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/momentum_crash_protected.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/msnr.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/msnr_alchemist_pro.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/native_smc_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/opening_range_breakout.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/overnight_effect.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/partial_moment_momentum.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/quality_factor.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/quantmuse/__init__.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/quantmuse/loader.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/quantmuse/runner.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/quarterly_theory.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/residual_momentum.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/rsi_reversal.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/scalping.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/stat_arb.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/stat_arb_residual.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/statistical_arbitrage.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/trend_follow_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/tsmom_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/unified_retail.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/value_factor.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/vol_risk_premium.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/volatility_breakout.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/x_trend_few_shot.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategies/xgboost_alpha_strategy.py` — stage=strategy, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategy/strategies/base_strategy.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategy/strategies/crypto_specific.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategy/strategies/mean_reversion.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategy/strategies/pairs_trading.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/strategy_audit_runner.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/uacc_automation.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/engine/visualization/charts.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/exchange/clients/bitfinex_client.py` — stage=broker_adapter, reach=unreachable, importers=0
+- `quant_nanggroe/exchange/clients/coinbase_client.py` — stage=broker_adapter, reach=unreachable, importers=0
+- `quant_nanggroe/exchange/clients/gate_client.py` — stage=broker_adapter, reach=unreachable, importers=0
+- `quant_nanggroe/exchange/clients/kucoin_client.py` — stage=broker_adapter, reach=unreachable, importers=0
+- `quant_nanggroe/exchange/clients/longbridge_client.py` — stage=broker_adapter, reach=unreachable, importers=0
+- `quant_nanggroe/exchange/clients/okx_client.py` — stage=broker_adapter, reach=unreachable, importers=0
+- `quant_nanggroe/exchange/mt5_accounts.py` — stage=broker_adapter, reach=unreachable, importers=0
+- `quant_nanggroe/execution.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/guardian_cli.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/hedge_fund/multipair.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/hedge_fund/runner.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/hedge_fund/tools/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/hedge_fund/tools/multi_pair_scanner.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/hedge_fund/utils/data_cache.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/providers/crypto_provider.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/providers/finnhub_provider.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/providers/macro_provider.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/research/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/research/expansion_data.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/research/lers_research.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/risk/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/security/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/security/credential_inference.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/security/credential_manager.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/security/encryption.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/skill_autogen.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/skills/__init__.py` — stage=other, reach=unreachable, importers=0
+- `quant_nanggroe/strategies/__init__.py` — stage=other, reach=unreachable, importers=0
+- `scratchpad/append_wm.py` — stage=other, reach=unreachable, importers=0
+- `scratchpad/check_validation.py` — stage=other, reach=unreachable, importers=0
+- `scratchpad/patch.py` — stage=other, reach=unreachable, importers=0
+- `scratchpad/q1.py` — stage=other, reach=unreachable, importers=0
+- `scratchpad/read_snips.py` — stage=other, reach=unreachable, importers=0
+- `scratchpad/wiremap_scan.py` — stage=other, reach=unreachable, importers=0
+- `scratchpad/wm_extract.py` — stage=other, reach=unreachable, importers=0
+- `scratchpad/wm_extract2.py` — stage=other, reach=unreachable, importers=0
+- `scratchpad/wm_extract3.py` — stage=other, reach=unreachable, importers=0
+- `scratchpad/wm_find.py` — stage=other, reach=unreachable, importers=0
+- `scratchpad/wm_inspect.py` — stage=other, reach=unreachable, importers=0
+- `scratchpad/wm_inspect2.py` — stage=other, reach=unreachable, importers=0
+- `scratchpad/wm_inspect3.py` — stage=other, reach=unreachable, importers=0
+- `scratchpad/wm_more.py` — stage=other, reach=unreachable, importers=0
+- `scratchpad/wm_show2.py` — stage=other, reach=unreachable, importers=0
+- `scratchpad/wm_showkeys.py` — stage=other, reach=unreachable, importers=0
+- `scratchpad/wm_topimp.py` — stage=other, reach=unreachable, importers=0
+- `scratchpad/write_wm.py` — stage=other, reach=unreachable, importers=0
+- `temp_audit/traverse_qna.py` — stage=other, reach=unreachable, importers=0
+
+## STATIC_UNREACHABLE (335)
+
+- `gui/client.py` — stage=other, reach=unreachable, importers=4
+- `gui/honesty.py` — stage=other, reach=unreachable, importers=9
+- `gui/main.py` — stage=other, reach=unreachable, importers=1
+- `gui/screens/base.py` — stage=other, reach=unreachable, importers=6
+- `gui/widgets.py` — stage=other, reach=unreachable, importers=7
+- `quant_nanggroe/agents/bridges/__init__.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/council/__init__.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/crypto/__init__.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/crypto/agent.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/crypto/prompts.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/crypto/tools.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/debate/__init__.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/debate/reflection.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/execution/__init__.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/execution/agent.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/execution/prompts.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/execution/tools.py` — stage=agents, reach=unreachable, importers=4
+- `quant_nanggroe/agents/forex/__init__.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/forex/agent.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/forex/prompts.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/forex/tools.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/macro/__init__.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/macro/agent.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/macro/prompts.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/macro/tools.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/manus.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/personas/base_investor.py` — stage=agents, reach=unreachable, importers=6
+- `quant_nanggroe/agents/portfolio/__init__.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/portfolio/agent.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/portfolio/prompts.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/portfolio/tools.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/researcher.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/researcher/__init__.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/researcher/agent.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/researcher/prompts.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/researcher/tools.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/risk/__init__.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/risk/agent.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/risk/prompts.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/risk/tools.py` — stage=agents, reach=unreachable, importers=3
+- `quant_nanggroe/agents/sentiment_normalizer.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/strategist/__init__.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/strategist/agent.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/strategist/prompts.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/strategist/tools.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/tools/__init__.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/tools/backtest.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/tools/competition_tool.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/tools/emotional_tool.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/tools/execution.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/tools/flow_tool.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/tools/forecast_tool.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/tools/geopolitical_tool.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/tools/intermarket_tool.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/tools/market_data.py` — stage=agents, reach=unreachable, importers=10
+- `quant_nanggroe/agents/tools/screener_tool.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/tools/sentiment.py` — stage=agents, reach=unreachable, importers=3
+- `quant_nanggroe/agents/tools/skill_tool.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/tools/technical.py` — stage=agents, reach=unreachable, importers=3
+- `quant_nanggroe/agents/trader/__init__.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/trader/agent.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/agents/trader/prompts.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/agents/trader/tools.py` — stage=agents, reach=unreachable, importers=2
+- `quant_nanggroe/api/__init__.py` — stage=api, reach=unreachable, importers=2
+- `quant_nanggroe/connectors/__init__.py` — stage=broker_adapter, reach=unreachable, importers=1
+- `quant_nanggroe/connectors/binance_public.py` — stage=broker_adapter, reach=unreachable, importers=1
+- `quant_nanggroe/connectors/coingecko.py` — stage=broker_adapter, reach=unreachable, importers=1
+- `quant_nanggroe/connectors/data_base.py` — stage=broker_adapter, reach=unreachable, importers=5
+- `quant_nanggroe/connectors/stooq.py` — stage=broker_adapter, reach=unreachable, importers=1
+- `quant_nanggroe/connectors/yahoo_finance.py` — stage=broker_adapter, reach=unreachable, importers=1
+- `quant_nanggroe/data/__init__.py` — stage=data, reach=unreachable, importers=1
+- `quant_nanggroe/data/failover_provider.py` — stage=data, reach=unreachable, importers=2
+- `quant_nanggroe/data/models/__init__.py` — stage=data, reach=unreachable, importers=1
+- `quant_nanggroe/data/models/fixed_income.py` — stage=data, reach=unreachable, importers=1
+- `quant_nanggroe/data/models/metrics.py` — stage=data, reach=unreachable, importers=1
+- `quant_nanggroe/data/models/options.py` — stage=data, reach=unreachable, importers=1
+- `quant_nanggroe/data/provider_registry.py` — stage=data, reach=unreachable, importers=1
+- `quant_nanggroe/data/providers/__init__.py` — stage=data, reach=unreachable, importers=2
+- `quant_nanggroe/data/providers/alpaca.py` — stage=data, reach=unreachable, importers=1
+- `quant_nanggroe/data/providers/alpha_vantage.py` — stage=data, reach=unreachable, importers=1
+- `quant_nanggroe/data/providers/binance.py` — stage=data, reach=unreachable, importers=1
+- `quant_nanggroe/data/providers/coingecko.py` — stage=data, reach=unreachable, importers=1
+- `quant_nanggroe/data/providers/coingecko_provider.py` — stage=data, reach=unreachable, importers=2
+- `quant_nanggroe/data/providers/fred.py` — stage=data, reach=unreachable, importers=1
+- `quant_nanggroe/data/providers/openbb_mcp.py` — stage=data, reach=unreachable, importers=1
+- `quant_nanggroe/data/providers/polygon.py` — stage=data, reach=unreachable, importers=1
+- `quant_nanggroe/data/providers/sec_edgar.py` — stage=data, reach=unreachable, importers=1
+- `quant_nanggroe/data/providers/twelvedata.py` — stage=data, reach=unreachable, importers=3
+- `quant_nanggroe/data/survivorship.py` — stage=data, reach=unreachable, importers=2
+- `quant_nanggroe/data/warehouse.py` — stage=data, reach=unreachable, importers=4
+- `quant_nanggroe/database/alembic/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/database/alembic/env.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/db/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/db/models.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/agentic/loop_base.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/agentic/rdagent_conf.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/agentic/rdagent_loop.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/analysis/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/api/__init__.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/api/ws/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/backtest/__init__.py` — stage=backtest, reach=unreachable, importers=1
+- `quant_nanggroe/engine/backtest/baseline.py` — stage=backtest, reach=unreachable, importers=3
+- `quant_nanggroe/engine/backtest/engines/__init__.py` — stage=backtest, reach=unreachable, importers=1
+- `quant_nanggroe/engine/backtest/engines/base_engine.py` — stage=backtest, reach=unreachable, importers=6
+- `quant_nanggroe/engine/backtest/engines/composite_engine.py` — stage=backtest, reach=unreachable, importers=1
+- `quant_nanggroe/engine/backtest/engines/crypto_engine.py` — stage=backtest, reach=unreachable, importers=2
+- `quant_nanggroe/engine/backtest/engines/equity_engine.py` — stage=backtest, reach=unreachable, importers=2
+- `quant_nanggroe/engine/backtest/engines/forex_engine.py` — stage=backtest, reach=unreachable, importers=2
+- `quant_nanggroe/engine/backtest/engines/futures_engine.py` — stage=backtest, reach=unreachable, importers=2
+- `quant_nanggroe/engine/backtest/engines/market_detection.py` — stage=backtest, reach=unreachable, importers=2
+- `quant_nanggroe/engine/backtest/fama_french.py` — stage=backtest, reach=unreachable, importers=1
+- `quant_nanggroe/engine/backtest/loaders/__init__.py` — stage=backtest, reach=unreachable, importers=1
+- `quant_nanggroe/engine/backtest/loaders/ccxt_loader.py` — stage=backtest, reach=unreachable, importers=1
+- `quant_nanggroe/engine/backtest/monte_carlo.py` — stage=backtest, reach=unreachable, importers=1
+- `quant_nanggroe/engine/backtest/nautilus_adapter.py` — stage=backtest, reach=unreachable, importers=1
+- `quant_nanggroe/engine/backtest/optimizers/__init__.py` — stage=backtest, reach=unreachable, importers=1
+- `quant_nanggroe/engine/backtest/optimizers/base_optimizer.py` — stage=backtest, reach=unreachable, importers=4
+- `quant_nanggroe/engine/backtest/optimizers/equal_volatility_optimizer.py` — stage=backtest, reach=unreachable, importers=1
+- `quant_nanggroe/engine/backtest/optimizers/mean_variance_optimizer.py` — stage=backtest, reach=unreachable, importers=1
+- `quant_nanggroe/engine/backtest/optimizers/risk_parity_optimizer.py` — stage=backtest, reach=unreachable, importers=1
+- `quant_nanggroe/engine/backtest/psr.py` — stage=backtest, reach=unreachable, importers=3
+- `quant_nanggroe/engine/backtest/report.py` — stage=backtest, reach=unreachable, importers=4
+- `quant_nanggroe/engine/backtest/risk_models.py` — stage=backtest, reach=unreachable, importers=2
+- `quant_nanggroe/engine/bond_scorer.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/colony/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/colony/hands.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/core/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/core/circuit_breaker.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/core/edge_case_handler.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/core/edge_cases.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/data/__init__.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/data/authenticity.py` — stage=other, reach=unreachable, importers=6
+- `quant_nanggroe/engine/data/fallback_chain.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/data/processors/base.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/data/processors/features.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/data/processors/indicators.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/data/provider_interface.py` — stage=other, reach=unreachable, importers=4
+- `quant_nanggroe/engine/data/provider_registry.py` — stage=other, reach=unreachable, importers=3
+- `quant_nanggroe/engine/deflated_sharpe.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/economic_scorer.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/evolution/__init__.py` — stage=other, reach=unreachable, importers=3
+- `quant_nanggroe/engine/execution/__init__.py` — stage=execution, reach=unreachable, importers=14
+- `quant_nanggroe/engine/execution/almgren_chriss.py` — stage=execution, reach=unreachable, importers=2
+- `quant_nanggroe/engine/execution/confirmation.py` — stage=execution, reach=unreachable, importers=1
+- `quant_nanggroe/engine/execution/guards/__init__.py` — stage=execution, reach=unreachable, importers=1
+- `quant_nanggroe/engine/execution/pre_send_gates.py` — stage=execution, reach=unreachable, importers=1
+- `quant_nanggroe/engine/execution/symbol_profile.py` — stage=execution, reach=unreachable, importers=3
+- `quant_nanggroe/engine/execution/universe.py` — stage=execution, reach=unreachable, importers=2
+- `quant_nanggroe/engine/execution_hooks.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/factors/__init__.py` — stage=other, reach=unreachable, importers=5
+- `quant_nanggroe/engine/factors/alpha101_part1.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/factors/alpha101_part2.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/factors/alpha101_part3.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/factors/base.py` — stage=other, reach=unreachable, importers=17
+- `quant_nanggroe/engine/factors/fundamental.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/factors/gtja191_part1.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/factors/gtja191_part2.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/factors/gtja191_part3.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/factors/gtja191_part4.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/factors/gtja191_part5.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/factors/pipeline.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/factors/qlib158_part1.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/factors/qlib158_part2.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/factors/qlib158_part3.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/factors/rdagent_factor_adapter.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/factors/registry.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/factors/technical.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/file_scanner.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/forensic_analyzer.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/fundamental/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/geo_scorer.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/grid_executor.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/intermarket/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/intermarket/cointegration_smt.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/live/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/macro/__init__.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/macro/macro_surprise_index.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/macro_scorer.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/market_dissector.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/market_psychology.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/math_expert.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/mlanalytics/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/mlanalytics/cross_sectional.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/mlanalytics/labeling.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/mlanalytics/meta_labeling.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/mlanalytics/sparse_alpha.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/model_abc.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/models/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/models/base.py` — stage=other, reach=unreachable, importers=3
+- `quant_nanggroe/engine/models/ensemble.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/models/feature_store.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/models/signal_generator.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/monitor_hub.py` — stage=observability, reach=unreachable, importers=2
+- `quant_nanggroe/engine/nvidia_nim/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/nvidia_nim/prompts.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/nvidia_nim/router.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/options/black_scholes.py` — stage=other, reach=unreachable, importers=3
+- `quant_nanggroe/engine/options/implied_vol.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/options/ssvi.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/orchestrator/macro_graph.py` — stage=agents, reach=unreachable, importers=1
+- `quant_nanggroe/engine/pattern_recorder/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/pit.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/portfolio/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/portfolio/optimizer.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/positioning_scorer.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/pressure.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/pricing/curves/base.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/pricing/curves/interpolator.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/pricing/financepy_pricer.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/pricing/schedule_utils.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/purged_kfold.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/qa_server.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/regime/__init__.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/regime/correlation_regime.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/regime/regime_store.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/regime/strategy_selector.py` — stage=other, reach=unreachable, importers=4
+- `quant_nanggroe/engine/regime/volatility_clustering.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/risk/atr_sl.py` — stage=risk, reach=unreachable, importers=1
+- `quant_nanggroe/engine/risk/correlation.py` — stage=risk, reach=unreachable, importers=2
+- `quant_nanggroe/engine/risk/enhanced_analytics.py` — stage=risk, reach=unreachable, importers=2
+- `quant_nanggroe/engine/risk/financepy_greeks.py` — stage=risk, reach=unreachable, importers=2
+- `quant_nanggroe/engine/risk/financepy_pricing.py` — stage=risk, reach=unreachable, importers=2
+- `quant_nanggroe/engine/risk/quantlib/drawdown.py` — stage=risk, reach=unreachable, importers=1
+- `quant_nanggroe/engine/risk/quantlib/evt.py` — stage=risk, reach=unreachable, importers=1
+- `quant_nanggroe/engine/risk/quantlib/simulation.py` — stage=risk, reach=unreachable, importers=1
+- `quant_nanggroe/engine/risk/quantlib/var.py` — stage=risk, reach=unreachable, importers=3
+- `quant_nanggroe/engine/risk/risk_parity.py` — stage=risk, reach=unreachable, importers=1
+- `quant_nanggroe/engine/risk/sizing.py` — stage=risk, reach=unreachable, importers=1
+- `quant_nanggroe/engine/scan_scope.py` — stage=other, reach=unreachable, importers=6
+- `quant_nanggroe/engine/scanner/multi_pair.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/sentiment_scorer.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/shadow/extractor.py` — stage=other, reach=unreachable, importers=3
+- `quant_nanggroe/engine/shadow/scanner.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/smc/native_smc.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/state/live_state.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/state/order_tracker.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/state/position_tracker.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/state/state_manager.py` — stage=other, reach=unreachable, importers=4
+- `quant_nanggroe/engine/strategies/_df_signal_adapter.py` — stage=strategy, reach=unreachable, importers=5
+- `quant_nanggroe/engine/strategies/adx_strategy.py` — stage=strategy, reach=unreachable, importers=1
+- `quant_nanggroe/engine/strategies/amihud_reversal.py` — stage=strategy, reach=unreachable, importers=3
+- `quant_nanggroe/engine/strategies/animus.py` — stage=strategy, reach=unreachable, importers=1
+- `quant_nanggroe/engine/strategies/crypto_specific.py` — stage=strategy, reach=unreachable, importers=1
+- `quant_nanggroe/engine/strategies/dhaher_system.py` — stage=strategy, reach=unreachable, importers=12
+- `quant_nanggroe/engine/strategies/fibonacci.py` — stage=strategy, reach=unreachable, importers=1
+- `quant_nanggroe/engine/strategies/fibonacci_family.py` — stage=strategy, reach=unreachable, importers=1
+- `quant_nanggroe/engine/strategies/freqtrade_adapter.py` — stage=strategy, reach=unreachable, importers=1
+- `quant_nanggroe/engine/strategies/hawkes_momentum.py` — stage=strategy, reach=unreachable, importers=3
+- `quant_nanggroe/engine/strategies/hedge_fund_stat_arb.py` — stage=strategy, reach=unreachable, importers=2
+- `quant_nanggroe/engine/strategies/ict.py` — stage=strategy, reach=unreachable, importers=1
+- `quant_nanggroe/engine/strategies/mean_reversion.py` — stage=strategy, reach=unreachable, importers=2
+- `quant_nanggroe/engine/strategies/ml/model_interface.py` — stage=strategy, reach=unreachable, importers=2
+- `quant_nanggroe/engine/strategies/ml/models.py` — stage=strategy, reach=unreachable, importers=1
+- `quant_nanggroe/engine/strategies/ml/strategies.py` — stage=strategy, reach=unreachable, importers=2
+- `quant_nanggroe/engine/strategies/ml/strategy_runner.py` — stage=strategy, reach=unreachable, importers=1
+- `quant_nanggroe/engine/strategies/pairs_trade_strategy.py` — stage=strategy, reach=unreachable, importers=1
+- `quant_nanggroe/engine/strategies/probability_distribution_strategy.py` — stage=strategy, reach=unreachable, importers=1
+- `quant_nanggroe/engine/strategies/qlib_strategy_adapter.py` — stage=strategy, reach=unreachable, importers=1
+- `quant_nanggroe/engine/strategies/quantdinger_adapter.py` — stage=strategy, reach=unreachable, importers=1
+- `quant_nanggroe/engine/strategies/quantmuse/base.py` — stage=strategy, reach=unreachable, importers=6
+- `quant_nanggroe/engine/strategies/quantmuse/builtin.py` — stage=strategy, reach=unreachable, importers=6
+- `quant_nanggroe/engine/strategies/quantmuse/ml_runner.py` — stage=strategy, reach=unreachable, importers=1
+- `quant_nanggroe/engine/strategies/quantmuse/registry.py` — stage=strategy, reach=unreachable, importers=4
+- `quant_nanggroe/engine/strategies/quantmuse_adapter.py` — stage=strategy, reach=unreachable, importers=1
+- `quant_nanggroe/engine/strategies/smc_strategy.py` — stage=strategy, reach=unreachable, importers=2
+- `quant_nanggroe/engine/strategies/tradebobby_smc_scanner.py` — stage=strategy, reach=unreachable, importers=1
+- `quant_nanggroe/engine/strategies/vol_managed_momentum.py` — stage=strategy, reach=unreachable, importers=3
+- `quant_nanggroe/engine/strategy/__init__.py` — stage=other, reach=unreachable, importers=3
+- `quant_nanggroe/engine/strategy/strategies/__init__.py` — stage=other, reach=unreachable, importers=15
+- `quant_nanggroe/engine/stress_testing/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/stress_testing/ewhs.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/stress_testing/historical.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/stress_testing/historical_scenarios.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/stress_testing/monte_carlo.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/stress_testing/scenario_generator.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/stress_testing/sensitivity.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/stress_testing/stress_reporter.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/tautology_gate.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/technical_scorer.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/transaction_costs.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/engine/vectorized_backtest.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/visualization/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/visualization/chart_factory.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/volatility_scorer.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/volmodels/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/engine/volmodels/levy.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/exceptions.py` — stage=other, reach=unreachable, importers=5
+- `quant_nanggroe/exchange/__init__.py` — stage=broker_adapter, reach=unreachable, importers=4
+- `quant_nanggroe/exchange/broker_pack.py` — stage=broker_adapter, reach=unreachable, importers=2
+- `quant_nanggroe/exchange/clients/binance_client.py` — stage=broker_adapter, reach=unreachable, importers=1
+- `quant_nanggroe/exchange/clients/bitget_client.py` — stage=broker_adapter, reach=unreachable, importers=1
+- `quant_nanggroe/exchange/clients/bybit_client.py` — stage=broker_adapter, reach=unreachable, importers=1
+- `quant_nanggroe/exchange/clients/kraken_client.py` — stage=broker_adapter, reach=unreachable, importers=1
+- `quant_nanggroe/exchange/decimal_compare.py` — stage=broker_adapter, reach=unreachable, importers=1
+- `quant_nanggroe/exchange/exness_broker.py` — stage=broker_adapter, reach=unreachable, importers=3
+- `quant_nanggroe/exchange/guards.py` — stage=broker_adapter, reach=unreachable, importers=5
+- `quant_nanggroe/exchange/normalization.py` — stage=broker_adapter, reach=unreachable, importers=1
+- `quant_nanggroe/exchange/order_types.py` — stage=broker_adapter, reach=unreachable, importers=1
+- `quant_nanggroe/exchange/paper_broker.py` — stage=broker_adapter, reach=unreachable, importers=2
+- `quant_nanggroe/exchange/polymarket_broker.py` — stage=broker_adapter, reach=unreachable, importers=1
+- `quant_nanggroe/exchange/quantdinger_factory.py` — stage=broker_adapter, reach=unreachable, importers=1
+- `quant_nanggroe/exchange/solana/__init__.py` — stage=broker_adapter, reach=unreachable, importers=1
+- `quant_nanggroe/exchange/solana/broker.py` — stage=broker_adapter, reach=unreachable, importers=2
+- `quant_nanggroe/exchange/solana/jupiter.py` — stage=broker_adapter, reach=unreachable, importers=3
+- `quant_nanggroe/exchange/solana/mempool.py` — stage=broker_adapter, reach=unreachable, importers=1
+- `quant_nanggroe/exchange/solana/rugcheck.py` — stage=broker_adapter, reach=unreachable, importers=1
+- `quant_nanggroe/exchange/solana/wallet.py` — stage=broker_adapter, reach=unreachable, importers=3
+- `quant_nanggroe/hedge_fund/evolve_eval.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/hedge_fund/tools/key_pool.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/mcp/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/mcp/protocol.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/mcp/server.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/memory/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/memory/journal.py` — stage=data, reach=unreachable, importers=1
+- `quant_nanggroe/memory/paging.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/memory/session.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/memory/seulanga_bridge.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/providers/__init__.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/research/evolutionary_search.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/risk/portfolio_constraints.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/security/audit.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/skills/registry.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/skills/swarm_presets.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/skills/technical_skills.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/strategies/_pairs_trade_impl.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/strategies/_xgboost_alpha_impl.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/strategies/pairs_trade.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/strategies/xgboost_alpha.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/types/__init__.py` — stage=other, reach=unreachable, importers=10
+- `quant_nanggroe/types/decisions.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/types/risk.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/utils/atomic_json.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/utils/case_dict.py` — stage=other, reach=unreachable, importers=2
+- `quant_nanggroe/utils/entity_store.py` — stage=other, reach=unreachable, importers=1
+- `quant_nanggroe/utils/tolerant_json.py` — stage=other, reach=unreachable, importers=1
+
+## UI_ORPHAN (1)
+
+- `dashboard/src/components/terminal/panels/QuantMusePanel.tsx` — stage=ui, reach=n/a, importers=0
+
+## UNMOUNTED_ROUTE_FILE (2)
+
+- `quant_nanggroe/api/routes/e_feature_surface.py` — stage=api, reach=unreachable, importers=1
+- `quant_nanggroe/api/routes/whatsapp.py` — stage=api, reach=unreachable, importers=1
+
+## UNTRACKED (65)
+
+- `20261203_201552_1ae781` — scope=source, verdict=UNTRACKED
+- `20261203_204101_c21204` — scope=source, verdict=UNTRACKED
+- `QNA_ARCHITECTURE_FLOW.mmd` — scope=source, verdict=UNTRACKED
+- `audit_trail.json` — scope=source, verdict=UNTRACKED
+- `dashboard/AGENTS.md` — scope=docs, verdict=UNTRACKED
+- `dashboard/CLAUDE.md` — scope=docs, verdict=UNTRACKED
+- `openapi_tmp.json` — scope=source, verdict=UNTRACKED
+- `plan/reports/HERMES_INDEPENDENT_REVIEW_2026-12-03.md` — scope=docs, verdict=UNTRACKED
+- `plan/reports/P1_REMEDIATION_HANDOFF_2026-12-04.md` — scope=docs, verdict=UNTRACKED
+- `plan/reports/QNA_SEVERITY_AUDIT_2026-12-04.md` — scope=docs, verdict=UNTRACKED
+- `plan/reports/qna_fullstack_2026-12-05/orphans.md` — scope=docs, verdict=UNTRACKED
+- `plan/reports/qna_fullstack_2026-12-05/run.json` — scope=docs, verdict=UNTRACKED
+- `scratchpad/append_wm.py` — scope=runtime, verdict=ERROR_PARSE
+- `scratchpad/audit_pipeline_visibility.py.bak` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/b.json` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/check_validation.py` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/env.local.bak` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/get_errors.txt` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/get_errors4.txt` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/get_paths.txt` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/get_results.txt` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/get_results4.txt` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/guardian.json` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/h.txt` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/journal_audit_after.txt` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/openapi.json` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/patch.py` — scope=runtime, verdict=ERROR_PARSE
+- `scratchpad/price_test.json` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/price_test.meta` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/provider_test_attacker.json` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/provider_test_empty.json` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/q1.py` — scope=runtime, verdict=ERROR_PARSE
+- `scratchpad/qna_endpoint_sweep_20261204.json` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/r.json` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/read_snips.py` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/route_files.txt` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/route_mounts.txt` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/visibility_dry/VISIBILITY.md` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/visibility_dry/endpoints.csv` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/visibility_dry/files.csv` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/visibility_dry/logs.csv` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/visibility_inventory_dry/VISIBILITY.md` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/visibility_inventory_dry/endpoints.csv` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/visibility_inventory_dry/files.csv` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/visibility_inventory_dry/logs.csv` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/visibility_inventory_dry/orphans.md` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/visibility_inventory_dry/run.json` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/wiremap_scan.json` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/wiremap_scan.py` — scope=runtime, verdict=ERROR_PARSE
+- `scratchpad/wm_extract.json` — scope=runtime, verdict=UNTRACKED
+- `scratchpad/wm_extract.py` — scope=runtime, verdict=ERROR_PARSE
+- `scratchpad/wm_extract2.py` — scope=runtime, verdict=ERROR_PARSE
+- `scratchpad/wm_extract3.py` — scope=runtime, verdict=ERROR_PARSE
+- `scratchpad/wm_find.py` — scope=runtime, verdict=ERROR_PARSE
+- `scratchpad/wm_inspect.py` — scope=runtime, verdict=ERROR_PARSE
+- `scratchpad/wm_inspect2.py` — scope=runtime, verdict=ERROR_PARSE
+- `scratchpad/wm_inspect3.py` — scope=runtime, verdict=ERROR_PARSE
+- `scratchpad/wm_more.py` — scope=runtime, verdict=ERROR_PARSE
+- `scratchpad/wm_show2.py` — scope=runtime, verdict=ERROR_PARSE
+- `scratchpad/wm_showkeys.py` — scope=runtime, verdict=ERROR_PARSE
+- `scratchpad/wm_topimp.py` — scope=runtime, verdict=ERROR_PARSE
+- `scratchpad/write_wm.py` — scope=runtime, verdict=ERROR_PARSE
+- `temp_audit/inventory_report.md` — scope=runtime, verdict=UNTRACKED
+- `temp_audit/traverse_qna.py` — scope=runtime, verdict=UNTRACKED
+- `tests/test_audit_pipeline_visibility.py` — scope=test, verdict=UNTRACKED
+
+## PARSE_ERROR (18)
+
+- `.github/workflows/cto-watch.yml` — ScannerError: while scanning a simple key
+  in "<unicode string>", line 108, column 1:
+    Auto-fixed by CTO Watchdog on $( ... 
+    ^
+could not find expected ':'
+  in "<unicode string>", line 109, column 1:
+    Risk level: LOW
+    ^
+- `deploy/platform/netlify.toml` — TOMLDecodeError: Cannot overwrite a value (at line 20, column 12)
+- `scratchpad/append_wm.py` — SyntaxError: invalid non-printable character U+FEFF (append_wm.py, line 1)
+- `scratchpad/patch.py` — SyntaxError: invalid non-printable character U+FEFF (patch.py, line 1)
+- `scratchpad/q1.py` — SyntaxError: invalid non-printable character U+FEFF (q1.py, line 1)
+- `scratchpad/wiremap_scan.py` — SyntaxError: invalid non-printable character U+FEFF (wiremap_scan.py, line 1)
+- `scratchpad/wm_extract.py` — SyntaxError: invalid non-printable character U+FEFF (wm_extract.py, line 1)
+- `scratchpad/wm_extract2.py` — SyntaxError: invalid non-printable character U+FEFF (wm_extract2.py, line 1)
+- `scratchpad/wm_extract3.py` — SyntaxError: invalid non-printable character U+FEFF (wm_extract3.py, line 1)
+- `scratchpad/wm_find.py` — SyntaxError: invalid non-printable character U+FEFF (wm_find.py, line 1)
+- `scratchpad/wm_inspect.py` — SyntaxError: invalid non-printable character U+FEFF (wm_inspect.py, line 1)
+- `scratchpad/wm_inspect2.py` — SyntaxError: invalid non-printable character U+FEFF (wm_inspect2.py, line 1)
+- `scratchpad/wm_inspect3.py` — SyntaxError: invalid non-printable character U+FEFF (wm_inspect3.py, line 1)
+- `scratchpad/wm_more.py` — SyntaxError: invalid non-printable character U+FEFF (wm_more.py, line 1)
+- `scratchpad/wm_show2.py` — SyntaxError: invalid non-printable character U+FEFF (wm_show2.py, line 1)
+- `scratchpad/wm_showkeys.py` — SyntaxError: invalid non-printable character U+FEFF (wm_showkeys.py, line 1)
+- `scratchpad/wm_topimp.py` — SyntaxError: invalid non-printable character U+FEFF (wm_topimp.py, line 1)
+- `scratchpad/write_wm.py` — SyntaxError: invalid non-printable character U+FEFF (write_wm.py, line 1)

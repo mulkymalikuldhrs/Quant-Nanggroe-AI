@@ -24,16 +24,20 @@ function StrategyRow({ s }: { s: StrategyRegistryEntry }) {
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium text-white truncate">{s.name}</span>
-          <Badge variant={s.enabled ? "success" : "default"}>
-            {s.enabled ? "Active" : "Disabled"}
-          </Badge>
+          {/* No backend field drives this. `/api/strategy/registry` sends
+              {id,name,description} only, and api-client.ts:1020 coerces a missing
+              `enabled` to true — a badge that always read "Active". The backend
+              would have to send a boolean `enabled` per strategy for this to be
+              a measurement. */}
+          <Badge variant="default">Enabled state not reported</Badge>
         </div>
         <p className="text-xs text-white/30 mt-0.5 truncate">{s.description}</p>
       </div>
-      <div className="flex items-center gap-3 text-xs text-white/40">
-        <span className="font-mono">{s.category}</span>
-        <span>{s.asset_classes.join(", ")}</span>
-        <span>{s.timeframes.join(", ")}</span>
+      {/* category / asset_classes / timeframes are never sent by
+          /api/strategy/registry either; they were rendered from the mapper's "" and
+          [] placeholders. Omit them rather than print placeholders as data. */}
+      <div className="flex items-center gap-3 text-xs text-white/30">
+        <span className="font-mono">{s.id}</span>
       </div>
     </div>
   );
@@ -63,28 +67,49 @@ function PipelineStageRow({ stage }: { stage: PipelineStatus["stages"][0] }) {
 function EvaluatorContent() {
   const [strategies, setStrategies] = useState<StrategyRegistryEntry[]>([]);
   const [evolution, setEvolution] = useState<EvaluatorEvolutionStatus | null>(null);
+  // There is no endpoint returning PipelineStatus (see loadData), so this is null
+  // ALWAYS. The card used to read `pipeline?.running ? "Running" : "Idle"` and
+  // therefore permanently asserted a pipeline state that was never measured.
   const [pipeline, setPipeline] = useState<PipelineStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // allSettled never rejects: each rejection is inspected below, otherwise a dead
+  // backend produced zeroed stats and "No strategies found in registry".
+  const [registryError, setRegistryError] = useState<string | null>(null);
+  const [evolutionError, setEvolutionError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const error = registryError || evolutionError;
+
 
   const loadData = async () => {
     setLoading(true);
-    setError(null);
-    try {
-      const [reg, evo, pipe] = await Promise.allSettled([
-        evaluatorApi.getRegistry(),
-        evaluatorApi.getEvolutionStatus(),
-        evaluatorApi.getPipelineStatus(),
-      ]);
-      if (reg.status === "fulfilled") setStrategies(reg.value);
-      if (evo.status === "fulfilled") setEvolution(evo.value);
-      if (pipe.status === "fulfilled") setPipeline(pipe.value);
-    } catch {
-      setError("Backend unavailable");
-    } finally {
-      setLoading(false);
+    setRegistryError(null);
+    setEvolutionError(null);
+    // /api/pipeline/status was removed from the backend (and its Next proxy never
+    // existed) — calling it only produced a guaranteed 404 on every page load.
+    // There is NO correct substitute: PipelineStatus {running,last_cycle,cycle_count,
+    // success_rate,stages[]} is a different shape from EvaluatorEvolutionStatus
+    // {total_strategies,active_strategies,disabled_strategies,...}, so mapping one
+    // onto the other would render fabricated numbers. Leave it null instead.
+    const [reg, evo] = await Promise.allSettled([
+      evaluatorApi.getRegistry(),
+      evaluatorApi.getEvolutionStatus(),
+    ]);
+    if (reg.status === "fulfilled") setStrategies(reg.value);
+    else {
+      setStrategies([]);
+      setRegistryError(
+        `/api/strategy/registry — ${reg.reason instanceof Error ? reg.reason.message : String(reg.reason)}`,
+      );
     }
+    if (evo.status === "fulfilled") setEvolution(evo.value);
+    else {
+      setEvolution(null);
+      setEvolutionError(
+        `/api/backtest/evolution/status — ${evo.reason instanceof Error ? evo.reason.message : String(evo.reason)}`,
+      );
+    }
+    setPipeline(null);
+    setLoading(false);
   };
 
   useEffect(() => { loadData(); }, []);
@@ -101,9 +126,13 @@ function EvaluatorContent() {
     </div>
   );
 
+  // `category` is never sent by /api/strategy/registry (strategy.py:33-38); it is
+  // only the mapper's "unclassified" placeholder, so searching it matched every row
+  // whose query contained that word. Search the fields the backend actually sends.
   const filtered = strategies.filter(s =>
     s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    s.category.toLowerCase().includes(searchQuery.toLowerCase())
+    s.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    s.description.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   return (
@@ -111,7 +140,7 @@ function EvaluatorContent() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white">Strategy Evaluator</h1>
+          <h2 className="text-2xl font-bold text-white">Strategy Evaluator</h2>
           <p className="text-sm text-white/40 mt-1">Rolling Sharpe, auto-disable, pipeline health</p>
         </div>
         <Button onClick={loadData} variant="ghost" size="sm">
@@ -122,14 +151,20 @@ function EvaluatorContent() {
 
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <StatusCard title="Total Strategies" value={strategies.length} icon={<Sigma className="w-4 h-4" />} />
-        <StatusCard title="Active" value={strategies.filter(s => s.enabled).length} icon={<CheckCircle2 className="w-4 h-4" />} variant="success" />
-        <StatusCard title="Disabled" value={strategies.filter(s => !s.enabled).length} icon={<XCircle className="w-4 h-4" />} variant="warning" />
+        <StatusCard title="Registered Strategies" value={registryError ? "—" : strategies.length} icon={<Sigma className="w-4 h-4" />} />
+        {/* strategy.py:33-38 returns only {id,name,description}. It never sends
+            `enabled`, and api-client.ts:1020 defaults a missing one to TRUE, so a
+            disabled strategy read as Active. "Active"/"Disabled" is a count the
+            backend cannot answer: /api/backtest/evolution/status is the only source
+            and it is rendered separately below. */}
+        <StatusCard title="Active" value="—" icon={<CheckCircle2 className="w-4 h-4" />} />
+        <StatusCard title="Disabled" value="—" icon={<XCircle className="w-4 h-4" />} />
         <StatusCard
           title="Pipeline"
-          value={pipeline?.running ? "Running" : "Idle"}
+          value={pipeline ? (pipeline.running ? "Running" : "Idle") : "Unavailable"}
           icon={<Activity className="w-4 h-4" />}
           variant={pipeline?.running ? "success" : "default"}
+          subtitle={pipeline ? undefined : "No endpoint returns pipeline status"}
         />
         <StatusCard
           title="Success Rate"
@@ -197,9 +232,15 @@ function EvaluatorContent() {
         </div>
         <div className="space-y-2">
           {filtered.length === 0 ? (
-            <div className="text-center py-12 text-white/30 text-sm">
-              No strategies found in registry.
-            </div>
+            registryError ? (
+              <div className="text-center py-12 text-amber-300/80 text-sm">
+                Registry not read — {registryError}
+              </div>
+            ) : (
+              <div className="text-center py-12 text-white/30 text-sm">
+                No strategies registered. The registry answered with zero entries.
+              </div>
+            )
           ) : (
             filtered.map((s) => <StrategyRow key={s.name} s={s} />)
           )}

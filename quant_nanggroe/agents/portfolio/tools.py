@@ -1,4 +1,4 @@
-"""Portfolio Agent Tools for Quant Nanggroe AI Trading Framework.
+"""Portfolio Agent Tools for Quant Nanggroe Algorithmics Trading Framework.
 
 PRODUCTION: Wired to real portfolio optimization:
 - optimize_portfolio: Uses RiskParityOptimizer for real risk parity allocation

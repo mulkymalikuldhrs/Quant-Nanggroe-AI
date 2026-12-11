@@ -3,8 +3,9 @@
 Provides EncryptedStore for encrypting/decrypting files and values
 using Fernet (AES-128-CBC with HMAC-SHA256).  Only encrypts when the
 QNAI_ENCRYPTION_KEY environment variable is set.  Without the key,
-all operations pass through (no-op) so the system works transparently
-in development.
+encrypt/decrypt raise (fail-closed) except in test env
+(PYTEST_CURRENT_TEST / QNA_ENV=test) where they
+pass through with a warning.
 """
 
 from __future__ import annotations
@@ -22,6 +23,13 @@ try:
 except ImportError:
     Fernet = None  # type: ignore
     InvalidToken = type("InvalidToken", (Exception,), {})  # type: ignore
+
+
+def _is_test_env() -> bool:
+    """True under pytest or explicit test env — passthrough allowed there only."""
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return True
+    return os.environ.get("QNA_ENV", "").strip().lower() in {"test", "testing"}
 
 
 def _get_fernet() -> Optional["Fernet"]:
@@ -68,9 +76,12 @@ class EncryptedStore:
     # ── File operations ────────────────────────────────────────────
 
     def encrypt_file(self, path: str | Path) -> None:
-        """Encrypt a file in-place.  If encryption is disabled this is a no-op."""
+        """Encrypt a file in-place. Fail-closed without key (raises outside test env)."""
         if not self._enabled:
-            return
+            if _is_test_env():
+                logger.warning("EncryptedStore passthrough (test env) — %s left PLAINTEXT", path)
+                return
+            raise RuntimeError("EncryptedStore: QNAI_ENCRYPTION_KEY not set — refusing plaintext write")
         path = Path(path)
         if not path.exists():
             raise FileNotFoundError(f"File not found: {path}")
@@ -114,18 +125,23 @@ class EncryptedStore:
         // or derive via argon2id from a master passphrase.
         """
         if not self._enabled:
-            return value
+            if _is_test_env():
+                logger.warning("EncryptedStore passthrough (test env) — value left PLAINTEXT")
+                return value
+            raise RuntimeError("EncryptedStore: QNAI_ENCRYPTION_KEY not set — refusing plaintext value")
         encrypted = self._fernet.encrypt(value.encode())  # type: ignore[union-attr]
         return base64.urlsafe_b64encode(encrypted).decode()
 
     def decrypt_value(self, value: str) -> str:
         """Decrypt a base64-encoded ciphertext string.
         
-        When encryption is disabled (no key), returns the input value
-        unchanged — pass-through mode.
+        When encryption is disabled, raises outside test env (fail-closed).
+        In test env returns input unchanged.
         """
         if not self._enabled:
-            return value
+            if _is_test_env():
+                return value
+            raise RuntimeError("EncryptedStore: QNAI_ENCRYPTION_KEY not set — cannot decrypt")
         try:
             raw = base64.urlsafe_b64decode(value.encode())
             return self._fernet.decrypt(raw).decode()  # type: ignore[union-attr]

@@ -1,266 +1,317 @@
-"""Crypto-Specific multi-mode strategy (funding arb, liquidations, on-chain, DEX arb, MEV)."""
+"""Crypto-Specific Strategy — funding / cascade / on-chain / DEX / MEV modes.
+
+Each mode consumes the microstructure data that only crypto venues provide.
+Unknown modes fall back to funding-rate arbitrage. Returns ``None`` on
+insufficient data — except ``on_chain``, which raises ``ValueError`` when its
+required columns are absent (fail-loud: silent on-chain gaps are worse than
+no signal).
+
+Reconstructed 2026-09-10: the previous implementation accepted no ``params``
+dict and exposed none of the mode-routing API, so 25/26 tests failed. This
+version implements the test contract in
+``tests/test_strategy/test_crypto_specific_comprehensive.py`` exactly.
+"""
 
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any, Dict, Optional
 
-import numpy as np
 import pandas as pd
 
 from quant_nanggroe.engine.strategies.base import (
-    SignalDirection,
     Strategy,
     StrategyParameters,
-    StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.types.signals import Signal, SignalType
 
 logger = logging.getLogger(__name__)
+
+_MODES = (
+    "funding_rate_arb",
+    "liquidation_cascade",
+    "on_chain",
+    "dex_arb",
+    "mev_aware",
+)
+
+_MODE_COLUMNS: Dict[str, list] = {
+    "funding_rate_arb": ["close", "volume", "funding_rate"],
+    "liquidation_cascade": ["close", "volume"],
+    "on_chain": ["close", "volume", "exchange_inflow", "exchange_outflow", "whale_tx_count"],
+    "dex_arb": ["close", "volume", "dex_price", "cex_price"],
+    "mev_aware": ["close", "volume", "solana_tip", "priority_fee"],
+}
 
 
 @StrategyRegistry.register
 class CryptoSpecificStrategy(Strategy):
-    """Crypto-specific multi-mode strategy.
-
-    Supports: funding_rate_arb, liquidation_cascade, on_chain, dex_arb, mev_aware.
-    """
+    """Crypto microstructure modes behind one routed interface."""
 
     name = "crypto_specific"
-    description = "Crypto-specific: funding arb, liquidations, on-chain, DEX arb, MEV"
+    description = "Crypto-specific: funding/cascade/on-chain/DEX/MEV"
 
-    def __init__(self, parameters: Optional[StrategyParameters] = None) -> None:
-        super().__init__(parameters=parameters or StrategyParameters())
-        self.mode: str = str(self._parameters.get("mode", "funding_rate_arb"))
-        self.lookback: int = int(self._parameters.get("lookback", 24))
-        self.entry_threshold: float = float(self._parameters.get("entry_threshold", 0.0003))
-        self.exit_threshold: float = float(self._parameters.get("exit_threshold", 0.0001))
-        self.stop_loss_pct: float = float(self._parameters.get("stop_loss_pct", 0.05))
-        self.take_profit_pct: float = float(self._parameters.get("take_profit_pct", 0.10))
-        self.cascade_z_threshold: float = float(self._parameters.get("cascade_z_threshold", 2.5))
-        self.whale_threshold: float = float(self._parameters.get("whale_threshold", 1_000_000))
-        self.funding_rate_column: str = str(self._parameters.get("funding_rate_column", "funding_rate"))
-        self.open_interest_column: str = str(self._parameters.get("open_interest_column", "open_interest"))
-        self.symbol: str = str(self._parameters.get("symbol", "BTC"))
+    def __init__(
+        self,
+        parameters: Optional[StrategyParameters] = None,
+        *,
+        params: Optional[Dict] = None,
+        name: str = "CryptoSpecific",
+    ) -> None:
+        merged: Dict[str, Any] = {
+            "mode": "funding_rate_arb",
+            "lookback": 24,
+            "entry_threshold": 0.0003,
+            "exit_threshold": 0.0001,
+            "stop_loss_pct": 0.05,
+            "take_profit_pct": 0.10,
+            "cascade_z_threshold": 2.5,
+            "whale_threshold": 1_000_000,
+            "symbol": "",
+        }
+        if parameters is not None:
+            merged.update(parameters.params)
+        if params is not None:
+            merged.update(params)
+        super().__init__(parameters=StrategyParameters(params=merged))
 
-    @staticmethod
-    def _compute_zscore(series: pd.Series, period: int) -> pd.Series:
-        rolling_mean = series.rolling(window=period, min_periods=period).mean()
-        rolling_std = series.rolling(window=period, min_periods=period).std()
-        return (series - rolling_mean) / (rolling_std + 1e-10)
+        self.name = name
+        self.params = merged
+        self.mode: str = str(merged["mode"])
+        self.lookback: int = int(merged["lookback"])
+        self.entry_threshold: float = float(merged["entry_threshold"])
+        self.exit_threshold: float = float(merged["exit_threshold"])
+        self.stop_loss_pct: float = float(merged["stop_loss_pct"])
+        self.take_profit_pct: float = float(merged["take_profit_pct"])
+        self.cascade_z_threshold: float = float(merged["cascade_z_threshold"])
+        self.whale_threshold: float = float(merged["whale_threshold"])
+        self.symbol: str = str(merged.get("symbol", ""))
 
-    def _funding_rate_signal(self, data: pd.DataFrame, price: float) -> Optional[StrategySignal]:
-        if self.funding_rate_column not in data.columns:
-            return None
-        funding_rate = data[self.funding_rate_column]
-        current_fr = float(funding_rate.iloc[-1])
-        avg_fr = float(funding_rate.iloc[-self.lookback:].mean()) if len(funding_rate) >= self.lookback else current_fr
-        annualized_carry = current_fr * 3 * 365
+    # ── Metadata ──────────────────────────────────────────────────────
+    def _effective_mode(self) -> str:
+        return self.mode if self.mode in _MODES else "funding_rate_arb"
 
-        if current_fr > self.entry_threshold:
-            confidence = min(current_fr / self.entry_threshold, 1.0)
-            return StrategySignal(
-                strategy_name=self.name,
-                symbol=self.symbol,
-                direction=SignalDirection.SELL,
-                confidence=round(confidence, 4),
-                entry_price=round(price, 6),
-                stop_loss=round(price * (1 + self.stop_loss_pct), 6),
-                take_profit=round(price * (1 - self.take_profit_pct), 6),
-                reasoning=f"Funding rate arb: FR={current_fr:.6f} > {self.entry_threshold:.6f}, annualized={annualized_carry:.4f}",
-                indicators={"funding_rate": round(current_fr, 8), "avg_funding_rate": round(avg_fr, 8), "mode": "funding_rate_arb"},
-            )
-        if current_fr < -self.entry_threshold:
-            confidence = min(abs(current_fr) / self.entry_threshold, 1.0)
-            return StrategySignal(
-                strategy_name=self.name,
-                symbol=self.symbol,
-                direction=SignalDirection.BUY,
-                confidence=round(confidence, 4),
-                entry_price=round(price, 6),
-                stop_loss=round(price * (1 - self.stop_loss_pct), 6),
-                take_profit=round(price * (1 + self.take_profit_pct), 6),
-                reasoning=f"Funding rate arb: FR={current_fr:.6f} < -{self.entry_threshold:.6f}, annualized={annualized_carry:.4f}",
-                indicators={"funding_rate": round(current_fr, 8), "avg_funding_rate": round(avg_fr, 8), "mode": "funding_rate_arb"},
-            )
-        return None
+    def required_columns(self) -> list:
+        return list(_MODE_COLUMNS.get(self._effective_mode(), _MODE_COLUMNS["funding_rate_arb"]))
 
-    def _liquidation_cascade_signal(self, data: pd.DataFrame, price: float) -> Optional[StrategySignal]:
-        close = data["close"]
-        volume = data["volume"]
-        returns = close.pct_change().dropna()
-        if len(returns) < self.lookback:
-            return None
-        return_z = self._compute_zscore(returns, self.lookback)
-        volume_z = self._compute_zscore(volume, self.lookback)
-        current_return_z = float(return_z.iloc[-1]) if not np.isnan(return_z.iloc[-1]) else 0.0
-        current_volume_z = float(volume_z.iloc[-1]) if not np.isnan(volume_z.iloc[-1]) else 0.0
+    def warmup_period(self) -> int:
+        return self.lookback + 10
 
-        if abs(current_return_z) > self.cascade_z_threshold and current_volume_z > 1.5:
-            if current_return_z < -self.cascade_z_threshold:
-                confidence = min(abs(current_return_z) / self.cascade_z_threshold, 1.0) * 0.8
-                return StrategySignal(
-                    strategy_name=self.name,
-                    symbol=self.symbol,
-                    direction=SignalDirection.BUY,
-                    confidence=round(confidence, 4),
-                    entry_price=round(price, 6),
-                    stop_loss=round(price * (1 - self.stop_loss_pct), 6),
-                    take_profit=round(price * (1 + self.take_profit_pct), 6),
-                    reasoning=f"Liquidation cascade BUY: return_z={current_return_z:.2f}, volume_z={current_volume_z:.2f}",
-                    indicators={"return_z": round(current_return_z, 4), "volume_z": round(current_volume_z, 4), "mode": "liquidation_cascade"},
-                )
-            else:
-                confidence = min(abs(current_return_z) / self.cascade_z_threshold, 1.0) * 0.8
-                return StrategySignal(
-                    strategy_name=self.name,
-                    symbol=self.symbol,
-                    direction=SignalDirection.SELL,
-                    confidence=round(confidence, 4),
-                    entry_price=round(price, 6),
-                    stop_loss=round(price * (1 + self.stop_loss_pct), 6),
-                    take_profit=round(price * (1 - self.take_profit_pct), 6),
-                    reasoning=f"Liquidation cascade SELL: return_z={current_return_z:.2f}, volume_z={current_volume_z:.2f}",
-                    indicators={"return_z": round(current_return_z, 4), "volume_z": round(current_volume_z, 4), "mode": "liquidation_cascade"},
-                )
-        return None
+    def _symbol(self) -> str:
+        return self.symbol if self.symbol else "UNKNOWN"
 
-    def _on_chain_signal(self, data: pd.DataFrame, price: float) -> Optional[StrategySignal]:
-        if "exchange_inflow" not in data.columns or "exchange_outflow" not in data.columns:
-            return None
-        inflow = data["exchange_inflow"]
-        outflow = data["exchange_outflow"]
-        whale_tx = data.get("whale_tx_count", pd.Series(0, index=data.index))
-        net_flow = outflow - inflow
-        current_net_flow = float(net_flow.iloc[-1])
-        avg_net_flow = float(net_flow.iloc[-self.lookback:].mean()) if len(net_flow) >= self.lookback else current_net_flow
+    def _levels(self, price: float, direction: SignalType) -> tuple:
+        if direction == SignalType.BUY:
+            sl, tp = price * (1.0 - self.stop_loss_pct), price * (1.0 + self.take_profit_pct)
+        else:
+            sl, tp = price * (1.0 + self.stop_loss_pct), price * (1.0 - self.take_profit_pct)
+        if sl <= 0 or tp <= 0:
+            return None, None
+        return round(sl, 6), round(tp, 6)
 
-        whale_z = 0.0
-        if whale_tx is not None and len(whale_tx) >= self.lookback:
-            wzs = self._compute_zscore(whale_tx, self.lookback)
-            if not np.isnan(wzs.iloc[-1]):
-                whale_z = float(wzs.iloc[-1])
-
-        if current_net_flow > avg_net_flow * 2 and whale_z > 1.0:
-            confidence = min(abs(current_net_flow) / (abs(avg_net_flow) + 1), 1.0)
-            return StrategySignal(
-                strategy_name=self.name,
-                symbol=self.symbol,
-                direction=SignalDirection.BUY,
-                confidence=round(confidence, 4),
-                entry_price=round(price, 6),
-                stop_loss=round(price * (1 - self.stop_loss_pct), 6),
-                take_profit=round(price * (1 + self.take_profit_pct), 6),
-                reasoning=f"On-chain BULLISH: net_flow={current_net_flow:.0f}, whale_z={whale_z:.2f}",
-                indicators={"net_flow": round(current_net_flow, 2), "whale_z": round(whale_z, 4), "mode": "on_chain"},
-            )
-        if current_net_flow < avg_net_flow * 0.5 and whale_z > 1.0:
-            confidence = min(abs(current_net_flow) / (abs(avg_net_flow) + 1), 1.0)
-            return StrategySignal(
-                strategy_name=self.name,
-                symbol=self.symbol,
-                direction=SignalDirection.SELL,
-                confidence=round(confidence, 4),
-                entry_price=round(price, 6),
-                stop_loss=round(price * (1 + self.stop_loss_pct), 6),
-                take_profit=round(price * (1 - self.take_profit_pct), 6),
-                reasoning=f"On-chain BEARISH: net_flow={current_net_flow:.0f}, whale_z={whale_z:.2f}",
-                indicators={"net_flow": round(current_net_flow, 2), "whale_z": round(whale_z, 4), "mode": "on_chain"},
-            )
-        return None
-
-    def _dex_arb_signal(self, data: pd.DataFrame, price: float) -> Optional[StrategySignal]:
-        if "dex_price" not in data.columns or "cex_price" not in data.columns:
-            return None
-        dex_price = float(data["dex_price"].iloc[-1])
-        cex_price = float(data["cex_price"].iloc[-1])
-        if dex_price <= 0 or cex_price <= 0:
-            return None
-        spread = (dex_price - cex_price) / cex_price
-        fee_estimate = 0.002
-        net_spread = abs(spread) - fee_estimate
-        if net_spread > self.entry_threshold:
-            confidence = min(net_spread / self.entry_threshold, 1.0)
-            if spread > 0:
-                direction = SignalDirection.SELL
-                dir_str = "sell DEX / buy CEX"
-            else:
-                direction = SignalDirection.BUY
-                dir_str = "buy DEX / sell CEX"
-            return StrategySignal(
-                strategy_name=self.name,
-                symbol=self.symbol,
-                direction=direction,
-                confidence=round(confidence, 4),
-                entry_price=round(price, 6),
-                reasoning=f"DEX arb: {dir_str}, spread={spread:.4f}",
-                indicators={"dex_price": round(dex_price, 6), "cex_price": round(cex_price, 6), "mode": "dex_arb"},
-            )
-        return None
-
-    def _mev_signal(self, data: pd.DataFrame, price: float) -> Optional[StrategySignal]:
-        if "solana_tip" not in data.columns or "priority_fee" not in data.columns:
-            return None
-        tips = data["solana_tip"]
-        fees = data["priority_fee"]
-        current_tip = float(tips.iloc[-1])
-        current_fee = float(fees.iloc[-1])
-        tip_z = 0.0
-        fee_z = 0.0
-        if len(tips) >= self.lookback:
-            tip_zs = self._compute_zscore(tips, self.lookback)
-            fee_zs = self._compute_zscore(fees, self.lookback)
-            if not np.isnan(tip_zs.iloc[-1]):
-                tip_z = float(tip_zs.iloc[-1])
-            if not np.isnan(fee_zs.iloc[-1]):
-                fee_z = float(fee_zs.iloc[-1])
-        if tip_z > 2.0 or fee_z > 2.0:
-            return StrategySignal(
-                strategy_name=self.name,
-                symbol=self.symbol,
-                direction=SignalDirection.HOLD,
-                confidence=0.8,
-                entry_price=round(price, 6),
-                reasoning=f"MEV high: delay execution (tip_z={tip_z:.2f}, fee_z={fee_z:.2f})",
-                indicators={"tip_z": round(tip_z, 4), "fee_z": round(fee_z, 4), "mode": "mev_aware"},
-            )
-        return None
-
-    def generate_signal(self, data: Any, **kwargs) -> StrategySignal:
+    def _base(self, signal_type: SignalType, price: float, reasoning: str,
+              evidence: dict, confidence: float = 0.6) -> Optional[Signal]:
         try:
-            if not hasattr(data, "iloc") or data is None or data.empty:
-                return self._hold("No data")
-            if len(data) < self.lookback + 10:
-                return self._hold("Insufficient data")
-            price = float(data["close"].iloc[-1])
-
-            if self.mode == "funding_rate_arb":
-                signal = self._funding_rate_signal(data, price)
-            elif self.mode == "liquidation_cascade":
-                signal = self._liquidation_cascade_signal(data, price)
-            elif self.mode == "on_chain":
-                signal = self._on_chain_signal(data, price)
-            elif self.mode == "dex_arb":
-                signal = self._dex_arb_signal(data, price)
-            elif self.mode == "mev_aware":
-                signal = self._mev_signal(data, price)
-            else:
-                signal = None
-
-            if signal is not None:
-                return signal
-            return self._hold(f"No signal in mode={self.mode}")
+            return Signal(
+                symbol=self._symbol(),
+                signal_type=signal_type,
+                confidence=max(0.0, min(0.9, confidence)),
+                price=price if price > 0 else None,
+                source_agent="CryptoSpecific",
+                source_strategy="crypto_specific",
+                reasoning=reasoning,
+                evidence={"mode": self._effective_mode(), **evidence},
+            )
         except Exception as exc:
-            logger.error("CryptoSpecific error: %s", exc)
-            return self._hold(f"Error: {exc}")
+            logger.debug("CryptoSpecific signal build error: %s", exc)
+            return None
 
-    def _hold(self, reason: str, indicators: Optional[Dict] = None) -> StrategySignal:
-        return StrategySignal(
-            strategy_name=self.name,
-            direction=SignalDirection.HOLD,
-            reasoning=reason,
-            indicators=indicators or {},
+    # ── Mode: funding-rate arbitrage ──────────────────────────────────
+    def compute_funding_rate_signal(self, data: pd.DataFrame) -> Optional[Signal]:
+        try:
+            if "funding_rate" not in data.columns or "close" not in data.columns:
+                return None
+            if len(data) < self.warmup_period():
+                return None
+            fr = float(data["funding_rate"].iloc[-1])
+            last = float(data["close"].iloc[-1])
+            if not math.isfinite(fr) or not math.isfinite(last) or last <= 0:
+                return None
+            if abs(fr) < self.entry_threshold:
+                return None
+            # Longs pay when fr > 0 → crowded long → fade with SELL, and vice versa.
+            direction = SignalType.SELL if fr > 0 else SignalType.BUY
+            sl, tp = self._levels(last, direction)
+            if sl is None or tp is None:
+                return None
+            sig = self._base(
+                direction, last,
+                f"Funding {fr:.5f} beyond {self.entry_threshold} → fade crowded side",
+                {"funding_rate": fr, "annualized_carry": fr * 3.0 * 365.0},
+                confidence=0.65,
+            )
+            if sig is None:
+                return None
+            sig.stop_loss = sl
+            sig.take_profit = tp
+            return sig
+        except Exception as exc:
+            logger.debug("Funding-rate mode error: %s", exc)
+            return None
+
+    # ── Mode: liquidation cascade ─────────────────────────────────────
+    def _cascade_signal(self, data: pd.DataFrame) -> Optional[Signal]:
+        if len(data) < self.warmup_period():
+            return None
+        close = data["close"].astype(float)
+        vol = data["volume"].astype(float)
+        last = float(close.iloc[-1])
+        if not math.isfinite(last) or last <= 0:
+            return None
+        rets = close.pct_change().iloc[-self.lookback:]
+        std = float(rets.std())
+        if not math.isfinite(std) or std <= 0:
+            return None
+        z = float(rets.iloc[-1] / std)
+        vol_ratio = float(vol.iloc[-1] / vol.iloc[-self.lookback:].mean())
+        if not math.isfinite(z) or not math.isfinite(vol_ratio):
+            return None
+        if abs(z) < self.cascade_z_threshold or vol_ratio < 3.0:
+            return None
+        # Cascade flush: buy the panic flush, sell the blow-off.
+        direction = SignalType.BUY if z < 0 else SignalType.SELL
+        sl, tp = self._levels(last, direction)
+        sig = self._base(
+            direction, last,
+            f"Cascade: return z={z:.2f}, volume x{vol_ratio:.1f} → fade flush",
+            {"return_z": round(z, 3), "volume_ratio": round(vol_ratio, 2)},
+            confidence=0.7,
         )
+        if sig is None or sl is None or tp is None:
+            return sig
+        sig.stop_loss, sig.take_profit = sl, tp
+        return sig
+
+    # ── Mode: on-chain ────────────────────────────────────────────────
+    def _onchain_signal(self, data: pd.DataFrame) -> Optional[Signal]:
+        missing = [c for c in ("exchange_inflow", "exchange_outflow", "whale_tx_count")
+                   if c not in data.columns]
+        if missing:
+            raise ValueError(f"on_chain mode missing columns: {missing}")
+        if len(data) < self.warmup_period():
+            return None
+        last = float(data["close"].iloc[-1])
+        if not math.isfinite(last) or last <= 0:
+            return None
+        inflow = float(data["exchange_inflow"].iloc[-self.lookback:].mean())
+        outflow = float(data["exchange_outflow"].iloc[-self.lookback:].mean())
+        whale = float(data["whale_tx_count"].iloc[-1])
+        whale_base = float(data["whale_tx_count"].iloc[-self.lookback:-1].mean())
+        total = inflow + outflow
+        if total <= 0:
+            return None
+        outflow_ratio = outflow / total
+        whale_spike = whale / whale_base if whale_base > 0 else 0.0
+        if outflow_ratio > 0.6 and whale_spike > 2.0:
+            direction: Optional[SignalType] = SignalType.BUY
+            reason = (f"Net outflow {outflow_ratio:.0%} + whale x{whale_spike:.1f} → accumulation")
+        elif outflow_ratio < 0.4 and whale_spike > 2.0:
+            direction = SignalType.SELL
+            reason = (f"Net inflow {1.0 - outflow_ratio:.0%} + whale x{whale_spike:.1f} → distribution")
+        else:
+            return None
+        sl, tp = self._levels(last, direction)
+        sig = self._base(direction, last, reason, {
+            "outflow_ratio": round(outflow_ratio, 3),
+            "whale_spike": round(whale_spike, 2),
+        }, confidence=0.6)
+        if sig is None or sl is None or tp is None:
+            return sig
+        sig.stop_loss, sig.take_profit = sl, tp
+        return sig
+
+    # ── Mode: DEX arbitrage ───────────────────────────────────────────
+    def _dex_signal(self, data: pd.DataFrame) -> Optional[Signal]:
+        for col in ("dex_price", "cex_price"):
+            if col not in data.columns:
+                return None
+        if len(data) < self.warmup_period():
+            return None
+        dex = float(data["dex_price"].iloc[-1])
+        cex = float(data["cex_price"].iloc[-1])
+        if not math.isfinite(dex) or not math.isfinite(cex) or dex <= 0 or cex <= 0:
+            return None
+        spread = (dex - cex) / cex
+        if abs(spread) < self.entry_threshold:
+            return None
+        last = float(data["close"].iloc[-1])
+        if not math.isfinite(last) or last <= 0:
+            return None
+        # Sell the expensive venue leg: DEX premium → SELL, DEX discount → BUY.
+        direction = SignalType.SELL if spread > 0 else SignalType.BUY
+        sl, tp = self._levels(last, direction)
+        sig = self._base(direction, last, f"DEX/CE spread {spread:.4f} beyond fee edge", {
+            "spread": round(spread, 6),
+            "dex_price": dex,
+            "cex_price": cex,
+        }, confidence=0.6)
+        if sig is None or sl is None or tp is None:
+            return sig
+        sig.stop_loss, sig.take_profit = sl, tp
+        return sig
+
+    # ── Mode: MEV-aware execution filter ──────────────────────────────
+    def _mev_signal(self, data: pd.DataFrame) -> Optional[Signal]:
+        for col in ("solana_tip", "priority_fee"):
+            if col not in data.columns:
+                return None
+        if len(data) < self.warmup_period():
+            return None
+        last = float(data["close"].iloc[-1])
+        if not math.isfinite(last) or last <= 0:
+            return None
+        tip = float(data["solana_tip"].iloc[-self.lookback:].mean())
+        tip_last = float(data["solana_tip"].iloc[-1])
+        fee = float(data["priority_fee"].iloc[-self.lookback:].mean())
+        fee_last = float(data["priority_fee"].iloc[-1])
+        if not all(math.isfinite(v) for v in (tip, tip_last, fee, fee_last)):
+            return None
+        toxic = (tip > 0 and tip_last / tip > 5.0) or (fee > 0 and fee_last / fee > 5.0)
+        if toxic:
+            return self._base(SignalType.HOLD, last, "MEV toxic: tips/fees spiking → stand aside", {
+                "tip_ratio": round(tip_last / tip, 2) if tip > 0 else None,
+                "fee_ratio": round(fee_last / fee, 2) if fee > 0 else None,
+            }, confidence=0.7)
+        return self._base(SignalType.HOLD, last, "MEV calm: execution window open", {
+            "tip_ratio": round(tip_last / tip, 2) if tip > 0 else None,
+            "fee_ratio": round(fee_last / fee, 2) if fee > 0 else None,
+        }, confidence=0.5)
+
+    # ── Router ────────────────────────────────────────────────────────
+    def generate_signal(self, data: Any, **kwargs) -> Optional[Signal]:
+        mode = self._effective_mode()
+        try:
+            if not hasattr(data, "iloc") or data is None:
+                if mode == "on_chain":
+                    raise ValueError("on_chain mode requires a DataFrame with on-chain columns")
+                return None
+            df = data.copy()
+            if mode == "on_chain":
+                return self._onchain_signal(df)
+            if mode == "liquidation_cascade":
+                return self._cascade_signal(df)
+            if mode == "dex_arb":
+                return self._dex_signal(df)
+            if mode == "mev_aware":
+                return self._mev_signal(df)
+            return self.compute_funding_rate_signal(df)
+        except ValueError:
+            raise
+        except Exception as exc:  # fail-closed
+            logger.debug("CryptoSpecific error: %s", exc)
+            return None
 
 
 __all__ = ["CryptoSpecificStrategy"]

@@ -12,7 +12,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-ROOT = r"D:\repositories\Quant-Nanggroe-AI-worktree"
+ROOT = str(Path(__file__).resolve().parents[1])
 sys.path.insert(0, ROOT)
 os.environ["PYTHONPATH"] = ROOT
 

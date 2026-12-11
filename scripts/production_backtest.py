@@ -4,8 +4,9 @@ Tests top KEEP strategies with realistic slippage, commission, and market impact
 """
 import sys
 import warnings
+from pathlib import Path
 
-sys.path.insert(0, r"D:\repositories\Quant-Nanggroe-AI-worktree")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 warnings.filterwarnings("ignore")
 
 import numpy as np

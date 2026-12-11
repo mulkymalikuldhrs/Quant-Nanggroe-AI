@@ -1,6 +1,9 @@
-"""Position Sizing — from n8n Trading Pipeline Risk Management node.
+"""Position Sizing — DEPRECATED.
 
-Reference: n8ntrading.json → Risk Management JavaScript logic
+Use `engine.risk.manager.RiskManager.position_size()` instead.
+This module's `calculate_position_size()` uses a hardcoded 2% risk default
+that contradicts the constitutional 0.5% limit. Kept for backward
+compatibility with `agents/telegram_bot.py` only.
 """
 
 
@@ -25,6 +28,13 @@ def calculate_position_size(
     Returns:
         dict with lot_size, risk_amount, risk_pct, ticks_risk
     """
+    # Fail-closed: never exceed constitutional per-trade risk, even when a
+    # caller passes (or omits, defaulting to) a higher value.
+    try:
+        from quant_nanggroe.engine.risk.constants import MAX_RISK_PER_TRADE
+        risk_per_trade = min(risk_per_trade, float(MAX_RISK_PER_TRADE))
+    except Exception:
+        risk_per_trade = min(risk_per_trade, 0.005)
     risk_amount = account_balance * risk_per_trade
     ticks_risk = abs(entry_price - stop_loss)
 

@@ -1,4 +1,4 @@
-"""Macro Agent Tools for Quant Nanggroe AI Trading Framework.
+"""Macro Agent Tools for Quant Nanggroe Algorithmics Trading Framework.
 
 PRODUCTION: Wired to real macro data:
 - fetch_macro_data: Uses MarketDataTool for real macro indicators
@@ -377,4 +377,35 @@ def analyze_correlations(
     )
 
 
-MACRO_TOOLS = [fetch_macro_data, detect_regime, analyze_correlations]
+@tool
+def get_fedwatch(symbol: str = "") -> str:
+    """
+    Get CME FedWatch Fed Funds futures probabilities for upcoming FOMC meetings.
+
+    PRODUCTION: Uses FedWatchCalculator (CME methodology) with real ZQ futures
+    prices via yfinance + data/fedwatch_prices.json cache. Fail-closed: returns
+    JSON with "unavailable" when no price source works (never mock probabilities).
+
+    Args:
+        symbol: Optional symbol context (unused, for tool-call uniformity).
+
+    Returns:
+        JSON string with FedWatch snapshot (meetings, probabilities, cumulative tree)
+    """
+    try:
+        from quant_nanggroe.engine.macro.fedwatch import get_snapshot
+
+        snap = get_snapshot()
+        if snap is None:
+            return json.dumps({
+                "status": "unavailable",
+                "detail": "No live FedWatch prices (fail-closed: no mock data)",
+                "timestamp": datetime.now().isoformat(),
+            }, indent=2, default=str)
+        return json.dumps(snap.to_dict(), indent=2, default=str)
+    except Exception as exc:
+        logger.error("FedWatch failed: %s", exc)
+        raise RuntimeError(f"FedWatch unavailable: {exc}.") from exc
+
+
+MACRO_TOOLS = [fetch_macro_data, detect_regime, analyze_correlations, get_fedwatch]

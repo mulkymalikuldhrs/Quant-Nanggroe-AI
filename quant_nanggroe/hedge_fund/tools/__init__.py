@@ -1,5 +1,5 @@
-"""Hedge Fund v3 support tools — bundled from E:/trading root scripts.
+"""Hedge Fund v3 support tools — bundled from the trading-tree root scripts.
 
 Self-contained subpackage so ``quant_nanggroe.hedge_fund`` has no dependency
-on the legacy E:/trading directory at runtime.
+on the legacy trading directory at runtime.
 """

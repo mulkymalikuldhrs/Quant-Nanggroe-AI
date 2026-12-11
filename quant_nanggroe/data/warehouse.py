@@ -1,4 +1,4 @@
-"""Parquet-based data warehouse for paper run data.
+"""Parquet-based data warehouse for run data.
 
 Stores cycles, attribution, metrics, regimes, and positions
 as partitioned Parquet files for efficient storage and query.
@@ -654,7 +654,7 @@ def _cp_read_list(data: bytes, offset: int) -> tuple[list, int]:
 # ═══════════════════════════════════════════════════════════════════════════
 
 class DataWarehouse:
-    """Parquet-based data warehouse for paper run data.
+    """Parquet-based data warehouse for run data.
 
     Stores cycles, attribution, metrics, regimes, and positions
     as partitioned Parquet files for efficient query and analysis.

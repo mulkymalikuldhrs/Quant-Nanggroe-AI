@@ -15,6 +15,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class EMAADXStrategy(Strategy):
     """EMA crossover dengan ADX trend filter."""
+    required_indicators = ["close", "high", "low"]
 
     name = "ema_adx"
     description = "EMA + ADX: hanya trading saat trend kuat"

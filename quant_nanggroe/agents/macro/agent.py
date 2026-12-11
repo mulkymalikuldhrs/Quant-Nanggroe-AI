@@ -1,5 +1,5 @@
 """
-Macro Agent for Quant Nanggroe AI Trading Framework.
+Macro Agent for Quant Nanggroe Algorithmics Trading Framework.
 
 Analyzes macroeconomic conditions, detects market regimes, and assesses
 intermarket relationships. Provides regime-aware context for trading decisions.

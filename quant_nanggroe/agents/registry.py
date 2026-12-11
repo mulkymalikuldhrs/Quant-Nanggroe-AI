@@ -1,5 +1,5 @@
 """
-Agent Registry and Factory for Quant Nanggroe AI Trading Framework.
+Agent Registry and Factory for Quant Nanggroe Algorithmics Trading Framework.
 
 Provides a centralized registry for agent types and a factory for creating
 agent instances with proper LLM configuration and tool binding.

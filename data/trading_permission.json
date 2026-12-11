@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "generated": "2026-09-28",
+  "regenerated": "2026-10-18",
+  "regenerated_from": "quant_nanggroe/data/qna_trade_journal.db",
+  "evidence_doc": "ENSEMBLE_WALK_FORWARD.md",
+  "verdict_doc": "TRADING_CAPITAL_VERDICT.md",
+  "notes": "CURRENT STATE (2026-12-07): 0 strategies admitted; the strategies map is intentionally empty and both prior entries are withdrawn. The measured block below is a historical snapshot from 2026-10-18, not current journal evidence or trading permission. Capital remains NO-GO until strategy evidence is re-derived and every safety gate plus MT5 account identity is independently verified.",
+  "measured": {
+    "journal_trades": 881,
+    "closed_trades": 533,
+    "unresolved_trades": 348,
+    "net_pnl": 237126.67,
+    "profit_factor": 1.2014,
+    "max_drawdown": -183103.73,
+    "win_rate": 0.4109,
+    "stops": 59,
+    "targets": 416,
+    "ensemble_oos_pf": 0.999,
+    "ensemble_oos_trades": 131,
+    "slippage_measurable": false
+  },
+  "promotion_criteria": {
+    "min_oos_profit_factor": 1.3,
+    "min_oos_trades": 200,
+    "note": "Thresholds are enforced in quant_nanggroe/engine/risk/trading_permission.py. Meeting them is necessary, not sufficient: a 1.3 PF over 200 trades is still not proof of an edge."
+  },
+  "strategies": {},
+  "withdrawn": [
+    {
+      "strategy_name": "momentum",
+      "oos_profit_factor": 1.530093,
+      "oos_trades": 453,
+      "oos_profit_factor_basis": "net",
+      "evidence_schema": "v2",
+      "measured_at": "2026-10-26T05:31:45.019973+00:00",
+      "source": "scripts/promote_strategy.py",
+      "evidence_path": "D:\\repositories\\Quant-Nanggroe-AI-worktree\\data\\oos_evidence\\momentum_wf_v2.json",
+      "trade_list_sha256": "f2d57ea7c1d4a551fc1f304762e5807e89e61ebddadb1ecdd30704bdb7e958df",
+      "oos_profit_factor_gross": 1.537023,
+      "wf_refit_per_fold": true,
+      "wf_warmup_bars": 50,
+      "wf_purge_bars": 50,
+      "wf_embargo_bars": 50,
+      "deflated_sharpe_ratio": 1.726213,
+      "pbo": 0.0,
+      "withdrawn_at": "2026-11-24T00:00:00+00:00",
+      "reason": "G-101: evidence file absent on C:; ids share one evidence blob; 'momentum' not registered; fresh WF produced 0 trades",
+      "reinstatement": "re-run walk-forward per strategy, write evidence under data/oos_evidence/, then promote only via scripts/promote_strategy.py"
+    },
+    {
+      "strategy_name": "momentum_breakout_strategy",
+      "oos_profit_factor": 1.530093,
+      "oos_trades": 453,
+      "oos_profit_factor_basis": "net",
+      "evidence_schema": "v2",
+      "measured_at": "2026-10-26T05:31:45.019973+00:00",
+      "source": "scripts/promote_strategy.py",
+      "evidence_path": "D:\\repositories\\Quant-Nanggroe-AI-worktree\\data\\oos_evidence\\momentum_wf_v2.json",
+      "trade_list_sha256": "f2d57ea7c1d4a551fc1f304762e5807e89e61ebddadb1ecdd30704bdb7e958df",
+      "oos_profit_factor_gross": 1.537023,
+      "wf_refit_per_fold": true,
+      "wf_warmup_bars": 50,
+      "wf_purge_bars": 50,
+      "wf_embargo_bars": 50,
+      "deflated_sharpe_ratio": 1.726213,
+      "pbo": 0.0,
+      "withdrawn_at": "2026-11-24T00:00:00+00:00",
+      "reason": "G-101: evidence file absent on C:; ids share one evidence blob; 'momentum' not registered; fresh WF produced 0 trades",
+      "reinstatement": "re-run walk-forward per strategy, write evidence under data/oos_evidence/, then promote only via scripts/promote_strategy.py"
+    }
+  ]
+}

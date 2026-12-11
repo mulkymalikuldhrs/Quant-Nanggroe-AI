@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -411,7 +412,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # ── serve ──
     p_serve = sub.add_parser("serve", help="Start API server")
-    p_serve.add_argument("--host", default="0.0.0.0", help="Bind host")
+    p_serve.add_argument("--host", default=os.environ.get("QNA_BIND_HOST", "127.0.0.1"), help="Bind host (loopback by default)")
     p_serve.add_argument("--port", type=int, default=8080, help="Bind port")
     p_serve.add_argument("--reload", action="store_true", help="Enable auto-reload")
     p_serve.add_argument("--log-level", default="info", choices=["debug", "info", "warning", "error"])

@@ -1,5 +1,5 @@
 """
-Trader Agent for Quant Nanggroe AI Trading Framework.
+Trader Agent for Quant Nanggroe Algorithmics Trading Framework.
 
 Makes final trading decisions based on comprehensive analysis from
 all other agents. Synthesizes research, signals, risk assessment,

@@ -1,0 +1,12 @@
+{
+  "name": "liquidity_filter",
+  "description": "walk-forward partial on BTC-USD daily (Yahoo): 1 of 2+ OOS folds, status=degenerate_oos",
+  "status": "unvalidated",
+  "folds": 0,
+  "description_details": "Not validated",
+  "experiment_type": "walk-forward",
+  "data_source": "Yahoo Finance",
+  "timeframe": "1d",
+  "strategy_type": "liquidity_filter",
+  "version": "1.0"
+}

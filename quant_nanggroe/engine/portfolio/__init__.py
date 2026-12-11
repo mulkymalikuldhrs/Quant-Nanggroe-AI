@@ -1,1 +1,1 @@
-# portfolio module
+"""Portfolio analytics and optimization."""

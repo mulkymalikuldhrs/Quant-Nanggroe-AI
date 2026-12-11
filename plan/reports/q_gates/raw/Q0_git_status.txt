@@ -1,0 +1,27 @@
+## reconstruct_rust...origin/reconstruct_rust
+ M .gitignore
+ M AGENTS.md
+ M CHANGELOG.md
+ M CLAUDE.md
+ M P4_JOURNAL_VERDICT.md
+ M README.md
+ M STATUS_INDEX.md
+ M TRADING_CAPITAL_VERDICT.md
+ M TRUTH.md
+ M dashboard/clean_c_drive.sh
+ M docs/AUTHORITY.md
+ M docs/SHIP_REVIEW.md
+ M plan/README.md
+ M plan/UNIFIED_MASTER_PLAN.md
+ M plan/qna_plan.json
+ M plan/reports/r0_baseline.json
+ M scripts/run_wf_validation.py
+?? QNA_AUTONOMOUS_EXECUTION_CHARTER.md
+?? docs/T15_E_REPO_FEATURE_INTEGRATION.md
+?? local/
+?? plan/agent_prompts/
+?? plan/reports/EVIDENCE_REHOME_AUDIT.md
+?? plan/reports/clean_c_round2_2026-11-25.md
+?? plan/reports/clean_c_round2_2026-11-25.txt
+?? plan/reports/q_gates/
+?? scripts/t15_catalogue_gate.py

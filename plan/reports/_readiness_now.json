@@ -1,0 +1,116 @@
+{
+  "score": 25.0,
+  "verdict": "CAPITAL: NO-GO",
+  "hard_gates_ok": false,
+  "missing_evidence": [],
+  "criteria": [
+    {
+      "criterion": "oos_profit_factor>=1.30 (net basis)",
+      "points": 0.0,
+      "weight": 20.0,
+      "hard": true,
+      "gate": false,
+      "detail": "no net-basis OOS evidence in permission map",
+      "cmd": "python -c \"import json;d=json.load(open('data/trading_permission.json'));print(d)\""
+    },
+    {
+      "criterion": "oos_trades>=200 (net basis)",
+      "points": 0.0,
+      "weight": 15.0,
+      "hard": true,
+      "gate": false,
+      "detail": "no net-basis OOS evidence in permission map",
+      "cmd": "python -c \"import json;d=json.load(open('data/trading_permission.json'));print(d)\""
+    },
+    {
+      "criterion": "admitted strategy clears OOS bar",
+      "points": 0.0,
+      "weight": 20.0,
+      "hard": true,
+      "gate": false,
+      "detail": "no admitted strategy clears both thresholds on a net basis",
+      "cmd": "python -c \"import json;d=json.load(open('data/trading_permission.json'));print(d)\""
+    },
+    {
+      "criterion": "no open capital-blocking gap",
+      "points": 0.0,
+      "weight": 20.0,
+      "hard": true,
+      "gate": false,
+      "detail": "open capital gaps: GAPS.md:97",
+      "cmd": "grep -n -i 'capital|no-go' docs/GAPS.md"
+    },
+    {
+      "criterion": "TRUTH.md capital verdict",
+      "points": 0.0,
+      "weight": 10.0,
+      "hard": true,
+      "gate": false,
+      "detail": "TRUTH.md still carries a NO-GO capital verdict: TRUTH.md:19",
+      "cmd": "grep -n -i 'capital|no-go' TRUTH.md"
+    },
+    {
+      "criterion": "kill-switch module present",
+      "points": 5.0,
+      "weight": 5.0,
+      "hard": false,
+      "gate": null,
+      "detail": "quant_nanggroe/engine/risk/kill_switch.py",
+      "cmd": "test -f quant_nanggroe/engine/risk/kill_switch.py"
+    },
+    {
+      "criterion": "kill-switch test coverage",
+      "points": 5.0,
+      "weight": 5.0,
+      "hard": false,
+      "gate": null,
+      "detail": "tests/test_kill_switch_*.py",
+      "cmd": "ls tests/test_kill_switch_*.py"
+    },
+    {
+      "criterion": "circuit-breaker module present",
+      "points": 5.0,
+      "weight": 5.0,
+      "hard": false,
+      "gate": null,
+      "detail": "quant_nanggroe/engine/core/circuit_breaker.py",
+      "cmd": "test -f quant_nanggroe/engine/core/circuit_breaker.py"
+    },
+    {
+      "criterion": "circuit-breaker test coverage",
+      "points": 5.0,
+      "weight": 5.0,
+      "hard": false,
+      "gate": null,
+      "detail": "tests/test_entrypoint_kill_switch.py",
+      "cmd": "test -f tests/test_entrypoint_kill_switch.py"
+    },
+    {
+      "criterion": "OOS sample depth",
+      "points": 0.0,
+      "weight": 5.0,
+      "hard": false,
+      "gate": null,
+      "detail": "data/trading_permission.json: max oos_trades",
+      "cmd": "python -c \"import json;print(json.load(open('data/trading_permission.json')))\""
+    },
+    {
+      "criterion": "OOS profit-factor margin",
+      "points": 0.0,
+      "weight": 5.0,
+      "hard": false,
+      "gate": null,
+      "detail": "data/trading_permission.json: oos_profit_factor vs 1.30",
+      "cmd": "python -c \"import json;print(json.load(open('data/trading_permission.json')))\""
+    },
+    {
+      "criterion": "plan evidence hygiene",
+      "points": 5.0,
+      "weight": 5.0,
+      "hard": false,
+      "gate": null,
+      "detail": "127/127 done tasks carry done_evidence",
+      "cmd": "python plan/plan_lint.py"
+    }
+  ]
+}

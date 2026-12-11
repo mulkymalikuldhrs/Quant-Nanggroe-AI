@@ -1,0 +1,35 @@
+| strategy | status | folds | OOS trades | avg OOS Sharpe | worst fold DD |
+|---|---|---|---|---|---|
+| hedge_fund_stat_arb | validated | 7 | 54 | 1.2709 | -0.2468 |
+| ict_ote | validated | 5 | 26 | -3.0313 | -0.2067 |
+| camarilla_pivot | validated | 2 | 11 | -3.241 | -0.2016 |
+| kalman_filter | validated | 7 | 63 | -3.7181 | -0.2003 |
+| amdx | validated | 5 | 35 | -3.9206 | -0.215 |
+| fibonacci_time | validated | 7 | 54 | -3.9305 | -0.2425 |
+| commodity_trend | validated | 3 | 25 | -4.0124 | -0.2157 |
+| dmi | validated | 6 | 51 | -4.464 | -0.3067 |
+| elder_ray | validated | 3 | 20 | -4.8065 | -0.1549 |
+| kaufman_ama | validated | 6 | 47 | -7.0073 | -0.2471 |
+| macro_fx | validated | 5 | 34 | -7.7135 | -0.2595 |
+| adx | validated | 3 | 21 | -8.24 | -0.2463 |
+| ichimoku_cloud | validated | 2 | 11 | -8.4917 | -0.2074 |
+| bayesian_ridge | validated | 2 | 13 | -9.8916 | -0.2469 |
+| crypto_funding | validated | 5 | 36 | -11.3677 | -0.2464 |
+| ema_adx | validated | 3 | 22 | -11.4688 | -0.2568 |
+| multi_timeframe | validated | 2 | 11 | -13.3859 | -0.1791 |
+| gold_inflation | validated | 3 | 19 | -13.7879 | -0.2837 |
+| dxy_momentum | validated | 3 | 26 | -15.4186 | -0.2464 |
+| aroon | oos_not_consistent | 5 | 31 | None | -0.1973 |
+| atr_breakout | degenerate_oos | 1 | 6 | None | -0.1996 |
+| bollinger_squeeze | insufficient_trades_per_fold | 0 | 0 | None | None |
+| cci | oos_not_consistent | 5 | 31 | None | -0.1974 |
+| choppiness_index | insufficient_trades_per_fold | 0 | 0 | None | None |
+| fibonacci | degenerate_oos | 1 | 5 | None | -0.1655 |
+| half_life_mean_reversion | insufficient_trades_per_fold | 1 | 5 | None | -0.1439 |
+| harami_pattern | insufficient_trades_per_fold | 0 | 0 | None | None |
+| kelly_optimal | oos_not_consistent | 3 | 23 | None | -0.209 |
+| keltner_squeeze | degenerate_oos | 1 | 5 | None | -0.1778 |
+| kmeans_regime | oos_not_consistent | 7 | 64 | None | -0.1971 |
+| linear_regression_channel | insufficient_trades_per_fold | 1 | 6 | None | -0.18 |
+| probability_distribution | oos_not_consistent | 7 | 76 | None | -0.2091 |
+| trend_follow | insufficient_trades_per_fold | 1 | 7 | None | -0.193 |

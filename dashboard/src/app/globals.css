@@ -1,29 +1,52 @@
 @import "tailwindcss";
+/* The Bloomberg token system. Was never imported before, so every `bbg-*`
+   class in /terminal, /control, /trading and /portfolio matched no rule.
+   It must stay directly after the tailwind import — it declares @theme vars,
+   which are only registered when tailwind is already in scope. */
+@import "../components/bloomberg/terminal.css";
 
 /* ═══════════════════════════════════════════════════════════════════
-   QUANT NANGGROE AI — HIGH-END VISUAL DESIGN v1.0
-   Ethereal Glass × Asymmetrical Bento — k Agency Tier
-   Apple-esque / Linear-tier — haptic depth, cinematic rhythm
+   QUANT NANGGROE ALGORITHMIC — OPERATOR CONSOLE
+   Identity: Bloomberg terminal. Amber-on-black, monospace data,
+   green/red reserved for P&L sign only.
+
+   Origin: `dashboard/DESIGN.md`. Tokens below are the CSS mirror of it;
+   change DESIGN.md first, then mirror here. Do not add a second palette.
    ═══════════════════════════════════════════════════════════════════ */
 
 @theme {
+  /* Surfaces — near-black, 4 steps. Depth comes from surface + hairline,
+     never from shadow or blur. */
   --color-bg: #050505;
   --color-bg-soft: #0A0A0A;
   --color-fg: #FEFEFE;
   --color-fg-muted: #9A9A9A;
-  --color-accent: #6D28D9;
+  /* One accent, inherited from components/terminal (#FFA500). Used on the
+     key moment only — the primary action. Not on every button, icon, badge. */
+  --color-accent: #FFA500;
+  /* Semantic pair. These are DATA colors (sign, P&L, fill state), not
+     decoration — the only place green and red are allowed. */
   --color-accent-2: #10B981;
+  --color-loss: #EF4444;
   --color-border: rgba(255,255,255,0.08);
   --color-border-strong: rgba(255,255,255,0.12);
-  --font-sans: "Geist", "Clash Display", "Plus Jakarta Sans", sans-serif;
+  --color-bg-light: #ffffff;
+  --color-bg-soft-light: #f4f4f5;
+  --color-fg-light: #0A0A0A;
+  --color-fg-muted-light: #52525b;
+  --color-border-light: rgba(0,0,0,0.08);
+  --color-border-strong-light: rgba(0,0,0,0.12);
+  --font-sans: "Geist", "Plus Jakarta Sans", sans-serif;
   --font-mono: "Geist Mono", "JetBrains Mono", monospace;
   --font-display: "Geist", sans-serif;
-  --radius-xs: 12px;
-  --radius-sm: 16px;
-  --radius-md: 20px;
-  --radius-lg: 24px;
-  --radius-xl: 32px;
-  --radius-2xl: 36px;
+  /* Small, deliberate set. Terminal chrome uses `rounded` (4px) and it is
+     the reference: this console is an instrument, not a card deck. */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
   --radius-full: 9999px;
 }
 
@@ -34,170 +57,667 @@
 *::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: 9999px; }
 *::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.14); }
 
-html { background: #050505; }
+html {
+  background: #050505;
+  /* At the root, not on body: macOS drops the smoothing on elements that
+     re-declare it, so a modal or portal came out thinner than the page. */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
 body {
   background: #050505;
   color: #FEFEFE;
   font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
 
-/* ── Ethereal Glass Orbs ────────────────────────────────────────── */
-.orb { position: fixed; pointer-events: none; border-radius: 50%; filter: blur(120px); will-change: transform; }
-.orb-1 { width: 900px; height: 900px; background: radial-gradient(circle, rgba(109,40,217,0.15) 0%, transparent 70%); top: -20%; left: -15%; animation: float 14s ease-in-out infinite; }
-.orb-2 { width: 700px; height: 700px; background: radial-gradient(circle, rgba(16,185,129,0.12) 0%, transparent 70%); bottom: -20%; right: -15%; animation: float 18s ease-in-out infinite reverse; }
-.orb-3 { width: 500px; height: 500px; background: radial-gradient(circle, rgba(139,92,246,0.08) 0%, transparent 70%); top: 30%; left: 40%; animation: float 20s ease-in-out infinite 2s; }
+/* ── Typography defaults ─────────────────────────────────────────────
+   Balance keeps a two-word heading from orphaning its last word on a
+   narrow column. Pretty avoids orphans in captions and table cells.
+   Neither on long prose, code, or <pre> — it re-wraps text that must
+   keep its shape. */
+h1, h2, h3, h4 { text-wrap: balance; }
+p, li, td, th, figcaption, label { text-wrap: pretty; }
+pre, code, kbd, samp { text-wrap: normal; }
 
-/* ── Vantablack Cards ───────────────────────────────────────────── */
-.glass, .glass-strong, .glass-light {
-  background: rgba(10,10,10,0.6) !important;
-  backdrop-filter: blur(24px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
-  border: 1px solid rgba(255,255,255,0.08) !important;
-  border-radius: 24px !important;
-  box-shadow: 0 8px 32px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.06) !important;
+/* ── Numbers ──────────────────────────────────────────────────────────
+   Digits must not move when they change. A P&L that shifts sideways
+   every tick is unreadable as a number and hides its own sign change. */
+.num, [class*="tabular-nums"], .font-mono, td, th {
+  font-variant-numeric: tabular-nums;
 }
 
-/* ── Double-Bezel (Doppelrand) ──────────────────────────────────── */
+/* ── Images ───────────────────────────────────────────────────────────
+   Neutral outline so an edge does not dissolve into a near-black
+   surface. Never tinted — a brand-colored halo on an image reads as a
+   selection state. */
+img {
+  outline: 1px solid rgba(255, 255, 255, 0.1);
+  outline-offset: -1px;
+}
+.light img { outline-color: rgba(0, 0, 0, 0.1); }
+
+/* ── Focus ────────────────────────────────────────────────────────────
+   Fallback for anything not routed through the Button primitive. */
+:focus-visible { outline: 2px solid rgba(255, 165, 0, 0.7); outline-offset: 2px; }
+
+/* ── Surfaces ────────────────────────────────────────────────────────
+   Solid, matte, no backdrop-filter, no box-shadow. An instrument reads
+   its own hierarchy from spacing and hairlines; frosted layers make
+   every surface the same surface, which is how a console stops being
+   readable. Elevation is opt-in via a shadow on the one element that
+   floats (see .glass-strong). */
+.glass, .glass-strong, .glass-light {
+  background: #0A0A0A !important;
+  border: 1px solid var(--color-border) !important;
+  border-radius: var(--radius-md) !important;
+}
+/* Only the floating layer earns elevation: dropdowns, dialogs, panels
+   that sit above content. */
+.glass-strong { box-shadow: 0 16px 40px rgba(0,0,0,0.55) !important; }
+
+/* ── Double-Bezel (Doppelrand) ────────────────────────────────────────
+   The outer hairline frames a StatusCard. Kept as a class because two
+   tests select on `div.double-bezel` — see
+   app/walkforward/__tests__/registry-status-null.test.tsx and
+   app/strategies/__tests__/walk-forward-evidence.test.tsx.
+   Renaming it breaks both; restyling it does not. */
 .double-bezel {
   position: relative;
   isolation: isolate;
-  padding: 6px;
-  border-radius: 32px;
-  background: rgba(255,255,255,0.04);
-  border: 1px solid rgba(255,255,255,0.06);
-  box-shadow: 0 4px 24px rgba(0,0,0,0.2);
+  padding: 4px;
+  border-radius: var(--radius-lg);
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(255,255,255,0.05);
 }
 .double-bezel > * {
-  border-radius: 24px;
-  background: #0A0A0A;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
 }
-.double-bezel-squircle { border-radius: 36px; padding: 8px; background: linear-gradient(135deg, rgba(109,40,217,0.08), rgba(16,185,129,0.08)); }
-.double-bezel-squircle > * { border-radius: 28px; background: #050505; }
 
-/* ── Fluid Island ───────────────────────────────────────────────── */
-.fluid-island {
+/* ── Nav rail ──────────────────────────────────────────────────────────
+   Permanent at lg+, drawer below. The one floating surface in the app is
+   the dropdown that rises above it — a rail that scrolls is not floating. */
+.nav-rail {
   position: fixed;
-  top: 24px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 100;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 60;
+  width: 208px;
   display: flex;
-  align-items: center;
-  height: 52px;
-  padding: 0 8px;
-  border-radius: 9999px;
-  background: rgba(10,10,10,0.72);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(255,255,255,0.08);
-  box-shadow: 0 8px 32px rgba(0,0,0,0.3);
-  transition: all 0.7s cubic-bezier(0.32,0.72,0,1);
+  flex-direction: column;
+  background: var(--color-bg);
+  border-right: 1px solid var(--color-border);
+  transition: transform 0.18s ease-out;
 }
-.island-item {
+@media (max-width: 1023px) {
+  .nav-rail { width: 240px; box-shadow: 0 0 48px rgba(0,0,0,0.7); }
+}
+.nav-rail-brand {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  padding: 8px 14px;
-  border-radius: 9999px;
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  color: rgba(255,255,255,0.5);
-  transition: all 0.5s cubic-bezier(0.32,0.72,0,1);
+  height: 44px;
+  padding: 0 8px 0 10px;
+  border-bottom: 1px solid var(--color-border);
+  flex-shrink: 0;
 }
-.island-item:hover { color: white; background: rgba(255,255,255,0.06); }
-.island-item.active { color: white; background: white; color: #050505; }
-.island-panel {
-  position: fixed;
-  top: 84px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: calc(100% - 32px);
-  max-width: 1100px;
-  border-radius: 32px;
-  background: rgba(10,10,10,0.88);
-  backdrop-filter: blur(32px) saturate(180%);
-  border: 1px solid rgba(255,255,255,0.08);
-  box-shadow: 0 24px 64px rgba(0,0,0,0.5);
+.nav-rail-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255,165,0,0.3);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.nav-rail-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 28px visual, 40px hit area — see the expander rule in ui/button.tsx. */
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  color: rgba(255,255,255,0.35);
+  position: relative;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+.nav-rail-toggle::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+.nav-rail-toggle:hover { color: #fff; background: rgba(255,255,255,0.05); }
+
+.nav-rail-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 0 12px;
+}
+.nav-rail-group { margin-bottom: 10px; }
+.nav-rail-group-label {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px 10px 4px;
+  background: var(--color-bg);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: rgba(255,255,255,0.22);
+  cursor: default;
+}
+.nav-rail-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 11px;
+  color: rgba(255,255,255,0.55);
+  border-left: 2px solid transparent;
+  transition: color 0.1s ease, background-color 0.1s ease, border-color 0.1s ease;
+}
+.nav-rail-item:hover { color: rgba(255,255,255,0.9); background: rgba(255,255,255,0.04); }
+/* The left edge marks a real state — the page you are on. Not decoration. */
+.nav-rail-item.active {
+  color: var(--color-accent);
+  background: rgba(255,165,0,0.08);
+  border-left-color: var(--color-accent);
 }
 
-/* ── Hamburger Morph ────────────────────────────────────────────── */
+.nav-rail-foot {
+  flex-shrink: 0;
+  padding: 8px;
+  border-top: 1px solid var(--color-border);
+}
+
+/* ── Hamburger Morph (mobile drawer toggle) ──────────────────────── */
 .hamburger { position: relative; width: 20px; height: 14px; display: flex; flex-direction: column; justify-content: space-between; }
-.hamburger-line { width: 100%; height: 1.5px; background: white; border-radius: 9999px; transition: all 0.6s cubic-bezier(0.32,0.72,0,1); transform-origin: center; }
+.hamburger-line { width: 100%; height: 1.5px; background: white; border-radius: 9999px; transition: transform 0.2s ease, opacity 0.2s ease; transform-origin: center; }
 .hamburger.open .hamburger-line:nth-child(1) { transform: translateY(6px) rotate(45deg); }
 .hamburger.open .hamburger-line:nth-child(2) { opacity: 0; transform: scaleX(0); }
 .hamburger.open .hamburger-line:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
 
-/* ── Button-in-Button ───────────────────────────────────────────── */
-.magnetic-btn { transition: all 0.5s cubic-bezier(0.32,0.72,0,1); will-change: transform; }
-.magnetic-btn:active { transform: scale(0.97); }
-.btn-icon-wrapper {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 9999px;
-  background: rgba(0,0,0,0.08);
-  transition: all 0.5s cubic-bezier(0.32,0.72,0,1);
-}
-.group:hover .btn-icon-wrapper { transform: translateX(4px) translateY(-1px) scale(1.05); background: white; color: #050505; }
-
-/* ── Asymmetrical Bento ─────────────────────────────────────────── */
-.brutal-grid {
-  display: grid;
-  gap: 16px;
-  background: transparent;
-  border: none;
-}
-.brutal-grid > * { background: transparent; border: none; }
+/* ── Data cell ──────────────────────────────────────────────────────
+   The workhorse surface: flat, hairline border, radius on par with the
+   terminal. `transform` on hover only — no lift, no shadow, so a grid of
+   cells stays a grid.
+   This is the ONLY definition of `.bbg-cell` in the project; the copy that
+   used to live in components/bloomberg/terminal.css was removed so the two
+   cannot fight over cascade order. */
 .bbg-cell {
   background: #0A0A0A;
   border: 1px solid rgba(255,255,255,0.06);
-  border-radius: 20px;
+  border-radius: var(--radius-sm);
   padding: 16px;
-  transition: all 0.5s cubic-bezier(0.32,0.72,0,1);
+  font-family: var(--font-mono-bbg);
+  font-variant-numeric: tabular-nums;
+  transition: border-color 0.15s ease;
 }
-.bbg-cell:hover { border-color: rgba(255,255,255,0.12); transform: translateY(-2px); box-shadow: 0 12px 32px rgba(0,0,0,0.2); }
+.bbg-cell:hover { border-color: rgba(255,255,255,0.14); }
 
-/* ── Macro Whitespace ───────────────────────────────────────────── */
-.section-lg { padding-top: 6rem; padding-bottom: 6rem; }
-.section-xl { padding-top: 8rem; padding-bottom: 8rem; }
-.eyebrow {
-  display: inline-flex;
-  align-items: center;
-  padding: 6px 14px;
-  border-radius: 9999px;
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
-  background: rgba(255,255,255,0.06);
-  color: rgba(255,255,255,0.7);
-  border: 1px solid rgba(255,255,255,0.08);
-  margin-bottom: 16px;
-}
-
-/* ── Animations ─────────────────────────────────────────────────── */
-@keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+/* ── Animations ─────────────────────────────────────────────────────────
+   All triggered by user action or a real state change. Nothing loops
+   forever: an idle animation on a trading screen reads as "live" when
+   it isn't, which is the one thing a console must never do.
+   `float` and `staggerFadeIn` were removed — decorative, unreferenced. */
 @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
-@keyframes slideUp { from { opacity:0; transform: translateY(24px) scale(0.98); } to { opacity:1; transform: translateY(0) scale(1); } }
 @keyframes slideDown { from { opacity:0; transform: translateY(-12px); } to { opacity:1; transform: translateY(0); } }
-@keyframes staggerFadeIn { from { opacity:0; transform: translateY(16px); } to { opacity:1; transform: translateY(0); } }
 
-/* ── Noise ──────────────────────────────────────────────────────── */
-.noise-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  pointer-events: none;
-  opacity: 0.015;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-
-/* ── Bloomberg → Glass ──────────────────────────────────────────── */
+/* ── Semantic values ───────────────────────────────────────────────────
+   Sign is the only thing that earns colour in this product. */
 .text-profit { color: #10B981; }
 .text-loss { color: #EF4444; }
+
+/* ── Light Mode Overrides ──────────────────────────────────────── */
+.light {
+  --bg: var(--color-bg-light);
+  --bg-soft: var(--color-bg-soft-light);
+  --fg: var(--color-fg-light);
+  --fg-muted: var(--color-fg-muted-light);
+  --border: var(--color-border-light);
+  --border-strong: var(--color-border-strong-light);
+  color-scheme: light;
+}
+
+.light html,
+.light body {
+  background: #ffffff;
+  color: #0A0A0A;
+}
+
+.light .glass,
+.light .glass-strong,
+.light .glass-light { background: #ffffff !important; border-color: var(--color-border-light) !important; }
+.light .glass-strong { box-shadow: 0 16px 40px rgba(0,0,0,0.12) !important; }
+.light .double-bezel > * { background: #ffffff; }
+.light .nav-rail { background: #ffffff; border-right-color: var(--color-border-light); }
+.light .nav-rail-group-label { background: #ffffff; color: rgba(0,0,0,0.4); }
+.light .nav-rail-item { color: rgba(0,0,0,0.6); border-left-color: transparent; }
+.light .nav-rail-item:hover { color: #0A0A0A; background: rgba(0,0,0,0.04); }
+.light .nav-rail-item.active { color: var(--color-accent); background: rgba(255,165,0,0.1); }
+.light .nav-rail-foot { border-top-color: var(--color-border-light); }
+.light .bbg-cell { background: rgba(0,0,0,0.02); border-color: rgba(0,0,0,0.06); }
+.light .bbg-cell:hover { border-color: rgba(0,0,0,0.14); }
+.light .text-white\/30,
+.light .text-white\/40 { color: #a1a1aa !important; }
+.light .text-white\/70 { color: #3f3f46 !important; }
+.light .text-white\/50 { color: #52525b !important; }
+.light .text-white\/20 { color: #d4d4d8 !important; }
+.light .text-white\/80 { color: #18181b !important; }
+.light .bg-white\/\[\ 0\.02\] { background-color: rgba(0,0,0,0.02) !important; }
+.light .bg-white\/\[\ 0\.04\] { background-color: rgba(0,0,0,0.04) !important; }
+.light .bg-white\/\[\ 0\.06\] { background-color: rgba(0,0,0,0.06) !important; }
+.light .border-white\/\[\ 0\.06\] { border-color: rgba(0,0,0,0.06) !important; }
+.light .border-white\/\[\ 0\.08\] { border-color: rgba(0,0,0,0.08) !important; }
+.light .bg-white\/5 { background-color: rgba(0,0,0,0.04) !important; }
+
+/* ── Density override (`html.qna-dense`, set from Settings → Appearance) ── */
+html.qna-dense .space-y-4 > * + * { margin-top: 0.75rem; }
+html.qna-dense .space-y-3 > * + * { margin-top: 0.5rem; }
+html.qna-dense .space-y-2 > * + * { margin-top: 0.375rem; }
+html.qna-dense .p-3 { padding: 0.5rem; }
+html.qna-dense .p-2 { padding: 0.375rem; }
+html.qna-dense .gap-4 { gap: 0.75rem; }
+html.qna-dense .gap-3 { gap: 0.5rem; }
+/* ═══════════════════════════════════════════════════════════════════
+   COMMAND CONSOLE — HUD, widget workspace, status bar
+   Added 2026-12-05. The identity stays Bloomberg amber-on-black; the
+   structure borrows the RTS command-console rule: state that matters is
+   always on screen (top HUD), the map is always legible (rail), and the
+   operator's own layout survives reloads (widget workspace).
+   No new palette. Gold is the one accent and is used sparingly.
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* Top HUD: a single hairline row of measured facts. Each cell is
+   label + value, mono, tabular. It never wraps into a second row on a
+   desktop; overflow scrolls horizontally rather than hiding a fact. */
+.hud-strip {
+  display: flex;
+  align-items: stretch;
+  min-height: 40px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.hud-strip::-webkit-scrollbar { display: none; }
+.hud-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  padding: 4px 12px;
+  min-width: 0;
+  border-right: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+.hud-cell:last-child { border-right: 0; }
+.hud-label {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.3);
+  white-space: nowrap;
+}
+.hud-value {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: rgba(255,255,255,0.85);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.hud-value.tone-accent { color: var(--color-accent); }
+.hud-value.tone-good { color: var(--color-accent-2); }
+.hud-value.tone-bad { color: var(--color-loss); }
+.hud-value.tone-muted { color: rgba(255,255,255,0.35); }
+
+/* ── Route head ──────────────────────────────────────────────────────
+   The shell's single H1. A page keeps its large section heading as an H2;
+   this bar names the route even when every panel below refuses. Compact on
+   purpose: it is a heading, not a hero. */
+.route-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 0 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+.route-crumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.32);
+}
+.route-crumb span:last-child { color: var(--color-accent); }
+.route-title {
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 20px;
+  line-height: 1.1;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--color-fg);
+}
+.route-purpose {
+  margin-top: 3px;
+  max-width: 76ch;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--color-fg-muted);
+}
+.route-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding-bottom: 1px;
+}
+.route-path {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: rgba(255,255,255,0.28);
+}
+.route-capital {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  padding: 3px 6px;
+  border: 1px solid rgba(239,68,68,0.35);
+  border-radius: var(--radius-xs);
+  color: var(--color-loss);
+  white-space: nowrap;
+}
+.light .route-head { border-color: var(--color-border-light); }
+.light .route-crumb { color: var(--color-fg-muted-light); }
+.light .route-title { color: var(--color-fg-light); }
+.light .route-purpose { color: var(--color-fg-muted-light); }
+.light .route-path { color: var(--color-fg-muted-light); }
+@media (max-width: 767px) {
+  .route-head { align-items: flex-start; flex-direction: column; gap: 8px; }
+  .route-meta { padding-bottom: 0; }
+  .route-title { font-size: 17px; }
+}
+
+/* Section heading inside a page. The shell owns the H1; this is the
+   second level and it must not compete with it. Icons that pages put beside
+   it were semantic colours on decoration; mute them here instead of editing
+   forty pages, and keep colour inside the data cells where it means a sign. */
+main h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* Pages declare `text-xl`; that made the section heading exactly as large as
+     the shell's route title, so the two levels read as one. The route title
+     owns the top of the hierarchy; this is below it. */
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.005em;
+}
+main h2 > svg, main h2 > span > svg {
+  color: rgba(255,255,255,0.30) !important;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+/* Tables are the primary reading surface. Header is a quiet label row,
+   rows are separated by one hairline, and the first column is left, the rest
+   align to their content. No zebra stripes: they add a second rhythm to a
+   dense grid and fight the row rules. */
+main table { border-collapse: collapse; }
+main thead th {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.34) !important;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--color-border);
+  white-space: nowrap;
+}
+main tbody td { padding-top: 7px; padding-bottom: 7px; }
+main tbody tr { transition: background-color 120ms linear; }
+main tbody tr:hover { background: rgba(255,255,255,0.025); }
+main tbody tr:focus-within { background: rgba(255,165,0,0.05); }
+
+/* Keyboard focus has to be visible on a dark surface; the browser default
+   is nearly invisible here. Mouse clicks do not get the ring. */
+main a:focus-visible, main button:focus-visible, main [tabindex]:focus-visible {
+  outline: 1px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Bottom status bar. Fixed like the RTS command bar, but carries only
+   measured state and navigation shortcuts; content reserves its height. */
+.cmd-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 0 8px;
+  border-top: 1px solid var(--color-border);
+  background: rgba(5,5,5,0.98);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: rgba(255,255,255,0.4);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+@media (min-width: 1024px) { .cmd-bar { left: 208px; } }
+.cmd-bar::-webkit-scrollbar { display: none; }
+.cmd-bar-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  height: 100%;
+  border-right: 1px solid var(--color-border);
+  white-space: nowrap;
+}
+.cmd-bar-cell:last-child { border-right: 0; }
+.cmd-bar-key {
+  padding: 0 4px;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 2px;
+  color: rgba(255,255,255,0.55);
+  font-size: 8px;
+  line-height: 14px;
+}
+
+/* ── Widget workspace ────────────────────────────────────────────────
+   Absolute widgets inside a measured, relative canvas. Height is derived
+   from the row grid so a widget can be resized without reflowing its
+   neighbours. The canvas carries a faint dot grid as a *layout* guide:
+   it tells the operator where a dropped widget will land. It is not
+   decoration and it is disabled in light mode, where it reads as noise. */
+.tw-workspace {
+  position: relative;
+  width: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.tw-widget {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--color-bg-soft);
+  border: 1px solid rgba(255,255,255,0.09);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.tw-widget:hover { border-color: rgba(255,255,255,0.16); }
+.tw-widget.is-dragging { opacity: 0.55; }
+.tw-widget.is-drag-over { border-color: rgba(255,165,0,0.55); box-shadow: inset 0 0 0 1px rgba(255,165,0,0.25); }
+.tw-widget-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 6px 0 8px;
+  border-bottom: 1px solid var(--color-border);
+  cursor: grab;
+  user-select: none;
+  flex-shrink: 0;
+}
+.tw-widget-header:active { cursor: grabbing; }
+.tw-widget-title {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.6);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tw-widget-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 10px;
+}
+.tw-widget.collapsed .tw-widget-body { display: none; }
+.tw-widget.collapsed { height: 26px !important; }
+.tw-widget-actions { display: flex; align-items: center; gap: 1px; margin-left: auto; }
+.tw-widget-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 2px;
+  color: rgba(255,255,255,0.35);
+  position: relative;
+}
+.tw-widget-action::after { content: ""; position: absolute; inset: -6px; }
+.tw-widget-action:hover { color: #fff; background: rgba(255,255,255,0.06); }
+/* Resize handle: a real hit target, not a decoration. It only exists on
+   the corner where the handler is wired. */
+.tw-resize-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+  z-index: 2;
+}
+.tw-resize-handle::after {
+  content: "";
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 5px;
+  height: 5px;
+  border-right: 1px solid rgba(255,255,255,0.22);
+  border-bottom: 1px solid rgba(255,255,255,0.22);
+}
+
+/* Chooser: a real dialog-like sheet, grouped by category. */
+.tw-chooser {
+  position: absolute;
+  top: 40px;
+  right: 8px;
+  z-index: 20;
+  width: 248px;
+  max-height: min(60vh, 460px);
+  overflow: auto;
+  background: #0A0A0A;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 16px 40px rgba(0,0,0,0.55);
+  padding: 6px 0;
+}
+.tw-chooser-head {
+  padding: 4px 10px 6px;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.3);
+}
+.tw-chooser-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 10px;
+  font-size: 11px;
+  color: rgba(255,255,255,0.65);
+  text-align: left;
+}
+.tw-chooser-item:hover { background: rgba(255,255,255,0.04); color: #fff; }
+.tw-chooser-dot { width: 5px; height: 5px; border-radius: 9999px; flex-shrink: 0; }
+.tw-chooser-dot.info { background: #6B7280; }
+.tw-chooser-dot.action { background: var(--color-accent); }
+.tw-chooser-dot.system { background: #10B981; }
+
+/* Workspace toolbar above the canvas. */
+.tw-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 0 8px;
+}
+.tw-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.5);
+  background: transparent;
+}
+.tw-tool:hover { color: #fff; border-color: rgba(255,255,255,0.18); background: rgba(255,255,255,0.04); }
+.tw-tool[aria-pressed="true"] { color: var(--color-accent); border-color: rgba(255,165,0,0.4); background: rgba(255,165,0,0.08); }
+
+@media (max-width: 767px) {
+  .tw-workspace { min-height: 0; }
+  .tw-widget { position: relative !important; left: 0 !important; top: 0 !important; width: 100% !important; }
+  .tw-resize-handle { display: none; }
+}
