@@ -233,16 +233,37 @@ def test_sweep_tolerance_is_not_a_whole_sample_mean(patterns):
     ]
     assert calls, "expected a per-bar trailing mean for the tolerance"
     for call in calls:
-        # The mean's receiver must be a SLICE, not the whole column.
+        # The mean's receiver must be a ROLLING window, never the whole
+        # column. A bare `df['close'].mean()` is the original whole-sample
+        # defect; a centered rolling window is the same leak in disguise.
         recv = call.func.value
-        assert isinstance(recv, ast.Subscript), (
+        assert not isinstance(recv, ast.Subscript), (
             f"line {call.lineno}: tolerance mean is computed over "
             f"`df['close']` with no window -- that is a whole-sample statistic"
         )
-        sl = recv.slice
-        assert isinstance(sl, ast.Slice) and sl.upper is not None, (
-            f"line {call.lineno}: the tolerance window must END at bar i"
+        assert (
+            isinstance(recv, ast.Call)
+            and isinstance(recv.func, ast.Attribute)
+            and recv.func.attr == "rolling"
+        ), f"line {call.lineno}: tolerance mean must come from a rolling window"
+        assert recv.args, f"line {call.lineno}: rolling needs an explicit window"
+        assert not any(k.arg == "center" for k in recv.keywords), (
+            f"line {call.lineno}: a centered window reads bars after i"
         )
+
+    # The window must END at bar i, which requires a one-bar shift before the
+    # mean is used as a threshold.
+    shifted = [
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Attribute)
+        and n.func.attr == "shift"
+        and isinstance(n.func.value, ast.Call)
+        and isinstance(n.func.value.func, ast.Attribute)
+        and n.func.value.func.attr == "mean"
+    ]
+    assert shifted, "tolerance mean must be shifted to the bar that closes the window"
 
 
 # ── the leak propagated: prove the consumer is clean too ─────────────────

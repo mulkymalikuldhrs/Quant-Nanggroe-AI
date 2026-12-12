@@ -47,7 +47,11 @@ class KMeansRegimeStrategy(Strategy):
             rets, vol = rets[-n:], vol[-n:]
             feat = np.column_stack([(rets - rets.mean()) / (rets.std() + 1e-10),
                                     (vol - vol.mean()) / (vol.std() + 1e-10)])
-            centroids = feat[np.random.choice(n, min(self.n_clusters, n), replace=False)]
+            # Deterministic centroid seeding. The previous unseeded
+            # ``np.random.choice`` made the same frame emit different regimes
+            # across runs, so no measurement of this strategy was reproducible.
+            rng = np.random.default_rng(0)
+            centroids = feat[rng.choice(n, min(self.n_clusters, n), replace=False)]
             for _ in range(20):
                 dists = np.linalg.norm(feat[:, None] - centroids[None, :], axis=2)
                 labels = np.argmin(dists, axis=1)

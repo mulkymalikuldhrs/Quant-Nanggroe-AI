@@ -103,7 +103,7 @@ async def run_async_migrations() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
-        url=settings.db.url,  # Use async URL
+        url=settings.database_url,  # settings attribute (was settings.db.url)
     )
 
     async with connectable.connect() as connection:

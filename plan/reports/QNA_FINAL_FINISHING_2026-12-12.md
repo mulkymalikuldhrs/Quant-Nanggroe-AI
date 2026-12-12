@@ -71,7 +71,15 @@ Three delegated workers finished (two hit iteration caps, so I verified and fini
 - **Control-parity crate (drafted, finished and verified here):** `qna-control-parity` with kill-switch/exit-manager/permission-gate logic. I fixed 4 compile errors (moves/clones) and 4 wrong test expectations (2 exit-manager RR numbers, 2 epoch literals). `cargo test -p qna-control-parity` → **12 passed**; workspace → **212 passed, 0 failed, 1 ignored**. Still open: no fixture generator/`parity.rs`/delegated report, so Python parity is not asserted yet (unit tests only).
 - **Q7.1 replay harness (built, finished and verified here):** 200-signal fixture, 136 accepted / 20 duplicate / 14 denied / 30 HOLD, ledger 136 and submits 136; `q71_replay` 9 passed + 1 ignored, `q71_http` 1 passed. I fixed a private type visibility, a missing async test runtime, and a fixture bug where all 20 duplicates cloned one early target (keys with counts 5/9 instead of 20 pairs). Ignored throughput benchmark: 20,000 orders × 5 repeats, **median 47,534 orders/s** (min 43,332), debug build, no Python baseline. Report: `C:/qna_rust/REPORT_Q71_REPLAY_2026-12-12.md`.
 
-The full Python suite after the secret-scan fix did **not** complete cleanly: the runner ended in a timeout/threading dump with `EXIT:1` and no summary (`logs/pytest_full2_2026-12-12.log`). The affected file is 7/7; the last complete full run was 3,650 passed / 5 failed / 13 skipped before the fix. The final post-fix full number is therefore still pending.
+The post-fix full suite completed cleanly under the out-of-repo basetemp
+(`--basetemp=C:/qna-pytest-final`): **3,871 passed / 13 skipped / 1 failed in
+1,272.76 s**, log `results/pytest_full_2026-12-12_clean.log`. The single failure
+was `tests/test_order_send_routing.py::test_raw_order_send_allowlist_is_exact`,
+which saw transiently unparsable copies of the six audit scripts while commit
+`3572f72aa` was landing during the run. A standalone rerun of that test passed
+(`1 passed in 21.77s`), and `py_compile` over all six
+`plan/reports/QNA_FILE_AUDIT_2026-12-07/*.py` exited 0. The failure is a
+working-tree race, not a routing defect.
 
 ---
 
@@ -81,8 +89,8 @@ The full Python suite after the secret-scan fix did **not** complete cleanly: th
 |---|---|---|---|
 | 1 | Separate Rust folder from QNA; nothing Rust left behind | `PARTIAL` | `C:/qna_rust` is a separate repo/workspace (21 crates, own `.git`). QNA has no `rust/` tree. But `qna_reduction.pyd` and Python↔Rust bridges remain in QNA by design; "no file left to Rust" is not the same as "no Rust integration". |
 | 2 | All `.md` updated | `PARTIAL` | README/CHANGELOG updated and measured. 2,707 `.md` files exist; not all were re-auditable in one pass. `docs/ACTIVE_DOCUMENTS.md` and `TRUTH.md` remain the authority. |
-| 3 | All `.py` wired and readable | `PARTIAL` | 1,243 source `.py` under `quant_nanggroe/scripts/qna.py`; 1,656 tracked `.py` including tests/fixtures. Fresh full run 2026-12-12: **3,650 passed / 5 failed / 13 skipped**; all five failures were the secret-scan false negative (scanner skipped every file when the repo path contained `target`), now fixed — the file is 7/7 and the full re-run is in progress but ended in a runner timeout without a summary. One Python file changed by this fix; no other Python edits. |
-| 4 | All `.py` become Rust | `NOT SOUND AS ASKED` | A 1:1 conversion of 1,656 files is a rewrite, not a port. It would discard a 3,646-test Python runtime and its provenance without a parity/replay gate. The plan's R1–R5/Q7 sequence is the defensible interpretation. |
+| 3 | All `.py` wired and readable | `PARTIAL` | 1,555 live `.py` (current `TRUTH.md`), 0 parse failures. Full suite 2026-12-12: **3,871 passed / 13 skipped / 1 failed in 1,272.76 s** (`results/pytest_full_2026-12-12_clean.log`), run outside the repo with `--basetemp=C:/qna-pytest-final`. The one failure was a transient `3572f72aa`-during-run file race in `tests/test_order_send_routing.py`; standalone rerun passed (21.77 s) and `py_compile` over the six audit scripts exited 0. "Wired" remains partial: the Rust execution crates have no broker/persistence bridge into the Python order path. |
+| 4 | All `.py` become Rust | `NOT SOUND AS ASKED` | A 1:1 conversion of 1,656 files is a rewrite, not a port. It would discard a 3,871-test Python runtime and its provenance without a parity/replay gate. The plan's R1–R5/Q7 sequence is the defensible interpretation. |
 | 5 | Every plan item in `.md` and every remaining plan done | `PARTIAL` | Ledger `plan/qna_plan.json`: 254 tasks — 234 done, 17 blocked, 3 deferred. Blocked items are listed in §4. "Done" requires the recorded acceptance command, not optimism. |
 | 6 | Everything documented | `PARTIAL` | This report, README, CHANGELOG, and the existing plan/ADR/runbook registers. A full doc-vs-code reconciliation is still open (`docs/REPO_TIDY_UP_2026-12-10.md`, `DOCS_DRIFT_TIDY_2026-12-10.md`). |
 | 7 | All files/folders tidy and structured | `PARTIAL` | Repo layout is documented (`docs/REPO_LAYOUT.md`, `REPO_TIDY_UP_2026-12-10.md`) with remaining work. No mass deletion was performed; destructive cleanup needs the owner's go-ahead. |

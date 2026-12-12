@@ -49,10 +49,10 @@ session; `Cargo.toml` measures **23 members**.
 
 | Field | Value |
 |---|---|
-| Strategies measured | 76 |
-| Trials | 872 |
+| Strategies measured | 78 |
+| Trials | 918 |
 | Failures recorded | 10 |
-| Test-slice positive | 6 |
+| Test-slice positive | 5 |
 | Dataset | `BTC-USD_1h.tradeable.csv`, 17,317 rows |
 | SHA-256 | `9a2191f4…11bdbe` |
 | Venue provenance | `UNVERIFIED` |
@@ -63,15 +63,17 @@ session; `Cargo.toml` measures **23 members**.
 tuning run reuses, so `mean_test_sharpe` and `delta_test_sharpe` are conditioned
 on test history, not untouched OOS. The fold score in
 `walkforward_runner.py` applies the final bar's signal direction to the whole
-window (`_compute_sharpe_from_signal`), so the 872 trials measure window
-endpoint flags, not a trade path. Six test-positive slices are therefore
+window (`_compute_sharpe_from_signal`), so the 918 trials measure window
+endpoint flags, not a trade path. Five test-positive slices are therefore
 descriptive plumbing, consistent with chance; none were promoted. Ten
 strategies remain unmeasurable (`alternative_data`, `engulfing_pattern`,
 `evening_star`, `factor_model_sdf`, `hammer_pattern`, `inverted_hammer`,
 `qlib_adapter`, `quantdinger_adapter`, `quantmuse_adapter`,
-`xgboost_alpha_ml`); two timed out (`tradebobby_smc`, `dhaher_system`, exit 124
-at 1,500 s). Their bottleneck is per-bar `.iloc` scanning in
-`dhaher_system.py` and `tradebobby_smc_scanner.py`, not a shorter timeout.
+`xgboost_alpha_ml`). The two SMC rows now complete: both strategies were
+vectorized with exact column equality against a pre-edit baseline, cutting
+signal generation from 125.9 s to 0.14 s (`dhaher_system`) and 285.1 s to
+0.31 s (`tradebobby_smc`). `kmeans_regime` also had an unseeded global centroid
+draw, fixed to a local `default_rng(0)`.
 
 ### 3.2 Existing evidence, unchanged
 

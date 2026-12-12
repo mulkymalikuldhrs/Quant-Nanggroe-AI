@@ -86,12 +86,9 @@ class TradeBobbySMCPatterns:
             df dengan kolom 'swing_high', 'swing_low', 'swing_type'
         """
         df = df.copy()
-        df['swing_high'] = False
-        df['swing_low'] = False
-        df['swing_type'] = ''  # 'HH', 'HL', 'LH', 'LL'
-        
         half_lb = self.swing_lookback // 2
-        
+        n = len(df)
+
         # CAUSAL: the window ends AT bar i, never after it.
         #
         # This was `iloc[i-half_lb : i+half_lb+1]` -- a CENTERED window, i.e.
@@ -105,44 +102,43 @@ class TradeBobbySMCPatterns:
         # exactly as `dhaher_system.detect_order_blocks` already does when it
         # writes to i+1. Backward window, confirmation attributed to the later
         # bar: same information, no knowledge of the future.
-        for i in range(half_lb, len(df)):
-            window_hi = df['high'].iloc[i-half_lb:i+1]
-            window_lo = df['low'].iloc[i-half_lb:i+1]
-            # A pivot at bar i-half_lb is confirmed at bar i, once `half_lb`
-            # later bars have closed without exceeding it.
-            pivot = i - half_lb
-            if pivot >= 0:
-                if df['high'].iloc[pivot] == window_hi.max():
-                    df.loc[df.index[i], 'swing_high'] = True
-                if df['low'].iloc[pivot] == window_lo.min():
-                    df.loc[df.index[i], 'swing_low'] = True
-        
-        # Classify structure: HH/HL/LH/LL
-        last_high_idx = None
-        last_low_idx = None
-        for i in range(len(df)):
-            if df['swing_high'].iloc[i]:
-                if last_high_idx is not None:
-                    prev_high = df['high'].iloc[last_high_idx]
-                    if df['high'].iloc[i] > prev_high:
-                        df.loc[df.index[i], 'swing_type'] = 'HH'  # Higher High
-                    else:
-                        df.loc[df.index[i], 'swing_type'] = 'LH'  # Lower High
-                else:
-                    df.loc[df.index[i], 'swing_type'] = 'HH'
-                last_high_idx = i
-            
-            if df['swing_low'].iloc[i]:
-                if last_low_idx is not None:
-                    prev_low = df['low'].iloc[last_low_idx]
-                    if df['low'].iloc[i] > prev_low:
-                        df.loc[df.index[i], 'swing_type'] = 'HL'  # Higher Low
-                    else:
-                        df.loc[df.index[i], 'swing_type'] = 'LL'  # Lower Low
-                else:
-                    df.loc[df.index[i], 'swing_type'] = 'HL'
-                last_low_idx = i
-        
+        window = half_lb + 1
+        pivot_high = df['high'].shift(half_lb) == df['high'].rolling(window).max()
+        pivot_low = df['low'].shift(half_lb) == df['low'].rolling(window).min()
+        pivot_high.iloc[:half_lb] = False
+        pivot_low.iloc[:half_lb] = False
+        df['swing_high'] = pivot_high
+        df['swing_low'] = pivot_low
+
+        # Classify structure: HH/HL/LH/LL. Each swing compares with the
+        # immediately preceding swing of its own kind; the first one is HH/HL.
+        swing_type = np.full(n, '', dtype=object)
+        high_arr = df['high'].to_numpy()
+        low_arr = df['low'].to_numpy()
+        positions = np.arange(n)
+
+        for mask, positive, negative, prev_value in (
+            (pivot_high.to_numpy(), 'HH', 'LH', high_arr),
+            (pivot_low.to_numpy(), 'HL', 'LL', low_arr),
+        ):
+            events = positions[mask]
+            if len(events) == 0:
+                continue
+            seen = pd.Series(positions, index=df.index)[mask]
+            last = seen.reindex(df.index).ffill().to_numpy()
+            prev = seen.shift(1).reindex(df.index).ffill().to_numpy()
+            last_pos = last[events].astype(int)
+            prev_pos = prev[events]
+            label = np.full(len(events), positive, dtype=object)
+            has_prev = ~np.isnan(prev_pos)
+            label[has_prev] = np.where(
+                prev_value[last_pos[has_prev]] > prev_value[prev_pos[has_prev].astype(int)],
+                positive,
+                negative,
+            )
+            swing_type[events] = label
+
+        df['swing_type'] = swing_type
         return df
     
     def detect_order_blocks(self, df):
@@ -161,45 +157,39 @@ class TradeBobbySMCPatterns:
         df['ob_top'] = np.nan
         df['ob_bottom'] = np.nan
         df['ob_strength'] = 0.0
-        
+
         atr = self._calculate_atr(df)
-        
-        for i in range(2, len(df)-1):
-            if pd.isna(atr.iloc[i]):
-                continue
-            displacement = atr.iloc[i] * self.ob_displacement
-            
-            # Bullish OB: bearish candle → harga naik (breakout)
-            if (df['close'].iloc[i] < df['open'].iloc[i] and  # bearish candle
-                df['close'].iloc[i+1] > df['high'].iloc[i]):  # breakout above
-                
-                # Check displacement
-                if df['close'].iloc[i+1] - df['close'].iloc[i] > displacement:
-                    # ATTRIBUTED TO THE CONFIRMING BAR i+1, not to the trigger
-                    # bar i. The displacement confirmation candle is part of the
-                    # pattern, but stamping the result on bar i means the
-                    # strategy enters on the candle it needed the NEXT bar to
-                    # identify. `dhaher_system.detect_order_blocks` writes this
-                    # identical test to i+1; only the write index differed, and
-                    # the causal one is i+1.
-                    df.loc[df.index[i+1], 'ob_signal'] = 1
-                    df.loc[df.index[i+1], 'ob_top'] = df['high'].iloc[i]
-                    df.loc[df.index[i+1], 'ob_bottom'] = df['low'].iloc[i]
-                    # Strength: displacement ratio
-                    strength = (df['close'].iloc[i+1] - df['close'].iloc[i]) / atr.iloc[i]
-                    df.loc[df.index[i+1], 'ob_strength'] = min(strength / self.ob_displacement, 3.0)
-            
-            # Bearish OB: bullish candle → harga turun (breakdown)
-            elif (df['close'].iloc[i] > df['open'].iloc[i] and  # bullish candle
-                  df['close'].iloc[i+1] < df['low'].iloc[i]):    # breakdown below
-                
-                if df['close'].iloc[i] - df['close'].iloc[i+1] > displacement:
-                    df.loc[df.index[i+1], 'ob_signal'] = -1
-                    df.loc[df.index[i+1], 'ob_top'] = df['high'].iloc[i]
-                    df.loc[df.index[i+1], 'ob_bottom'] = df['low'].iloc[i]
-                    strength = (df['close'].iloc[i] - df['close'].iloc[i+1]) / atr.iloc[i]
-                    df.loc[df.index[i+1], 'ob_strength'] = min(strength / self.ob_displacement, 3.0)
-        
+        close, open_, high, low = df['close'], df['open'], df['high'], df['low']
+        displacement = atr * self.ob_displacement
+        next_close = close.shift(-1)
+
+        # Signals are attributed to the confirming bar i+1, not the trigger
+        # bar i. Stamping them on i would enter on the candle that needed the
+        # NEXT bar to identify.
+        bull = (
+            (close < open_)
+            & (next_close > high)
+            & ((next_close - close) > displacement)
+            & atr.notna()
+        )
+        bear = (
+            (close > open_)
+            & (next_close < low)
+            & ((close - next_close) > displacement)
+            & atr.notna()
+        )
+        bull_strength = (((next_close - close) / atr) / self.ob_displacement).clip(upper=3.0)
+        bear_strength = (((close - next_close) / atr) / self.ob_displacement).clip(upper=3.0)
+
+        ob_signal = pd.Series(0, index=df.index)
+        ob_signal.loc[bull.shift(1, fill_value=False)] = 1
+        ob_signal.loc[bear.shift(1, fill_value=False)] = -1
+        strength = bull_strength.where(bull, bear_strength)
+        df['ob_signal'] = ob_signal
+        assigned = ob_signal != 0
+        df.loc[assigned, 'ob_top'] = high.shift(1)[assigned]
+        df.loc[assigned, 'ob_bottom'] = low.shift(1)[assigned]
+        df.loc[assigned, 'ob_strength'] = strength.shift(1)[assigned]
         return df
     
     def detect_fvg(self, df):
@@ -219,28 +209,25 @@ class TradeBobbySMCPatterns:
         df['fvg_top'] = np.nan
         df['fvg_bottom'] = np.nan
         df['fvg_size_pct'] = 0.0
-        
-        for i in range(2, len(df)):
-            # Bullish FVG
-            if df['low'].iloc[i] > df['high'].iloc[i-2]:
-                gap = df['low'].iloc[i] - df['high'].iloc[i-2]
-                gap_pct = gap / df['close'].iloc[i]
-                if gap_pct >= self.fvg_min_pct:
-                    df.loc[df.index[i], 'fvg_signal'] = 1
-                    df.loc[df.index[i], 'fvg_top'] = df['low'].iloc[i]
-                    df.loc[df.index[i], 'fvg_bottom'] = df['high'].iloc[i-2]
-                    df.loc[df.index[i], 'fvg_size_pct'] = gap_pct * 100
-            
-            # Bearish FVG
-            elif df['high'].iloc[i] < df['low'].iloc[i-2]:
-                gap = df['low'].iloc[i-2] - df['high'].iloc[i]
-                gap_pct = gap / df['close'].iloc[i]
-                if gap_pct >= self.fvg_min_pct:
-                    df.loc[df.index[i], 'fvg_signal'] = -1
-                    df.loc[df.index[i], 'fvg_top'] = df['low'].iloc[i-2]
-                    df.loc[df.index[i], 'fvg_bottom'] = df['high'].iloc[i]
-                    df.loc[df.index[i], 'fvg_size_pct'] = gap_pct * 100
-        
+
+        close, high, low = df['close'], df['high'], df['low']
+        high_2 = high.shift(2)
+        low_2 = low.shift(2)
+        bull_gap = low - high_2
+        bear_gap = low_2 - high
+        bull_pct = bull_gap / close
+        bear_pct = bear_gap / close
+        bull = (low > high_2) & (bull_pct >= self.fvg_min_pct)
+        bear = (high < low_2) & (bear_pct >= self.fvg_min_pct)
+
+        df.loc[bull, 'fvg_signal'] = 1
+        df.loc[bull, 'fvg_top'] = low[bull]
+        df.loc[bull, 'fvg_bottom'] = high_2[bull]
+        df.loc[bull, 'fvg_size_pct'] = bull_pct[bull] * 100
+        df.loc[bear, 'fvg_signal'] = -1
+        df.loc[bear, 'fvg_top'] = low_2[bear]
+        df.loc[bear, 'fvg_bottom'] = high[bear]
+        df.loc[bear, 'fvg_size_pct'] = bear_pct[bear] * 100
         return df
     
     def detect_bos_choch(self, df):
@@ -255,56 +242,62 @@ class TradeBobbySMCPatterns:
             df dengan kolom 'bos_signal', 'choch_signal', 'structure'
         """
         df = df.copy()
-        df['bos_signal'] = 0
-        df['choch_signal'] = 0
-        df['structure'] = ''  # 'uptrend', 'downtrend', 'neutral'
-        
+        n = len(df)
         swing_df = self.swing_highs_lows(df)
-        
-        # Track last 2 swing highs and lows for BOS/CHoCH
-        last_hh_idx = None
-        last_ll_idx = None
-        prev_hh_idx = None
-        prev_ll_idx = None
-        
-        for i in range(self.swing_lookback, len(df)):
-            # Update swing tracking
-            if swing_df['swing_type'].iloc[i] == 'HH':
-                prev_hh_idx = last_hh_idx
-                last_hh_idx = i
-            elif swing_df['swing_type'].iloc[i] == 'LL':
-                prev_ll_idx = last_ll_idx
-                last_ll_idx = i
-            
-            # BOS detection: price breaks last swing point
-            if last_hh_idx is not None:
-                if df['high'].iloc[i] > df['high'].iloc[last_hh_idx]:
-                    df.loc[df.index[i], 'bos_signal'] = 1  # Bullish BOS
-            
-            if last_ll_idx is not None:
-                if df['low'].iloc[i] < df['low'].iloc[last_ll_idx]:
-                    df.loc[df.index[i], 'bos_signal'] = -1  # Bearish BOS
-            
-            # CHoCH detection: trend structure change
-            # HH→LH: potential downtrend start
-            if last_hh_idx is not None and prev_hh_idx is not None:
-                if (swing_df['swing_type'].iloc[last_hh_idx] == 'LH' and 
-                    swing_df['swing_type'].iloc[prev_hh_idx] == 'HH'):
-                    df.loc[df.index[i], 'choch_signal'] = -1  # Bearish CHoCH
-            
-            # LL→HL: potential uptrend start
-            if last_ll_idx is not None and prev_ll_idx is not None:
-                if (swing_df['swing_type'].iloc[last_ll_idx] == 'HL' and 
-                    swing_df['swing_type'].iloc[prev_ll_idx] == 'LL'):
-                    df.loc[df.index[i], 'choch_signal'] = 1  # Bullish CHoCH
-        
+        swing_type = swing_df['swing_type'].to_numpy()
+        positions = np.arange(n)
+        eligible = positions >= self.swing_lookback
+
+        def _track(kind: str) -> tuple[np.ndarray, np.ndarray]:
+            """Last and previous event positions of ``kind``, aligned per bar."""
+            mask = (swing_type == kind) & eligible
+            events = pd.Series(positions, index=df.index)[mask]
+            if events.empty:
+                empty = np.full(n, np.nan)
+                return empty, empty
+            last = events.reindex(df.index).ffill().to_numpy()
+            prev = events.shift(1).reindex(df.index).ffill().to_numpy()
+            return last, prev
+
+        last_hh, prev_hh = _track('HH')
+        last_ll, prev_ll = _track('LL')
+
+        high, low = df['high'].to_numpy(), df['low'].to_numpy()
+        bos_signal = np.zeros(n, dtype=int)
+        has_hh = ~np.isnan(last_hh)
+        bh = has_hh.copy()
+        bh[has_hh] = high[has_hh] > high[last_hh[has_hh].astype(int)]
+        bos_signal[bh] = 1
+        has_ll = ~np.isnan(last_ll)
+        bl = has_ll.copy()
+        bl[has_ll] = low[has_ll] < low[last_ll[has_ll].astype(int)]
+        bos_signal[bl] = -1
+
+        hh_type = np.full(n, '', dtype=object)
+        ll_type = np.full(n, '', dtype=object)
+        hh_type[has_hh] = swing_type[last_hh[has_hh].astype(int)]
+        ll_type[has_ll] = swing_type[last_ll[has_ll].astype(int)]
+        prev_hh_type = np.full(n, '', dtype=object)
+        prev_ll_type = np.full(n, '', dtype=object)
+        has_prev_hh = ~np.isnan(prev_hh)
+        has_prev_ll = ~np.isnan(prev_ll)
+        prev_hh_type[has_prev_hh] = swing_type[prev_hh[has_prev_hh].astype(int)]
+        prev_ll_type[has_prev_ll] = swing_type[prev_ll[has_prev_ll].astype(int)]
+
+        choch_signal = np.zeros(n, dtype=int)
+        choch_signal[(hh_type == 'LH') & (prev_hh_type == 'HH')] = -1
+        # Assigned second, matching the original two independent ``if`` blocks.
+        choch_signal[(ll_type == 'HL') & (prev_ll_type == 'LL')] = 1
+
+        df['bos_signal'] = bos_signal
+        df['choch_signal'] = choch_signal
+
         # Structure trend
         ema20 = df['close'].ewm(span=20).mean()
         ema50 = df['close'].ewm(span=50).mean()
+        df['structure'] = 'neutral'
         df.loc[ema20 > ema50, 'structure'] = 'uptrend'
         df.loc[ema20 < ema50, 'structure'] = 'downtrend'
-        df.loc[(df['structure'] == ''), 'structure'] = 'neutral'
-        
         return df
     
     def detect_liquidity_sweeps(self, df):
@@ -320,45 +313,50 @@ class TradeBobbySMCPatterns:
             df dengan kolom 'liq_sweep', 'liq_type'
         """
         df = df.copy()
-        df['liq_sweep'] = 0
-        df['liq_type'] = ''  # 'buy_side', 'sell_side'
-        
-        for i in range(self.swing_lookback * 2, len(df) - 3):
-            # PER-BAR, and trailing.
-            #
-            # This was `self.liq_tolerance * df['close'].mean()` computed ONCE
-            # outside the loop: a whole-sample mean, so the threshold gating
-            # bar i was set by every bar in the frame, including the ones
-            # after i. My first attempt at fixing it sliced the tail
-            # `[-swing_lookback*2:]`, which is causal only for the LAST bar --
-            # for every earlier bar the tail still contained the future, so
-            # the leak survived the edit. Taking the window that ends AT i is
-            # the only version a live system could have computed.
-            tolerance = (
-                self.liq_tolerance * df['close'].iloc[i - self.swing_lookback * 2:i].mean()
-            )
-            lookback_window = df.iloc[i-self.swing_lookback*2:i]
-            
-            # Recent swing high/low
-            recent_high = lookback_window['high'].max()
-            recent_low = lookback_window['low'].min()
-            
-            # Buy-side liquidity sweep: break above recent high, then revert.
-            # A sweep is DEFINED as break-then-revert, so the revert (bar i+1)
-            # is the confirmation. It is therefore attributed to bar i+1 -- the
-            # strategy must be able to act after the sweep has been confirmed,
-            # not on the very bar it needed the next candle to recognise.
-            if (df['high'].iloc[i] > recent_high + tolerance and
-                df['close'].iloc[i+1] < recent_high):
-                df.loc[df.index[i+1], 'liq_sweep'] = -1  # Bearish sweep (grabbed buyside)
-                df.loc[df.index[i+1], 'liq_type'] = 'buy_side'
-            
-            # Sell-side liquidity sweep: break below recent low, then revert
-            if (df['low'].iloc[i] < recent_low - tolerance and
-                df['close'].iloc[i+1] > recent_low):
-                df.loc[df.index[i+1], 'liq_sweep'] = 1  # Bullish sweep (grabbed sellside)
-                df.loc[df.index[i+1], 'liq_type'] = 'sell_side'
-        
+        n = len(df)
+        window = self.swing_lookback * 2
+
+        # PER-BAR, and trailing.
+        #
+        # This was `self.liq_tolerance * df['close'].mean()` computed ONCE
+        # outside the loop: a whole-sample mean, so the threshold gating
+        # bar i was set by every bar in the frame, including the ones
+        # after i. My first attempt at fixing it sliced the tail
+        # `[-swing_lookback*2:]`, which is causal only for the LAST bar --
+        # for every earlier bar the tail still contained the future, so
+        # the leak survived the edit. Taking the window that ends AT i is
+        # the only version a live system could have computed.
+        tolerance = self.liq_tolerance * df['close'].rolling(window).mean().shift(1)
+        recent_high = df['high'].rolling(window).max().shift(1)
+        recent_low = df['low'].rolling(window).min().shift(1)
+        close, high, low = df['close'], df['high'], df['low']
+        next_close = close.shift(-1)
+        eligible = pd.Series(np.arange(n) < n - 3, index=df.index)
+
+        # A sweep is break-then-revert, so the revert (bar i+1) is the
+        # confirmation and gets the signal.
+        grab_high = (
+            eligible
+            & (high > recent_high + tolerance)
+            & (next_close < recent_high)
+        )
+        grab_low = (
+            eligible
+            & (low < recent_low - tolerance)
+            & (next_close > recent_low)
+        )
+
+        liq_sweep = pd.Series(0, index=df.index)
+        liq_type = pd.Series('', index=df.index, dtype=object)
+        buy_side = grab_high.shift(1, fill_value=False)
+        sell_side = grab_low.shift(1, fill_value=False)
+        liq_sweep.loc[buy_side] = -1
+        liq_type.loc[buy_side] = 'buy_side'
+        # Assigned second, matching the original two independent ``if`` blocks.
+        liq_sweep.loc[sell_side] = 1
+        liq_type.loc[sell_side] = 'sell_side'
+        df['liq_sweep'] = liq_sweep
+        df['liq_type'] = liq_type
         return df
     
     def detect_premium_discount(self, df):
@@ -375,26 +373,19 @@ class TradeBobbySMCPatterns:
             'zone_pct' (0-100% dalam range)
         """
         df = df.copy()
-        df['zone'] = 0
-        df['zone_pct'] = 50.0  # Neutral midpoint
-        
+        n = len(df)
         pd_lookback = max(self.swing_lookback * 10, 50)
-        
-        for i in range(pd_lookback, len(df)):
-            window = df.iloc[i-pd_lookback:i]
-            swing_high = window['high'].max()
-            swing_low = window['low'].min()
-            current_close = df['close'].iloc[i]
-            
-            if swing_high > swing_low:
-                zone_pct = (current_close - swing_low) / (swing_high - swing_low) * 100
-                df.loc[df.index[i], 'zone_pct'] = zone_pct
-                
-                if zone_pct <= 30:
-                    df.loc[df.index[i], 'zone'] = 1  # Discount zone (buy zone)
-                elif zone_pct >= 70:
-                    df.loc[df.index[i], 'zone'] = -1  # Premium zone (sell zone)
-        
+        swing_high = df['high'].rolling(pd_lookback).max().shift(1)
+        swing_low = df['low'].rolling(pd_lookback).min().shift(1)
+        spread = swing_high - swing_low
+        zone_pct = (df['close'] - swing_low) / spread * 100
+        eligible = pd.Series(np.arange(n) >= pd_lookback, index=df.index) & (spread > 0)
+
+        df['zone'] = 0
+        df['zone_pct'] = 50.0
+        df.loc[eligible, 'zone_pct'] = zone_pct[eligible]
+        df.loc[eligible & (zone_pct <= 30), 'zone'] = 1
+        df.loc[eligible & (zone_pct >= 70), 'zone'] = -1
         return df
     
     def detect_all_patterns(self, df):
@@ -448,56 +439,36 @@ class TradeBobbySMCPatterns:
             df dengan kolom 'confluence_bull', 'confluence_bear', 'confluence_signal'
         """
         df = df.copy()
-        df['confluence_bull'] = 0
-        df['confluence_bear'] = 0
-        df['confluence_signal'] = 0
-        
-        for i in range(len(df)):
-            # Bullish confluence
-            bull_score = 0
-            ob_val = df['ob_signal'].iloc[i]
-            fvg_val = df['fvg_signal'].iloc[i]
-            bos_val = df['bos_signal'].iloc[i]
-            choch_val = df['choch_signal'].iloc[i]
-            liq_val = df['liq_sweep'].iloc[i]
-            zone_val = df['zone'].iloc[i]
-            
-            if ob_val == 1 and df['ob_strength'].iloc[i] > 1.0:
-                bull_score += 1
-            if fvg_val == 1:
-                bull_score += 1
-            if bos_val == 1:
-                bull_score += 1
-            if choch_val == 1:
-                bull_score += 1
-            if liq_val == 1:  # sell-side sweep = bullish
-                bull_score += 1
-            if zone_val == 1:  # discount zone
-                bull_score += 1
-            
-            # Bearish confluence
-            bear_score = 0
-            if ob_val == -1 and df['ob_strength'].iloc[i] > 1.0:
-                bear_score += 1
-            if fvg_val == -1:
-                bear_score += 1
-            if bos_val == -1:
-                bear_score += 1
-            if choch_val == -1:
-                bear_score += 1
-            if liq_val == -1:  # buy-side sweep = bearish
-                bear_score += 1
-            if zone_val == -1:  # premium zone
-                bear_score += 1
-            
-            df.loc[df.index[i], 'confluence_bull'] = bull_score
-            df.loc[df.index[i], 'confluence_bear'] = bear_score
-            
-            if bull_score >= self.min_confluence and bull_score > bear_score:
-                df.loc[df.index[i], 'confluence_signal'] = 1
-            elif bear_score >= self.min_confluence and bear_score > bull_score:
-                df.loc[df.index[i], 'confluence_signal'] = -1
-        
+        ob = df['ob_signal']
+        fvg = df['fvg_signal']
+        bos = df['bos_signal']
+        choch = df['choch_signal']
+        liq = df['liq_sweep']
+        zone = df['zone']
+        strong_ob = df['ob_strength'] > 1.0
+
+        bull_score = (
+            ((ob == 1) & strong_ob).astype(int)
+            + (fvg == 1).astype(int)
+            + (bos == 1).astype(int)
+            + (choch == 1).astype(int)
+            + (liq == 1).astype(int)
+            + (zone == 1).astype(int)
+        )
+        bear_score = (
+            ((ob == -1) & strong_ob).astype(int)
+            + (fvg == -1).astype(int)
+            + (bos == -1).astype(int)
+            + (choch == -1).astype(int)
+            + (liq == -1).astype(int)
+            + (zone == -1).astype(int)
+        )
+        signal = pd.Series(0, index=df.index)
+        signal[(bull_score >= self.min_confluence) & (bull_score > bear_score)] = 1
+        signal[(bear_score >= self.min_confluence) & (bear_score > bull_score)] = -1
+        df['confluence_bull'] = bull_score
+        df['confluence_bear'] = bear_score
+        df['confluence_signal'] = signal
         return df
     
     def generate_signals(self, df):

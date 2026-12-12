@@ -444,15 +444,15 @@ function BacktestContent() {
                   <AreaChart data={result.equityCurve.map((v, i) => ({ i, value: v }))}>
                     <defs>
                       <linearGradient id="btEquityGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
-                        <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                        <stop offset="5%" stopColor="var(--color-chart-primary)" stopOpacity={0.3} />
+                        <stop offset="95%" stopColor="var(--color-chart-primary)" stopOpacity={0} />
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
                     <XAxis dataKey="i" axisLine={false} tickLine={false} tick={{ fill: "rgba(255,255,255,0.3)", fontSize: 10 }} />
                     <YAxis axisLine={false} tickLine={false} tick={{ fill: "rgba(255,255,255,0.3)", fontSize: 10 }} tickFormatter={(v) => `$${(v / 1000).toFixed(0)}K`} />
                     <RechartsTooltip contentStyle={{ backgroundColor: "rgba(10,10,26,0.95)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "8px", fontSize: "12px" }} />
-                    <Area type="monotone" dataKey="value" stroke="#10b981" fill="url(#btEquityGrad)" strokeWidth={2} />
+                    <Area type="monotone" dataKey="value" stroke="var(--color-chart-primary)" fill="url(#btEquityGrad)" strokeWidth={2} />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
