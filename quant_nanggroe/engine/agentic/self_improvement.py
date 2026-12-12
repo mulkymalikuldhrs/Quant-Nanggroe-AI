@@ -879,7 +879,48 @@ class SelfImprovementOrchestrator:
             logger.error("archive: could not archive %s: %s", name, exc)
 
 
-def build_orchestrator_from_pipeline(pipeline: Any) -> Optional[SelfImprovementOrchestrator]:
+def effective_strategy_params(name: str) -> dict[str, Any]:
+    """Numeric parameters a tune can actually change.
+
+    ``Strategy.get_parameters()`` returns only explicitly supplied values, and
+    most strategies keep their defaults as constructor attributes (``period``,
+    ``lookback``, ``threshold``) read from ``self._parameters.get(key, default)``.
+    A baseline taken from ``get_parameters()`` alone is therefore empty for the
+    majority of the registry and the TUNE arm refuses with "no current
+    parameters". The instance attributes hold the effective defaults, so they
+    are merged in.
+
+    Instantiation here is a read of constructor defaults, not an execution
+    decision: it bypasses the lifecycle gate deliberately, and persisted evolved
+    defaults are layered last so a prior accepted mutation is the baseline.
+    """
+    from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+
+    strategy_class = StrategyRegistry.get(name)
+    if strategy_class is None:
+        return {}
+    params: dict[str, Any] = {}
+    try:
+        instance = strategy_class()
+    except Exception as exc:  # a constructor that needs data cannot be tuned
+        logger.warning("param read: could not instantiate %s: %s", name, exc)
+        return dict(StrategyRegistry.get_evolved_params(name))
+    try:
+        params.update(dict(instance.get_parameters() or {}))
+    except Exception:
+        pass
+    for key, value in vars(instance).items():
+        if key.startswith("_") or isinstance(value, bool):
+            continue
+        if isinstance(value, (int, float)):
+            params.setdefault(key, value)
+    params.update(StrategyRegistry.get_evolved_params(name))
+    return params
+
+
+def build_orchestrator_from_pipeline(
+    pipeline: Any, decision_log_path: Optional[str] = None
+) -> Optional[SelfImprovementOrchestrator]:
     """Build an orchestrator wired to a live pipeline's real collaborators.
 
     Returns None when the pipeline cannot supply the pieces — a caller must not
@@ -906,12 +947,7 @@ def build_orchestrator_from_pipeline(pipeline: Any) -> Optional[SelfImprovementO
         Without this the TUNE arm degrades to INSUFFICIENT_DATA on every
         review, so the production gate could never tune anything.
         """
-        from quant_nanggroe.engine.strategies.registry import StrategyRegistry
-
-        instance = StrategyRegistry.create(name)
-        if instance is None:
-            return {}
-        return dict(instance.get_parameters() or {})
+        return effective_strategy_params(name)
 
     def _param_applier(name: str, params: dict[str, Any]) -> None:
         """Persist a validated mutation.
@@ -922,7 +958,7 @@ def build_orchestrator_from_pipeline(pipeline: Any) -> Optional[SelfImprovementO
         """
         from quant_nanggroe.engine.strategies.registry import StrategyRegistry
 
-        StrategyRegistry.update_params(name, params)
+        StrategyRegistry.update_params(name, params, actor="self_improvement_tune")
 
     return SelfImprovementOrchestrator(
         scorecard_fn=_scorecard,
@@ -930,4 +966,5 @@ def build_orchestrator_from_pipeline(pipeline: Any) -> Optional[SelfImprovementO
         evolver=evolver,
         param_getter=_param_getter,
         param_applier=_param_applier,
+        decision_log_path=decision_log_path,
     )

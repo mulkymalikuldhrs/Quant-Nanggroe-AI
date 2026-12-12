@@ -24,7 +24,9 @@ echo "╚═══════════════════════�
 
 # ── Run Alembic Migrations ──────────────────────────────────
 echo "📦 Running database migrations..."
-alembic upgrade head
+# Run through the interpreter so relocated venvs (builder → runtime copy)
+# still work: entry-point script shebangs keep the builder path.
+python -m alembic upgrade head
 
 if [ $? -eq 0 ]; then
     echo "✅ Migrations completed successfully"

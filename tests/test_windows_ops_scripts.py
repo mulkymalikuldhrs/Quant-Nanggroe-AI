@@ -246,10 +246,22 @@ def test_production_state_verifier_fails_closed(tmp_path):
 
 
 def test_verify_prod_inactive_resolves_repo_root_not_cwd(tmp_path):
+    # The assertion under test is path resolution: the drill must read
+    # REPO/data/kill_switch_state.json regardless of the caller's cwd. The
+    # repository may legitimately hold a live halt, so accept either verdict,
+    # but require it to name the repo-root path.
+    prod = REPO / "data" / "kill_switch_state.json"
+    halted = bool(_load_drill().production_state_issues(prod))
     result = _run([sys.executable, str(DRILL), "--verify-prod-inactive"], cwd=tmp_path)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert f"inactive — {REPO / 'data' / 'kill_switch_state.json'}" in result.stdout
-    assert "DRILL PASSED" in result.stdout
+    output = result.stdout + result.stderr
+    if halted:
+        assert result.returncode == 1, output
+        assert f"NOT VERIFIED — {prod}" in result.stdout, output
+        assert "DRILL FAILED" in result.stdout, output
+    else:
+        assert result.returncode == 0, output
+        assert f"inactive — {prod}" in result.stdout, output
+        assert "DRILL PASSED" in result.stdout, output
 
 
 def test_watchdog_handles_empty_pid_file(project_root):

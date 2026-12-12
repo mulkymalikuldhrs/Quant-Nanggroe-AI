@@ -75,11 +75,11 @@ def _outcome_response(result: Any, body: PlaceOrderRequest) -> OrderResponse:
     rejected, or never-sent order look accepted.
     """
     from quant_nanggroe.engine.execution.brokers.retcodes import (
+        RETCODE_DONE,
+        RETCODE_DONE_PARTIAL,
         classify_retcode,
         is_complete_fill,
         is_partial_fill,
-        RETCODE_DONE,
-        RETCODE_DONE_PARTIAL,
     )
 
     retcode = _result_field(result, "retcode")

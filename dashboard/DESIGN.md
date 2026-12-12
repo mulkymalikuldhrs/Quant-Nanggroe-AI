@@ -33,13 +33,30 @@ the dashboard and predates the rest. Amber on black. Monospace for data. Nothing
 | `--color-fg-muted` | `#9A9A9A` | Labels, never data. |
 | `--color-accent` | `#FFA500` | **One** accent. Primary action, active nav item. Nowhere else. |
 | `--color-accent-2` | `#10B981` | Semantic: positive / enabled / profit. |
+| `--color-profit` | `#10B981` | Alias used by the 52 `text-profit` call sites. |
 | `--color-loss` | `#EF4444` | Semantic: negative / halted / loss. |
+| `--color-warning` | `#FFB020` | Caution, degraded, needs review. Never "halted". |
+| `--color-info` | `#60A5FA` | Neutral informational state. Never "safe". |
+| `--color-neutral` | `#9A9A9A` | Flat / no change / not measured. |
+| `--color-chart-primary` | `#FFB45C` | Equity / primary series. |
+| `--color-chart-muted` | `#8A8A8A` | Benchmark, secondary series, grid labels. |
+| `--color-chart-down` | `#EF4444` | Drawdown / down series. |
+| `--color-chart-dist` | `#7DB7D6` | Monte Carlo distribution. |
+| `--color-line-ui` | `#6B6B6B` | Interactive/input boundary. |
 | `--color-border` | `rgba(255,255,255,0.08)` | Hairline. Carries the hierarchy. |
 | `--radius-md` | `6px` | Surfaces. |
 | `--radius-sm` | `4px` | Cells, inputs. Terminal chrome reference. |
 
 Green and red are **data colors**, not decoration. A green border that means nothing
 measurable is a false signal.
+
+The approved brief in `docs/uiux_redesign_2026-12-12/DESIGN_TOKENS.md` names the
+same roles `--good`, `--bad`, `--warn`, `--info`, `--chart-*`, and `--line-ui`.
+The implementations are `--color-profit`, `--color-loss`, `--color-warning`,
+`--color-info`, `--color-chart-*`, and `--color-line-ui`; the hex values and
+contrast ratios are identical. Tailwind derives utilities from the implemented
+suffix (`text-warning`, `text-profit`), so do not add a second `--warn`/`--good`
+palette — map the brief name to the existing token.
 
 ## Non-negotiables
 

@@ -30,14 +30,17 @@ Capital remains **NO-GO**.
 All crates below live in the separate `qna_rust` project (moved out of this
 tree on 2026-12-11). Python reaches them through `quant_nanggroe/rust_runtime.py`.
 
-| Crate | Responsibility | State 2026-12-09 |
+| Crate | Responsibility | State (2026-12-12 working tree) |
 |---|---|---|
 | `qna-domain` | Mode, symbol, quantity, price, side, order type, order state, risk decision | implemented, 10 tests |
 | `qna-config` | Asset classes, pair alignment, symbol classification | implemented, 4 tests |
 | `qna-risk-core` | Drawdown and risk primitives behind a C ABI | implemented, 13 cargo tests |
-| `qna-atr-sl`, `qna-vix-gate`, `qna-quick-veto`, `qna-trading-profile` | Risk/sizing unit bridges | parity, not lifted |
+| `qna-atr-sl`, `qna-vix-gate`, `qna-quick-veto`, `qna-trading-profile` | Risk/sizing unit bridges | parity, not lifted; `qna-quick-veto` deliberately not enabled (baked Tier-1 constants) |
 | `qna-pair-config` | PyO3 parity bridge for `pair_config.py` | parity, not enabled |
-| `app` | axum front door | serves 0 Rust routes; 6/6 recorded GET cases proxy to Python |
+| `qna-control-parity` | Parity models for kill switch, exit manager, permission evidence | uncommitted in the working tree; not compiled since it was added |
+| `qna-risk-policy` | Trading-permission and constants source port | uncommitted workspace member; not compiled since it was added |
+| `qna-reduction-py` | Reduction PyO3 bridge | parity, not enabled |
+| `app` | axum front door | serves `GET /api/rust-health` and the paper-only `POST /api/paper/trade`; every other recorded path proxies to Python (6/6 replay cases) |
 | `qna-market-data` | Feed normalization, quality, replay | implemented, 13 tests; in-memory tick tape, SQLite persistence not ported |
 | `qna-indicators` | SMA, EMA, ATR, RSI, Bollinger over `f64` slices | implemented, 7 tests, Python-checked 2026-12-09 |
 | `qna-kelly` | Full and fractional Kelly sizing over `f64` parameters | implemented, 10 tests, Python-checked 2026-12-09; native, not a PyO3 export |
@@ -47,10 +50,14 @@ tree on 2026-12-11). Python reaches them through `quant_nanggroe/rust_runtime.py
 | `qna-risk-engine` | Account, portfolio, kill-switch, and order authorization | fail-closed library, 9 tests; not wired to Python |
 | `qna-order-gateway` | Sanctioned composition of risk authorization and the order ledger | library, 11 tests; not wired to Python |
 | `qna-execution` | Order lifecycle, idempotency, partial fills, reconciliation | ledger/state machine, 11 tests; no broker and no risk-token enforcement |
-| `qna-broker` | MT5X and broker adapter contracts | not started |
-| `qna-evm`, `qna-solana` | Chain execution engines | not started |
+| `qna-broker` | MT5X and broker adapter contracts | not started (not a workspace member) |
+| `qna-evm`, `qna-solana` | Chain execution engines | not started (not workspace members) |
 | `qna-api` | Rust HTTP API with the same contracts as FastAPI | payload DTOs implemented, 6 tests against captured `qna_rust/app-cases/http/*.body`; no server, FastAPI still serves |
-| `qna-runtime` | Process supervision, scheduling, health | not started |
+| `qna-runtime` | Sanctioned in-process signal → risk → gateway → broker composition | implemented with `SimulatedBroker`; independent kill-switch source; not wired to the Python order path |
+
+Test counts in this table are per-crate snapshots from the dates named; they are
+not a fresh workspace run. The working tree has 23 members and a second active
+writer, and compilation was gated on disk headroom.
 
 Only crates with a state row are implemented. The remaining names define
 boundaries; creating an empty crate is not progress and is not done.

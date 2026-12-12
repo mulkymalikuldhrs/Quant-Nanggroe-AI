@@ -16,6 +16,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from quant_nanggroe.engine.data.csv_loader import read_ohlcv_csv  # noqa: E402
+
 OHLCV_PATH = REPO / "data" / "cached_ohlcv" / "BTC-USD_1d.csv"
 EVIDENCE_DIR = REPO / "data" / "oos_evidence"
 COST_RATE = 0.00003

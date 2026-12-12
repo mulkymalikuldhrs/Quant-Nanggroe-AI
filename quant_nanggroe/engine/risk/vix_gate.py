@@ -93,9 +93,11 @@ def fetch_vix_from_provider() -> Optional[float]:
     # This is a stub — real implementation needs data provider integration
     logger.debug("VIX fetch not implemented — returning None")
     return None
-# >>> rust-anything: qna-vix-gate is on. `rust-anything disable ../../../rust/qna-vix-gate` removes this block. (newline added)
+# >>> rust-anything: qna-vix-gate is on. `rust-anything disable C:/qna_rust/qna-vix-gate (QNA_RUST_ROOT)` removes this block. (newline added)
 def _rust_anything_qna_vix_gate():
-    import importlib, os, sys
+    import importlib
+    import os
+    import sys
     mode = os.environ.get("RUST_ANYTHING_MODE")
     if mode == "old" or os.environ.get("RUST_ANYTHING_UNIT_QNA_VIX_GATE") == "original":
         return

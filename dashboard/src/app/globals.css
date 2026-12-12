@@ -27,7 +27,17 @@
   /* Semantic pair. These are DATA colors (sign, P&L, fill state), not
      decoration — the only place green and red are allowed. */
   --color-accent-2: #10B981;
+  --color-profit: #10B981;
   --color-loss: #EF4444;
+  --color-warning: #FFB020;
+  --color-info: #60A5FA;
+  --color-neutral: #9A9A9A;
+  /* Chart roles, not a palette: each series has one meaning. */
+  --color-chart-primary: #FFB45C;
+  --color-chart-muted: #8A8A8A;
+  --color-chart-down: #EF4444;
+  --color-chart-dist: #7DB7D6;
+  --color-line-ui: #6B6B6B;
   --color-border: rgba(255,255,255,0.08);
   --color-border-strong: rgba(255,255,255,0.12);
   --color-bg-light: #ffffff;
@@ -284,6 +294,13 @@ img {
   --fg-muted: var(--color-fg-muted-light);
   --border: var(--color-border-light);
   --border-strong: var(--color-border-strong-light);
+  --color-warning: #A16207;
+  --color-info: #1D4ED8;
+  --color-chart-primary: #B45309;
+  --color-chart-muted: #6B7280;
+  --color-chart-down: #B91C1C;
+  --color-chart-dist: #1D4ED8;
+  --color-line-ui: #71717A;
   color-scheme: light;
 }
 

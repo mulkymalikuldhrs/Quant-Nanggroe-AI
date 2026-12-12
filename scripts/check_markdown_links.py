@@ -1,6 +1,10 @@
+import collections
+import json
+import os
+import re
 from pathlib import Path
-import os,re,collections,json
 from urllib.parse import unquote
+
 ROOT=Path(__file__).resolve().parents[1]
 SKIP={'.git','node_modules','.venv','venv','target','.mypy_cache','.pytest_cache','.ruff_cache','__pycache__','.next','.turbo'}
 ARCHIVE={'archive','backups','.tmp','scratchpad','temp_audit'}
@@ -12,7 +16,7 @@ for base,dirs,names in os.walk(ROOT):
 
 def active(p):
  rel=p.relative_to(ROOT); parts=set(rel.parts)
- return not (parts & ARCHIVE) and not ('archive' in rel.parts) and not ('backups' in rel.parts) and not (rel.parts[0] in {'guardian_issues','logs','data','results'})
+ return not (parts & ARCHIVE) and 'archive' not in rel.parts and 'backups' not in rel.parts and rel.parts[0] not in {'guardian_issues','logs','data','results'}
 
 def strip_code(s):
  s=re.sub(r'```.*?```|~~~.*?~~~','',s,flags=re.S)

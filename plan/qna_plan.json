@@ -3095,7 +3095,6 @@
         "plan/reports/LEGACY_RE-EVIDENCE_2026-11-29.md",
         "plan/reports/LEGACY_RE-EVIDENCE_2026-11-29.md"
       ],
-      "blocked_reason": "done_evidence lost to D: drive corruption (WinError 1392); re-verify and re-run acceptance before re-marking done",
       "evidence_lost": [
         "unavailable:audit-2026-10-23/W0-baseline.md"
       ],
@@ -3253,7 +3252,6 @@
         "quant_nanggroe/tests/test_trading_permission.py",
         "plan/reports/LEGACY_RE-EVIDENCE_2026-11-29.md"
       ],
-      "blocked_reason": "done_evidence lost to D: drive corruption (WinError 1392); re-verify and re-run acceptance before re-marking done",
       "evidence_lost": [
         "data/trading_permission.json strategies={} (removal_record added)",
         "code semantics unchanged; 95 tests pass (T1.1-verify-final.log)",
@@ -3312,7 +3310,6 @@
         "scripts/paper_trade_run.py",
         "plan/reports/LEGACY_RE-EVIDENCE_2026-11-29.md"
       ],
-      "blocked_reason": "done_evidence lost to D: drive corruption (WinError 1392); re-verify and re-run acceptance before re-marking done",
       "evidence_lost": [
         "grep PERMISSION_PATH scripts/paper_trade_*.py -> 0 write sites (only refs remain)",
         "hedge_fund, prob_dist, new_quant now report gate result only"
@@ -3375,7 +3372,6 @@
         "quant_nanggroe/tests/test_evidence_v2.py",
         "plan/reports/LEGACY_RE-EVIDENCE_2026-11-29.md"
       ],
-      "blocked_reason": "done_evidence lost to D: drive corruption (WinError 1392); re-verify and re-run acceptance before re-marking done",
       "evidence_lost": [
         "8 v2 checks in trading_permission.py (schema/refit/purge/embargo/gross-net/DSR/PBO/hash), thresholds 1.30/200 unchanged",
         "quant_nanggroe/tests/test_evidence_v2.py hijau (24 kasus + negative control no-split)",
@@ -3436,7 +3432,6 @@
         "scripts/promote_strategy.py",
         "plan/reports/LEGACY_RE-EVIDENCE_2026-11-29.md"
       ],
-      "blocked_reason": "done_evidence lost to D: drive corruption (WinError 1392); re-verify and re-run acceptance before re-marking done",
       "evidence_lost": [
         "scripts/promote_strategy.py = satu-satunya writer (validasi gate pre-write, atomic replace, --yes approval)",
         "tests/test_permission_writer_closed_set.py 9 pass: closed-set + negative control 3 pola writer + scanner mendeteksi promote sendiri",
@@ -3602,7 +3597,6 @@
         "archive/REPO_CLEANUP_MANIFEST.md",
         "plan/reports/LEGACY_RE-EVIDENCE_2026-11-29.md"
       ],
-      "blocked_reason": "done_evidence lost to D: drive corruption (WinError 1392); re-verify and re-run acceptance before re-marking done",
       "evidence_lost": [
         "docs/REPO_LAYOUT.md"
       ],
@@ -3748,7 +3742,6 @@
       "done_evidence": [
         "plan/reports/LEGACY_RE-EVIDENCE_2026-11-29.md"
       ],
-      "blocked_reason": "done_evidence does not resolve in this clone (D: drive corruption); re-run the acceptance to regenerate it",
       "evidence_lost": [
         "archive/probes-2026-10-23"
       ],
@@ -3802,7 +3795,6 @@
       "done_evidence": [
         "plan/reports/LEGACY_RE-EVIDENCE_2026-11-29.md"
       ],
-      "blocked_reason": "done_evidence lost to D: drive corruption (WinError 1392); re-verify and re-run acceptance before re-marking done",
       "evidence_lost": [
         "docs/REPO_LAYOUT.md"
       ],
@@ -3855,7 +3847,6 @@
       "done_evidence": [
         "plan/reports/LEGACY_RE-EVIDENCE_2026-11-29.md"
       ],
-      "blocked_reason": "done_evidence does not resolve in this clone (D: drive corruption); re-run the acceptance to regenerate it",
       "evidence_lost": [
         "archive/ORPHANS_2026-10-23.md"
       ],
@@ -3909,7 +3900,6 @@
         "quant_nanggroe/engine/journal_sync.py",
         "plan/reports/LEGACY_RE-EVIDENCE_2026-11-29.md"
       ],
-      "blocked_reason": "done_evidence does not resolve in this clone (D: drive corruption); re-run the acceptance to regenerate it",
       "evidence_lost": [
         "archive/data-2026-10-23/"
       ],
@@ -6820,7 +6810,6 @@
       "done_evidence": [
         "plan/reports/LEGACY_RE-EVIDENCE_2026-11-29.md"
       ],
-      "blocked_reason": "done_evidence does not resolve in this clone (D: drive corruption); re-run the acceptance to regenerate it",
       "evidence_lost": [
         "docs/WEEKLY_MAINTENANCE.md"
       ],
@@ -6921,7 +6910,6 @@
       "done_evidence": [
         "plan/reports/LEGACY_RE-EVIDENCE_2026-11-29.md"
       ],
-      "blocked_reason": "done_evidence does not resolve in this clone (D: drive corruption); re-run the acceptance to regenerate it",
       "evidence_lost": [
         "docs/DOCS_DRIFT_AUDIT.md"
       ],
@@ -11651,6 +11639,10 @@
       "pod": "LEAD",
       "title": "Product/customer validation and pilot evidence",
       "status": "deferred",
+      "meta": {
+        "disposition": "NOT_APPLICABLE",
+        "authority": "AGENTS §8.2 personal-use deployment"
+      },
       "deps": [
         "Q5.3"
       ],
@@ -11694,6 +11686,10 @@
       "pod": "LEAD",
       "title": "Entity, tax, IP, data-licensing, and investment-law counsel",
       "status": "deferred",
+      "meta": {
+        "disposition": "NOT_APPLICABLE",
+        "authority": "AGENTS §8.2 personal-use deployment"
+      },
       "deps": [
         "Q9.1"
       ],
@@ -11737,6 +11733,10 @@
       "pod": "LEAD",
       "title": "Governance, capital separation, and evidence-backed materials",
       "status": "deferred",
+      "meta": {
+        "disposition": "NOT_APPLICABLE",
+        "authority": "AGENTS §8.2 personal-use deployment"
+      },
       "deps": [
         "Q9.2"
       ],
@@ -14989,6 +14989,244 @@
       ],
       "updated_at": "2026-12-11",
       "evidence_notes": "Loader returns date as a column; every caller sets its own index. utc=True then tz_localize(None) preserves the naive-UTC values the pipeline already consumed."
+    },
+    {
+      "id": "R6",
+      "wave": "W2A",
+      "pod": "P5",
+      "title": "Rust baseline: settle tree, pass disk gate, record fmt/clippy/test",
+      "status": "blocked",
+      "deps": [],
+      "write_scope": [
+        "C:/qna_rust/"
+      ],
+      "context": [
+        "docs/adr/0010-rust-realisation-sequence.md",
+        "docs/adr/0009-rust-compile-disk-gate.md"
+      ],
+      "checklist": [
+        [
+          "second writer has stopped touching C:/qna_rust",
+          "git -C C:/qna_rust status --short --branch",
+          "no uncommitted files owned by another writer"
+        ],
+        [
+          "disk headroom measured",
+          "df -h /c",
+          ">= 6.0 GB free"
+        ],
+        [
+          "fmt, clippy, test recorded with exit codes",
+          "/c/Users/Hi/.cargo/bin/cargo.exe test --workspace",
+          "exit 0"
+        ]
+      ],
+      "acceptance": [
+        [
+          "full Rust baseline",
+          "cd C:/qna_rust && /c/Users/Hi/.cargo/bin/cargo.exe fmt --all -- --check && /c/Users/Hi/.cargo/bin/cargo.exe clippy --workspace --all-targets -- -D warnings && /c/Users/Hi/.cargo/bin/cargo.exe test --workspace",
+          "each command exit 0"
+        ]
+      ],
+      "negative_control": "a compile attempted below 6.0 GB free is refused by ADR-0009; record the refusal rather than bypassing it",
+      "owner": "OMP",
+      "priority": 1,
+      "inputs": [
+        "C:/qna_rust/Cargo.toml"
+      ],
+      "updated_at": "2026-12-12",
+      "done_evidence": [],
+      "blocked_reason": "2026-12-12 07:05: C:/qna_rust still has a second writer's uncommitted tree (modified Cargo.lock/Cargo.toml/MAP.md/HANDOFF.md/README.md/app/main/original/units, plus untracked app/src/lib.rs, paper.rs, risk_gate.rs, app/tests/). Free space measured 6.2 GB (95%), which clears ADR-0009 numerically but permits at most a single crate and the fix target (qna-control-parity/src/kill_switch.rs:1320-1390) belongs to the other writer. No fmt/clippy/test was run; R6 remains blocked until the tree settles and the owner authorizes a writer."
+    },
+    {
+      "id": "R7",
+      "wave": "W2A",
+      "pod": "P5",
+      "title": "Rust execution core: risk engine, order gateway, persistence, reconciliation",
+      "status": "blocked",
+      "deps": [
+        "R6"
+      ],
+      "write_scope": [
+        "C:/qna_rust/qna-risk-engine/",
+        "C:/qna_rust/qna-order-gateway/",
+        "C:/qna_rust/qna-execution/"
+      ],
+      "context": [
+        "docs/adr/0010-rust-realisation-sequence.md",
+        "docs/FINAL_ARCHITECTURE.md"
+      ],
+      "checklist": [
+        [
+          "persistence and broker-state reconciliation exist",
+          "rg -n 'reconcil' C:/qna_rust/qna-execution C:/qna_rust/qna-order-gateway",
+          "non-empty implementation with tests"
+        ],
+        [
+          "independent kill-switch source",
+          "rg -n 'kill' C:/qna_rust/qna-execution/src",
+          "source outside the order caller"
+        ],
+        [
+          "negative controls reject invalid orders",
+          "/c/Users/Hi/.cargo/bin/cargo.exe test -p qna-execution -p qna-order-gateway",
+          "exit 0"
+        ]
+      ],
+      "acceptance": [
+        [
+          "execution core tests",
+          "/c/Users/Hi/.cargo/bin/cargo.exe test -p qna-risk-engine -p qna-order-gateway -p qna-execution",
+          "exit 0"
+        ]
+      ],
+      "negative_control": "an order with a missing kill-switch source, stale reconciliation, or unproven reduce-only flag is refused",
+      "owner": "OMP",
+      "priority": 2,
+      "inputs": [
+        "C:/qna_rust/qna-runtime/src/lib.rs"
+      ],
+      "updated_at": "2026-12-12",
+      "done_evidence": [],
+      "blocked_reason": "Depends on R6; no Rust execution path may be substituted while compilation is inadmissible."
+    },
+    {
+      "id": "R8",
+      "wave": "W2A",
+      "pod": "P5",
+      "title": "MT5X BrokerAdapter contract for Rust execution",
+      "status": "blocked",
+      "deps": [
+        "R7"
+      ],
+      "write_scope": [
+        "C:/qna_rust/qna-execution/",
+        "external/mt5x/"
+      ],
+      "context": [
+        "docs/adr/0010-rust-realisation-sequence.md",
+        "external/mt5x/README.md"
+      ],
+      "checklist": [
+        [
+          "adapter contract covers submit, cancel, modify, close, reconcile",
+          "rg -n 'trait BrokerAdapter' C:/qna_rust",
+          "one contract, no terminal bindings"
+        ],
+        [
+          "MT5X version contract recorded",
+          "git -C external/mt5x describe --tags --always",
+          "version captured"
+        ]
+      ],
+      "acceptance": [
+        [
+          "adapter contract tests",
+          "/c/Users/Hi/.cargo/bin/cargo.exe test -p qna-execution",
+          "exit 0"
+        ]
+      ],
+      "negative_control": "a terminal login switch mid-session is refused on every send, including cancel/modify/close",
+      "owner": "OMP",
+      "priority": 3,
+      "inputs": [
+        "external/mt5x/"
+      ],
+      "updated_at": "2026-12-12",
+      "done_evidence": [],
+      "blocked_reason": "Depends on R7; MT5X remains a separate service and terminal bindings are never ported."
+    },
+    {
+      "id": "R9",
+      "wave": "W2A",
+      "pod": "P5",
+      "title": "Flag-gated Python bridge to the Rust execution path with rollback",
+      "status": "blocked",
+      "deps": [
+        "R8"
+      ],
+      "write_scope": [
+        "quant_nanggroe/engine/execution/",
+        "C:/qna_rust/qna-execution/"
+      ],
+      "context": [
+        "docs/adr/0010-rust-realisation-sequence.md",
+        "docs/RUST_ROLLBACK_POLICY.md"
+      ],
+      "checklist": [
+        [
+          "Python call site retained as fallback",
+          "rg -n 'QNA_EXECUTION_BACKEND|rust' quant_nanggroe/engine/execution",
+          "explicit flag, no implicit fallback"
+        ],
+        [
+          "bridge cannot widen permissions or clear halts",
+          "rg -n 'permission|kill' quant_nanggroe/engine/execution/order_gateway.py",
+          "authority stays outside the bridge"
+        ]
+      ],
+      "acceptance": [
+        [
+          "bridge and rollback tests",
+          "QNA_LIVE_TRADING=0 .venv/Scripts/python.exe -m pytest tests/test_order_gateway.py tests/test_execution_manager.py -q -p no:cacheprovider",
+          "exit 0"
+        ]
+      ],
+      "negative_control": "forcing the Rust backend to fail falls back to Python only when the flag allows it, and never silently promotes to live",
+      "owner": "OMP",
+      "priority": 4,
+      "inputs": [
+        "quant_nanggroe/engine/execution/order_gateway.py"
+      ],
+      "updated_at": "2026-12-12",
+      "done_evidence": [],
+      "blocked_reason": "Depends on R8; no bridge may precede a tested Rust execution core."
+    },
+    {
+      "id": "R10",
+      "wave": "W2A",
+      "pod": "P5",
+      "title": "Route-by-route API migration with contract tests and negative controls",
+      "status": "blocked",
+      "deps": [
+        "R9"
+      ],
+      "write_scope": [
+        "C:/qna_rust/app/",
+        "C:/qna_rust/qna-api/"
+      ],
+      "context": [
+        "docs/adr/0010-rust-realisation-sequence.md",
+        "C:/qna_rust/app-cases/"
+      ],
+      "checklist": [
+        [
+          "one recorded route moved natively per change",
+          "git -C C:/qna_rust diff --stat",
+          "single route scope"
+        ],
+        [
+          "auth and negative control present",
+          "/c/Users/Hi/.cargo/bin/cargo.exe test -p qna",
+          "exit 0"
+        ]
+      ],
+      "acceptance": [
+        [
+          "route replay",
+          "/c/Users/Hi/.cargo/bin/cargo.exe test -p qna",
+          "exit 0 and recorded replay cases pass"
+        ]
+      ],
+      "negative_control": "an unauthenticated or malformed request is refused with the captured status code, not proxied as success",
+      "owner": "OMP",
+      "priority": 5,
+      "inputs": [
+        "C:/qna_rust/app-cases/http/"
+      ],
+      "updated_at": "2026-12-12",
+      "done_evidence": [],
+      "blocked_reason": "Depends on R9; live trading routes stay Python-served until the execution core passes independent review."
     }
   ],
   "owner_decisions": [

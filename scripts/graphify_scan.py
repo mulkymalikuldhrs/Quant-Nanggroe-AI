@@ -12,9 +12,9 @@ Usage:
 import ast
 import os
 import sys
-from importlib.machinery import EXTENSION_SUFFIXES
 from collections import defaultdict
 from datetime import date
+from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent

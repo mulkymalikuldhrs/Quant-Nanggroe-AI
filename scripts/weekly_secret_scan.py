@@ -101,7 +101,13 @@ def git_tracked_files() -> list[Path]:
     out: list[Path] = []
     for name in sorted(n for n in names if n):
         p = REPO / name
-        if not p.is_file() or excluded.intersection(p.parts):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(REPO)
+        # Exclude relative to the repo root, not by any component in the
+        # absolute path: a repo living under a directory named "target" must
+        # still be scanned.
+        if rel.parts[0] in excluded or "__pycache__" in rel.parts:
             continue
         out.append(p)
     return out

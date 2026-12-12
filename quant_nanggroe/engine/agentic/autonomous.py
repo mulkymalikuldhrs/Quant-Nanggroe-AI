@@ -142,6 +142,67 @@ def _confirmed_journal_close(payload: Any) -> Any:
     except (TypeError, ValueError, AttributeError):
         return None
 
+# ── Journal close producer ──
+# The lifecycle loop consumes `exec_decision["closed_trade"]`, but no pipeline
+# step ever produces one: an entry fill is not a close, and the old reversal
+# tracker's estimated exits were removed deliberately. The canonical MT5
+# journal is the only measured close source, so the drain below reads it.
+_JOURNAL_CLOSE_CURSOR_PATH = (
+    Path(__file__).resolve().parents[3] / "paper_state" / "journal_close_cursor.json"
+)
+
+
+def _load_journal_close_cursor(path: Path | None = None) -> int:
+    """Last processed journal row id; 0 means never initialised.
+
+    An unreadable cursor raises. Replaying the journal on a corrupt cursor
+    would feed closed trades back into evolution, so the caller must refuse.
+    """
+    cursor_path = path or _JOURNAL_CLOSE_CURSOR_PATH
+    if not cursor_path.exists():
+        return 0
+    try:
+        payload = json.loads(cursor_path.read_text(encoding="utf-8"))
+        return max(0, int(payload["last_trade_id"]))
+    except Exception as exc:
+        raise RuntimeError(f"journal close cursor unreadable: {exc}") from exc
+
+
+def _save_journal_close_cursor(cursor: int, path: Path | None = None) -> None:
+    cursor_path = path or _JOURNAL_CLOSE_CURSOR_PATH
+    cursor_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = cursor_path.with_name(cursor_path.name + ".tmp")
+    tmp.write_text(json.dumps({"last_trade_id": int(cursor)}), encoding="utf-8")
+    tmp.replace(cursor_path)
+
+
+def _journal_close_payload(row: dict[str, Any]) -> dict[str, Any]:
+    """Map one canonical journal row onto the ClosedTrade contract."""
+    def _iso(epoch: Any) -> str:
+        try:
+            return datetime.fromtimestamp(float(epoch), tz=timezone.utc).isoformat()
+        except (TypeError, ValueError, OSError):
+            return ""
+
+    ticket = row.get("ticket")
+    return {
+        "source": "canonical_mt5_journal",
+        "trade_id": f"mt5-{ticket}" if ticket else f"journal-{row.get('id')}",
+        "strategy_name": str(row.get("strategy") or "unknown"),
+        "symbol": str(row.get("symbol") or ""),
+        "entry_price": float(row.get("entry") or 0.0),
+        "exit_price": float(row.get("exit_price") or 0.0),
+        "volume": float(row.get("quantity") or row.get("volume") or 0.0),
+        "side": str(row.get("side") or "buy").lower(),
+        "entry_time": _iso(row.get("open_time")),
+        "exit_time": _iso(row.get("close_time")),
+        "pnl": float(row.get("pnl") or 0.0),
+        "sl": float(row.get("sl") or 0.0),
+        "tp": float(row.get("tp") or 0.0),
+        "confidence_at_entry": float(row.get("confidence") or 0.0),
+    }
+
+
 # ── TradeLifecycleManager ──
 _TradeLifecycleManager = None
 try:
@@ -551,7 +612,7 @@ class AutonomousPipeline:
 
         from quant_nanggroe.engine.agentic.self_improvement import (
             DEFAULT_DECISION_LOG_PATH,
-            SelfImprovementOrchestrator,
+            build_orchestrator_from_pipeline,
         )
         lifecycle = getattr(self, "_lifecycle", None)
         if lifecycle is None:
@@ -560,18 +621,14 @@ class AutonomousPipeline:
                 "reason": "No strategy lifecycle manager attached to this pipeline.",
             }
 
-        def _scorecard() -> Dict[str, Any]:
-            from quant_nanggroe.engine.analytics.strategy_scorecard import (
-                compute_all_strategies,
-            )
-            return compute_all_strategies()
-
-        orch = SelfImprovementOrchestrator(
-            scorecard_fn=_scorecard,
-            lifecycle=lifecycle,
-            evolver=getattr(self, "_strategy_evolver", None),
-            decision_log_path=DEFAULT_DECISION_LOG_PATH,
+        orch = build_orchestrator_from_pipeline(
+            self, decision_log_path=DEFAULT_DECISION_LOG_PATH
         )
+        if orch is None:
+            return {
+                "ran": False,
+                "reason": "Self-improvement collaborators unavailable (lifecycle missing).",
+            }
         result = orch.run_review()
         self._last_self_improvement = _time.time()
         try:
@@ -2065,6 +2122,19 @@ class AutonomousPipeline:
             if sys.exc_info()[0] is None:
                 self._run_cot_position_guard()
 
+                # ── Closed-trade lifecycle: measured journal closes only ──
+                # CandleScheduler syncs MT5 deals hourly in its own thread;
+                # this drains whatever that sync (or run_batch) measured. The
+                # cursor makes the call idempotent across both entry points.
+                try:
+                    drained = self._drain_journal_closes()
+                    if drained.get("processed"):
+                        logger.info(
+                            "Journal closes: %d processed into trade lifecycle",
+                            drained["processed"])
+                except Exception as exc:
+                    logger.warning("Journal close drain failed (non-blocking): %s", exc)
+
                 # ── Weekly self-improvement gate (KEEP/TUNE/KILL/ARCHIVE) ──
                 # G-49: this lived ONLY inside run_batch() (line 3029), which
                 # the default daemon never calls -- CandleScheduler:739 and
@@ -2688,7 +2758,7 @@ class AutonomousPipeline:
                             self._data_monitor.record_fetch(symbol, _tf_enum)
                         except Exception:
                             pass
-                    return self._reject_stale(self._validate_ohlcv(df, symbol), symbol, timeframe)
+                    return self._reject_stale(self._audit_market_data(self._validate_ohlcv(df, symbol), symbol), symbol, timeframe)
             except Exception as exc:
                 logger.warning("DataProviderManager failed (%s) — falling back to MT5", exc)
 
@@ -2730,7 +2800,7 @@ class AutonomousPipeline:
                             if len(df) > 1:
                                 df = df.iloc[:-1]
                             logger.info("MT5 data fetch: %s → %d bars (real broker data)", symbol, len(df))
-                            return self._reject_stale(self._validate_ohlcv(df, symbol), symbol, timeframe)
+                            return self._reject_stale(self._audit_market_data(self._validate_ohlcv(df, symbol), symbol), symbol, timeframe)
         except Exception as exc:
             logger.warning("MT5 data fetch failed for %s: %s", symbol, exc)
 
@@ -2774,7 +2844,7 @@ class AutonomousPipeline:
                 self._data_monitor.record_fetch(symbol, _TF.D1)
             except Exception:
                 pass
-        return self._reject_stale(self._validate_ohlcv(df, symbol), symbol, timeframe)
+        return self._reject_stale(self._audit_market_data(self._validate_ohlcv(df, symbol), symbol), symbol, timeframe)
 
     def _validate_ohlcv(self, df: Any, symbol: str) -> Any:
         if df is None or df.empty:
@@ -2818,6 +2888,51 @@ class AutonomousPipeline:
             logger.warning("[%s] OHLCV validation: %d/%d removed — %s", symbol, removed, initial_len, "; ".join(issues))
         if len(df) < 50:
             return None
+        return df
+
+    def _audit_market_data(self, df: Any, symbol: str) -> Any:
+        """Refuse CORRUPT frames; record SUSPECT provenance on the frame.
+
+        Gap continuity is measured, not assumed. A frame with holes or
+        duplicated/misaligned bars produced realistic-looking statistics in
+        this repository before, so CORRUPT is a veto rather than a metric.
+        """
+        if df is None or getattr(df, "empty", True):
+            return df
+        try:
+            from quant_nanggroe.engine.data.authenticity import (
+                Verdict,
+                audit_ohlcv,
+            )
+            report = audit_ohlcv(df)
+        except Exception as exc:
+            # Missing audit machinery is missing evidence. Live refuses; the
+            # research path proceeds with an explicit warning, never silently.
+            logger.error("OHLCV authenticity audit unavailable for %s: %s", symbol, exc)
+            return None if self._em is not None else df
+        verdict = getattr(report, "verdict", None)
+        try:
+            df.attrs["authenticity"] = getattr(verdict, "value", str(verdict))
+            df.attrs["authenticity_checks"] = [
+                check.name for check in getattr(report, "checks", ())
+            ]
+        except Exception:
+            pass
+        if verdict == Verdict.CORRUPT:
+            logger.error(
+                "OHLCV CORRUPT VETO %s: %s — FAIL-CLOSED, no signal",
+                symbol,
+                "; ".join(
+                    f"{check.name}: {check.detail}"
+                    for check in getattr(report, "failures", lambda: ())()
+                ) or "audit failed",
+            )
+            return None
+        if verdict != Verdict.CLEAN:
+            logger.debug(
+                "OHLCV %s for %s (%d rows) — recorded, not admission evidence",
+                getattr(verdict, "value", verdict), symbol, len(df),
+            )
         return df
 
     # Bar older than 4× its interval is considered stale → FAIL-CLOSED.
@@ -3445,6 +3560,79 @@ class AutonomousPipeline:
                 return {"symbol": symbol, "action": signal, "confidence": round(confidence, 4), "position_size_pct": 0, "error": str(exc)}
 
     # ── Auto-Evolve: triggered by TradeLifecycleManager when recommendation == 'evolve' ──
+    def _drain_journal_closes(self, limit: int = 200) -> dict[str, Any]:
+        """Feed newly measured journal closes into the trade lifecycle.
+
+        First run initialises the cursor at the newest row and processes
+        nothing: replaying the existing book would fire corrections and
+        evolution on stale trades the operator already reviewed. Subsequent
+        runs process strictly newer rows whose exit price and PnL are measured.
+        """
+        result: dict[str, Any] = {
+            "processed": 0, "skipped": 0, "initialised": False,
+            "error": None, "last_trade_id": None,
+        }
+        if self._trade_lifecycle is None:
+            result["error"] = "TradeLifecycleManager unavailable"
+            return result
+        try:
+            from quant_nanggroe.engine.journal_sync import read_trades
+
+            cursor = _load_journal_close_cursor()
+            rows = read_trades(limit=limit, closed_only=True, measured_only=True)
+            rows = [
+                row for row in rows
+                if row.get("id") is not None
+                and float(row.get("exit_price") or 0.0) > 0.0
+                and row.get("pnl") is not None
+            ]
+            rows.sort(key=lambda row: int(row["id"]))
+            if not rows:
+                return result
+            newest = int(rows[-1]["id"])
+            if cursor == 0:
+                _save_journal_close_cursor(newest)
+                result["initialised"] = True
+                result["last_trade_id"] = newest
+                logger.info(
+                    "Journal close cursor initialised at id=%d; history not replayed",
+                    newest,
+                )
+                return result
+            if len(rows) >= limit and rows[0]["id"] > cursor:
+                logger.warning(
+                    "Journal close drain hit its %d-row limit; older unprocessed "
+                    "closes may remain", limit)
+            pending = [row for row in rows if int(row["id"]) > cursor]
+            if not pending:
+                result["last_trade_id"] = cursor
+                return result
+
+            processed = 0
+            for row in pending:
+                trade = _confirmed_journal_close(_journal_close_payload(row))
+                if trade is None:
+                    result["skipped"] += 1
+                    continue
+                try:
+                    self._trade_lifecycle.process_closed_trade(trade, {
+                        "symbol": trade.symbol,
+                        "source": "journal_close_drain",
+                    })
+                    processed += 1
+                except Exception as exc:
+                    logger.warning(
+                        "Journal close %s lifecycle failed: %s",
+                        row.get("id"), exc)
+                    result["skipped"] += 1
+            _save_journal_close_cursor(int(pending[-1]["id"]))
+            result["processed"] = processed
+            result["last_trade_id"] = int(pending[-1]["id"])
+        except Exception as exc:
+            result["error"] = str(exc)
+            logger.warning("Journal close drain refused: %s", exc)
+        return result
+
     def _trigger_evolution(self, strategy_name: str | None = None) -> dict[str, Any]:
         """Auto-trigger evolution for an underperforming strategy.
 
@@ -3487,21 +3675,18 @@ class AutonomousPipeline:
                         # 1b. Auto-Mutate via StrategyEvolver (self-evolve validation gate)
                         if self._strategy_evolver is not None:
                             try:
-                                # Load current params from strategy gene if available
-                                cur_params = {}
-                                if self._gene_loader is not None:
-                                    gene = self._gene_loader.get_gene(sname.lower())
-                                    if gene and hasattr(gene, "PARAMS"):
-                                        cur_params = dict(gene.PARAMS)
-                                # Generate mutated params (jitter on numeric values)
-                                mut_params = dict(cur_params)
-                                import random
-                                rng = random.Random(f"{sname}_{time.time()}")
-                                for k, v in mut_params.items():
-                                    if isinstance(v, (int, float)):
-                                        jitter = rng.uniform(0.7, 1.3)  # ±30%
-                                        mut_params[k] = v * jitter
-                                # Run validation gate
+                                from quant_nanggroe.engine.agentic.self_improvement import (
+                                    effective_strategy_params,
+                                )
+
+                                # Effective defaults (instance attributes + evolved
+                                # layer), not gene PARAMS: most strategies have no
+                                # gene, so the old source was empty and every
+                                # mutation was a no-op.
+                                cur_params = effective_strategy_params(sname)
+                                mut_params = self._strategy_evolver.propose_mutation(
+                                    sname, cur_params,
+                                )
                                 attempt = self._strategy_evolver.evaluate(
                                     sname, cur_params, mut_params,
                                 )
@@ -3710,6 +3895,19 @@ class AutonomousPipeline:
                 )
         except Exception as exc:
             logger.warning("Journal sync failed (non-blocking): %s", exc)
+
+        # ── Closed-trade lifecycle: measured journal closes only ──────
+        # The sync above writes the broker's own exits. Draining them here is
+        # what actually feeds the evaluation/evolution loop; before this, no
+        # producer of `closed_trade` existed and the loop stayed idle.
+        try:
+            drained = self._drain_journal_closes()
+            if drained.get("processed"):
+                logger.info(
+                    "Journal closes: %d processed into trade lifecycle",
+                    drained["processed"])
+        except Exception as exc:
+            logger.warning("Journal close drain failed (non-blocking): %s", exc)
 
         # ── COT Position Guard: close positions conflicting with smart money ──
         # FAZE 0+ (user mandate): check open positions against the latest COT
@@ -3961,20 +4159,15 @@ class AutonomousPipeline:
         # 2. Mutate underperformers via StrategyEvolver
         mutations: list[dict[str, Any]] = []
         if self._strategy_evolver is not None:
-            import random
+            from quant_nanggroe.engine.agentic.self_improvement import (
+                effective_strategy_params,
+            )
+
             for up in underperformers:
                 sname = up["name"]
                 try:
-                    cur_params: dict[str, Any] = {}
-                    if self._gene_loader is not None:
-                        gene = self._gene_loader.get_gene(sname.lower())
-                        if gene and hasattr(gene, "PARAMS"):
-                            cur_params = dict(gene.PARAMS)
-                    rng = random.Random(f"{sname}_{time.time()}")
-                    mut_params = dict(cur_params)
-                    for k, v in mut_params.items():
-                        if isinstance(v, (int, float)):
-                            mut_params[k] = v * rng.uniform(0.7, 1.3)
+                    cur_params: dict[str, Any] = effective_strategy_params(sname)
+                    mut_params = self._strategy_evolver.propose_mutation(sname, cur_params)
                     attempt = self._strategy_evolver.evaluate(sname, cur_params, mut_params)
                     if attempt.accepted:
                         mutations.append({"name": sname, "params": mut_params, "reason": attempt.reason})

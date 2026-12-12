@@ -65,8 +65,8 @@ class TestTouchHeartbeat:
 
 def test_pipeline_writes_heartbeat_before_data_fetch(monkeypatch):
     """The cycle touches the heartbeat even when the data step fails."""
-    from quant_nanggroe.engine.agentic.autonomous import AutonomousPipeline
     import quant_nanggroe.engine.state_writer as state_writer
+    from quant_nanggroe.engine.agentic.autonomous import AutonomousPipeline
 
     calls = []
     monkeypatch.setattr(state_writer, "touch_heartbeat", lambda: calls.append(1))

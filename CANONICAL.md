@@ -61,10 +61,10 @@ both floors. The map's contents are measured in `TRUTH.md`; policy is deny-by-de
 
 | Constant | Value | Location |
 |---|---:|---|
-| `MIN_OOS_PROFIT_FACTOR` | **1.30** | `quant_nanggroe/engine/risk/trading_permission.py:29` |
-| `MIN_OOS_TRADES` | **200** | `quant_nanggroe/engine/risk/trading_permission.py:31` |
-| `MAX_PLAUSIBLE_OOS_TRADES` | 1,000,000 | `trading_permission.py:34` |
-| Evidence file | `data/trading_permission.json` | `trading_permission.py:69` (`PERMISSION_FILENAME`) |
+| `MIN_OOS_PROFIT_FACTOR` | **1.30** | `quant_nanggroe/engine/risk/trading_permission.py:31` |
+| `MIN_OOS_TRADES` | **200** | `quant_nanggroe/engine/risk/trading_permission.py:33` |
+| `MAX_PLAUSIBLE_OOS_TRADES` | 1,000,000 | `trading_permission.py:36` |
+| Evidence file | `data/trading_permission.json` | `trading_permission.py:74` (`PERMISSION_FILENAME`) |
 
 Two properties are constitutional and must not be weakened:
 

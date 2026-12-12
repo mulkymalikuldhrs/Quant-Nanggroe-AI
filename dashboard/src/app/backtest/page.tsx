@@ -32,6 +32,34 @@ import {
   CartesianGrid,
 } from "recharts";
 
+import type { ChartDataTable } from "@/components/shared/chart-card";
+
+function equityA11y(values: number[]): { summary: string; dataTable: ChartDataTable } {
+  let min = Number.POSITIVE_INFINITY;
+  let max = Number.NEGATIVE_INFINITY;
+  for (const value of values) {
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  const stride = Math.max(1, Math.ceil(values.length / 100));
+  const rows: Array<[number, number]> = [];
+  for (let i = 0; i < values.length; i += stride) rows.push([i, values[i]]);
+  const last = values.length - 1;
+  if (rows[rows.length - 1]?.[0] !== last) rows.push([last, values[last]]);
+  const money = (value: number) => `$${value.toFixed(2)}`;
+  return {
+    summary: `Equity curve over ${values.length} points: ${money(values[0])} at the start, ${money(values[last])} at the end, low ${money(min)}, high ${money(max)}.`,
+    dataTable: {
+      columns: ["Point", "Equity"],
+      rows,
+      caption:
+        rows.length < values.length
+          ? `Equity curve downsampled to ${rows.length} of ${values.length} points; the first and last points are included.`
+          : `Equity curve, all ${values.length} points.`,
+    },
+  };
+}
+
 // ponytail: BacktestResultResponse (schemas.py:217-234) is snake_case and does
 // NOT send id/finalValue/initialCapital/drawdownCurve/monteCarlo/startDate/
 // endDate. The run POST answers with `backtest_id` (schemas.py:206-214), not
@@ -408,7 +436,7 @@ function BacktestContent() {
             <StatusCard title="Win Rate" value={em(result.winRate, (v) => formatPercent(v * 100, 1, false))} />
           </div>
           {result.equityCurve.length > 0 ? (
-            <ChartCard title="Equity Curve" className="mt-3">
+            <ChartCard {...equityA11y(result.equityCurve)} title="Equity Curve" className="mt-3">
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
                   {/* equity_curve is a flat float[] (schemas.py:233) — indexed

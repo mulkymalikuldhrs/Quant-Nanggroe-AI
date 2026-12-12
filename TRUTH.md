@@ -2,7 +2,7 @@
 
 **Generated file. Do not hand-edit.** Regenerate with `python scripts/verify_truth.py`; CI runs it with `--check`.
 
-Generated: **2026-12-11 15:08 UTC** · HEAD-derived, not doc-derived.
+Generated: **2026-12-12 02:26 UTC** · HEAD-derived, not doc-derived.
 
 Every other `*.md` in this repo is hearsay. This file is measured.
 
@@ -13,7 +13,7 @@ Every other `*.md` in this repo is hearsay. This file is measured.
 ## Capital verdict
 
 - Trading permission map: **BLOCKED_ALL — no strategy holds OOS validation** (`data/trading_permission.json`, 0 strategies admitted).
-- Kill switch: **inactive** (level `none`, reason `Explicit persisted state established 2026-11-27. No systemic halt recorded; capital remains NO-GO and no live execution is authorized. Any activation writes to this file so activation history survives process restarts.`).
+- Kill switch: **active** (level `level_3`, reason `manual`).
 - MT5 account identity: **UNRESOLVED** (`.env` login is SET (9-digit login, sha256:31b56e29) — the credential itself is never printed; live terminal has been reported under a different number).
 
 **No validated edge exists. Real capital is NO-GO, enforced in code, not by policy.**
@@ -31,7 +31,7 @@ Every other `*.md` in this repo is hearsay. This file is measured.
 
 ## Code
 
-- Live `.py` (excludes archive/, docs/_attic/, node_modules, venv): **1561**
+- Live `.py` (excludes archive/, docs/_attic/, node_modules, venv): **1568**
 - Parse failures: **0**
 - `@StrategyRegistry.register` decorators: **116** across **114** files (LIVE only)
 - Archived strategies under `engine/strategies/archive/`: **57** decorators across **57** files — **not live, not counted above**
@@ -42,13 +42,13 @@ Every other `*.md` in this repo is hearsay. This file is measured.
 
 ## Git
 
-- `reconstruct_rust` vs its upstream: ahead **84**, behind **0** — **snapshot at generation, not live.** Excluded from the staleness check because the commit that regenerates this file increments it. Run `git rev-list --left-right --count reconstruct_rust...@{upstream}` for the current value.
+- `reconstruct_rust` vs its upstream: ahead **0**, behind **0** — **snapshot at generation, not live.** Excluded from the staleness check because the commit that regenerates this file increments it. Run `git rev-list --left-right --count reconstruct_rust...@{upstream}` for the current value.
 
 ## Docs
 
-- `*.md` on disk (live tree): **578**
-- Tracked by git: **567** · **not visible to git: 206**
-- `docs/`: 58 on disk, 57 committable (git check-ignore). `.gitignore` sets `docs/*` and carries 47 `!docs/` allow-patterns; `.git/info/exclude` does not list `/docs`. **1 docs under `docs/` cannot be committed, reviewed, or restored from history.**
+- `*.md` on disk (live tree): **590**
+- Tracked by git: **644** · **not visible to git: 140**
+- `docs/`: 65 on disk, 64 committable (git check-ignore). `.gitignore` sets `docs/*` and carries 47 `!docs/` allow-patterns; `.git/info/exclude` does not list `/docs`. **1 docs under `docs/` cannot be committed, reviewed, or restored from history.**
 - Files quoting the fabricated P&L as a reference point: **0**
 - Files carrying the `SUPERSEDED` banner (superseded by this file, still on disk and still quotable): **1**
 

@@ -1,5 +1,8 @@
+import ast
+import subprocess
+import sys
 from pathlib import Path
-import subprocess,sys,ast
+
 R=Path(__file__).resolve().parents[1]
 r=subprocess.run([sys.executable,str(R/'scripts/find_orphans.py'),'--orphans'],cwd=R,text=True,capture_output=True,check=True)
 rows=[]

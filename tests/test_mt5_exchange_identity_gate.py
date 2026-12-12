@@ -23,6 +23,7 @@ gate, on a different file, that can be opened by a deliberate owner decision.
 An account-identity denial is not supposed to depend on that staying closed.
 """
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
@@ -229,3 +230,40 @@ def test_an_unreadable_identity_at_send_is_refused(monkeypatch):
     with pytest.raises(Exception) as exc:
         broker._assert_account_policy_at_send()
     assert "POLICY" in str(exc.value).upper()
+
+
+def test_a_policy_refusal_blocks_cancel_modify_and_close(monkeypatch):
+    """A refused identity must stop every risk-reducing send, not just place_order."""
+    broker = _broker(login=999001, server="Some-Tradable-Server",
+                     mt5_login=999001, mt5_server="Some-Tradable-Server")
+    monkeypatch.setenv("QNA_TRADABLE_ACCOUNTS", "999001")
+    monkeypatch.delenv("QNA_ANALYSIS_ONLY_ACCOUNTS", raising=False)
+    monkeypatch.delenv("QNA_ANALYSIS_ONLY_SERVERS", raising=False)
+
+    def deny():
+        raise RuntimeError("ACCOUNT_POLICY_REFUSAL")
+
+    sent = []
+    monkeypatch.setattr(broker, "_assert_account_policy_at_send", deny)
+    monkeypatch.setattr(
+        "quant_nanggroe.exchange.mt5_broker.send_order_request",
+        lambda *args, **kwargs: sent.append((args, kwargs)),
+    )
+    broker._mt5.positions_get = lambda ticket: [
+        SimpleNamespace(ticket=ticket, symbol="EURUSD", sl=0.0, tp=0.0)
+    ]
+    assert _connect(broker) is True
+
+    with pytest.raises(Exception) as exc:
+        asyncio.run(broker.cancel_order("1"))
+    assert "POLICY" in str(exc.value).upper()
+
+    modified = asyncio.run(broker.modify_position(1, stop_loss=1.0, take_profit=2.0))
+    assert modified["success"] is False
+    assert "POLICY" in modified["error"].upper()
+
+    closed = asyncio.run(broker.close_position(1))
+    assert closed["success"] is False
+    assert "POLICY" in closed["error"].upper()
+
+    assert sent == []

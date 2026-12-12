@@ -15,9 +15,9 @@ class _FakeDisabler:
 
 
 def test_agentic_evolution_cycle_records_run_and_snapshots(monkeypatch, tmp_path):
+    from quant_nanggroe.engine.evolution import evolution_scheduler as es
     from quant_nanggroe.engine.evolution import performance_scanner as ps
     from quant_nanggroe.engine.evolution import strategy_disabler as sd
-    from quant_nanggroe.engine.evolution import evolution_scheduler as es
 
     journal = EvolutionJournal(tmp_path / "evolution.db")
     monkeypatch.setattr(EvolutionJournal, "broker_reconciled", property(lambda self: False))

@@ -1,5 +1,6 @@
 from pathlib import Path
-ROOT=Path(r"C:\qna_main")
+
+ROOT=Path(__file__).resolve().parents[3]
 
 def append_once(rel, marker, addition):
     p=ROOT/rel

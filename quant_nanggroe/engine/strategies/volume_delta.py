@@ -20,8 +20,8 @@ from quant_nanggroe.engine.strategies.base import (
     Strategy,
     StrategyParameters,
     StrategySignal,
-    coerce_parameters,
     StrategyType,
+    coerce_parameters,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
 

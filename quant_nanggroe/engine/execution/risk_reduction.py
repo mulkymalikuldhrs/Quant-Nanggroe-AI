@@ -1,6 +1,6 @@
 """Authoritative proof that an order reduces, not opens, risk.
 
-The rule lives in Rust (``rust/qna-reduction-py``); Python must not duplicate
+The rule lives in Rust (``C:/qna_rust/qna-reduction-py``); Python must not duplicate
 it. When the native module is unavailable this module returns ``False`` for
 every request: the caller's ``reduce_only`` flag is not evidence.
 """

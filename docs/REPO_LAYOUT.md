@@ -9,7 +9,7 @@
 | Directory | Files (git-tracked) | Purpose |
 |-----------|---------------------|---------|
 | `quant_nanggroe/` | 1015 | Main Python package — agents, engine, data, backtest, execution, research |
-| `dashboard/` | 295 | Next.js 14 dashboard (React, TypeScript) |
+| `dashboard/` | 295 | Next.js ^16.3.5 dashboard (React 19, TypeScript) |
 | `scripts/` | 173 | Operational scripts: verification, cleanup, import sweep, data collection |
 | `tests/` | 155 | Pytest suite: unit, integration, gate tests |
 | `docs/` | 150 | Documentation (mostly gitignored; 32 files whitelisted) |

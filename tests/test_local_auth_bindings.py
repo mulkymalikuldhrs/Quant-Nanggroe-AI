@@ -7,7 +7,6 @@ from types import SimpleNamespace
 
 import qna
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 

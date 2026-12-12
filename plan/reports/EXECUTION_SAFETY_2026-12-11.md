@@ -54,7 +54,16 @@ Verification run 2026-12-11: `2 passed`; related suites
 `test_broker_kill_switch_gate`, `test_config_auth_and_exit_exemptions`,
 `test_close_path_outcome`, `test_copytrade_account_controls`) `62 passed`.
 
-## 2. MT5 identity continuity — OPEN
+## 2. MT5 identity continuity — OPEN (closed 2026-12-12; text below preserved)
+
+**Update 2026-12-12:** the code now calls
+`_assert_account_policy_at_send()` at `cancel_order:813`,
+`modify_position:960`, and `close_position:1000` before every
+`send_order_request`; `_resolve_policy_identity` re-reads the live session and
+refuses unknown identity. A negative control was added in
+`tests/test_mt5_exchange_identity_gate.py::test_a_policy_refusal_blocks_cancel_modify_and_close`
+and the file passes 10/10. The paragraphs and line table below are the original
+2026-12-11 evidence and are retained, not deleted.
 
 `exchange/mt5_broker.py` `place_order` re-reads live login/server and calls
 `evaluate_account` per send. The risk-reducing sends do not:

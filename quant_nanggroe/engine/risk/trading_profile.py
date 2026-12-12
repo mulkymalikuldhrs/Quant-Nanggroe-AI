@@ -165,9 +165,11 @@ def symbol_hint(price: float) -> str:
     if price < 10:
         return "forex-like"
     return "mid-price"
-# >>> rust-anything: qna-trading-profile is on. `rust-anything disable ../../../rust/qna-trading-profile` removes this block.
+# >>> rust-anything: qna-trading-profile is on. `rust-anything disable C:/qna_rust/qna-trading-profile (QNA_RUST_ROOT)` removes this block.
 def _rust_anything_qna_trading_profile():
-    import importlib, os, sys
+    import importlib
+    import os
+    import sys
     mode = os.environ.get("RUST_ANYTHING_MODE")
     if mode == "old" or os.environ.get("RUST_ANYTHING_UNIT_QNA_TRADING_PROFILE") == "original":
         return

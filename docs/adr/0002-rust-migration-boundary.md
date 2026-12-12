@@ -11,11 +11,13 @@ date: 2026-12-10
 
 ## Context
 
-The Rust workspace has 20 member crates (`qna-domain`, `qna-config`,
-`qna-indicators`, `qna-risk-engine`, `qna-execution`, `qna-api`, …). Partial
-adoption exists: three PyO3 kernels are imported with silent fallback, a
-drawdown C-ABI is opt-in behind `QNA_RISK_BACKEND=rust`, and the axum front
-door proxies every request to Python. `qna-execution` and `qna-order-gateway`
+The Rust workspace has 23 member crates in the 2026-12-12 working tree
+(`qna-domain`, `qna-config`, `qna-indicators`, `qna-risk-engine`,
+`qna-execution`, `qna-api`, …, with `qna-control-parity` and `qna-risk-policy`
+uncommitted). Partial adoption exists: three PyO3 kernels are imported with
+silent fallback, a drawdown C-ABI is opt-in behind `QNA_RISK_BACKEND=rust`, and
+the axum front door serves two routes while proxying every other recorded path
+to Python. `qna-execution` and `qna-order-gateway`
 have no broker, persistence, or reconciliation and are not in the live order
 path. `AGENTS.md` forbids a
 blind Python-to-Rust rewrite and requires fixtures, benchmarks, parity, and
@@ -23,8 +25,9 @@ rollback before each unit ships.
 
 ## Decision
 
-Port exactly one unit at a time, leaf-first, with Python kept as the parity
-oracle.
+Port exactly one unit at a time, leaf-first. The comparison oracle is captured
+fixtures and expected outputs, not the live Python module; ADR-0010 supersedes
+Python-as-oracle while retaining the parity and rollback gates below.
 
 For every unit:
 

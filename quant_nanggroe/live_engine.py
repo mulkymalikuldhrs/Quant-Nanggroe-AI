@@ -46,11 +46,11 @@ from quant_nanggroe.engine.risk.constants import (
     TRAILING_STOP_PCT,
 )
 from quant_nanggroe.engine.risk.kill_switch import KillSwitch, configure_kill_switch_file
+from quant_nanggroe.engine.strategies.trend_follow import TrendFollow
+from quant_nanggroe.engine.strategies.tsmom import TSMOM
 from quant_nanggroe.engine_bridge import EnginePriceProvider, EngineRiskManager, StalePositionAnalyzer
 from quant_nanggroe.engine_production_bridge import create_production_engine
 from quant_nanggroe.notifier import format_error_message, format_heartbeat, send_telegram
-from quant_nanggroe.engine.strategies.trend_follow import TrendFollow
-from quant_nanggroe.engine.strategies.tsmom import TSMOM
 from quant_nanggroe.utils.process import pid_is_running
 
 logging.basicConfig(

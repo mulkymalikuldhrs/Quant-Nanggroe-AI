@@ -1,8 +1,8 @@
 # secret-scan-fixture-file: embeds synthetic tokens to test the scanner patch only
-from pathlib import Path
 import json
+from pathlib import Path
 
-ROOT=Path(r"C:\qna_main")
+ROOT=Path(__file__).resolve().parents[3]
 
 def mark_lines(rel, predicate, marker, file_marker=False):
     p=ROOT/rel

@@ -276,8 +276,9 @@ profit is in the first half of the sample.
 ### Realized book — ⚠ SUPERSEDED SNAPSHOT (2026-12-11)
 
 **The 723-row table below cannot be reproduced from any journal on disk.** The
-canonical `quant_nanggroe/data/qna_trade_journal.db` holds **146 rows** (10
-closed, 0 unresolved as of 2026-12-11); `data/qna_trade_journal.db` exists but
+canonical `quant_nanggroe/data/qna_trade_journal.db` holds **146 rows**, of
+which **24 are `outcome='unresolved'`** and **136 carry no exit evidence**
+(measured 2026-12-11 in `TRUTH.md`); `data/qna_trade_journal.db` exists but
 is a 0-byte file with no schema. The source of the 723-row snapshot is absent,
 and `scripts/measure_oos_evidence.py` still declares it reproducible — that
 declaration is unverified and must not be quoted as measurement. Keep the block
@@ -1392,7 +1393,7 @@ a benign default.
 | Measurement | Result | Command |
 |---|---|---|
 | Rust unit tests | 7 passed | `cargo test --manifest-path C:/qna_rust/qna-risk-core/Cargo.toml` |
-| Rust workspace | **20 members** (`app` + 19 `qna-*`); **165 authored test functions**; last recorded green **162 passed across 19 suites** (2026-12-10; `qna-reduction-py` has 0 tests); not rerun at < 6.0 GB free (ADR-0009) | `C:/qna_rust/Cargo.toml`, `C:/qna_rust/HANDOFF.md` |
+| Rust workspace | **23 members in the current tree** (`app` + 22 `qna-*`, including the uncommitted `qna-control-parity` and `qna-risk-policy`); no green workspace result is claimed because the tree has a second active writer and was not freshly compiled | `C:/qna_rust/Cargo.toml`, `C:/qna_rust` working tree |
 | Python↔Rust parity | 23 passed | `QNA_RISK_BACKEND=rust pytest tests/test_drawdown_rust_parity.py -q` |
 | Baseline check | OK | `scripts/r0_baseline.py --check` |
 | Microbenchmark | Python 2048.0 ns/update, Rust 4285.8 ns/update — **Rust 2.093× slower** | `scripts/bench_rust_risk.py --iterations 200000 --repeats 5` |

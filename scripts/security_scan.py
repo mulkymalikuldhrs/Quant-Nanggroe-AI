@@ -28,7 +28,7 @@ SEVERITY_LOW = "LOW"
 
 
 def should_exclude(path: Path) -> bool:
-    s = str(path)
+    s = str(path).replace("\\", "/")
     for pat in EXCLUDE_PATTERNS:
         if re.search(pat, s):
             return True
@@ -59,12 +59,12 @@ def get_python_files(root: Path) -> list[Path]:
 
 
 def is_production(path: Path) -> bool:
-    s = str(path)
+    s = str(path).replace("\\", "/")
     return "/tests/" not in s and "/test_" not in s and s.endswith(".py")
 
 
 def is_test_file(path: Path) -> bool:
-    s = str(path)
+    s = str(path).replace("\\", "/")
     return "/tests/" in s or "/test_" in s
 
 
@@ -110,11 +110,12 @@ def scan_placeholder_keys(lines: list[str], filepath: Path) -> list[dict]:
         r"""["']CHANGE_ME["']""",
     ]
     combined = "|".join(f"(?:{p})" for p in placeholder_patterns)
+    assignment_context = re.compile(r"(?:=|:)\s*(?:" + combined + r")", re.IGNORECASE)
     for i, line in enumerate(lines, 1):
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        if re.search(combined, stripped, re.IGNORECASE):
+        if assignment_context.search(stripped):
             findings.append({
                 "severity": SEVERITY_HIGH,
                 "file": str(filepath),

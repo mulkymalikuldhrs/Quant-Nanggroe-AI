@@ -1,5 +1,6 @@
-from pathlib import Path
 import json
+from pathlib import Path
+
 ROOT = Path(r"C:\qna_main")
 
 def edit(rel, pairs):

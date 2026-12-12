@@ -2,6 +2,26 @@
 
 # Changelog
 
+## 2026-12-12 — Weak-strategy walk-forward tuning campaign (research only)
+
+- **Harness:** `scripts/tune_walkforward_grid.py` selects on mean **train** Sharpe only, evaluates one parameter at a time (`0.5/0.8/1.2/2.0`), records every trial including losers, persists after every strategy atomically, supports `--append` with schema refusal, and fails closed when no cached OHLCV exists. Added `tests/test_tune_walkforward_grid.py` (5 passed).
+- **Campaign:** `results/tuning_grid_2026-12-12.json` (`qna.tuning_grid.v1`), 76 measured strategies and 872 trials. Of the 87 weak strategies, 10 expose no numeric parameter and two SMC strategies exceeded a 1,500 s per-strategy cap. Dataset `BTC-USD_1h.tradeable.csv` (17,317 rows, sha256 `9a2191f4…1bdbe`), `venue_provenance: UNVERIFIED`, `admission_eligible: false`.
+- **Disposition:** research only. The harness never writes strategy state, the lifecycle ledger, tuned parameters, or `data/trading_permission.json`; `capital_status` stays `NO-GO`, `promotion` stays `NONE`. The cohort was selected on `avg_test_sharpe` from the same folds the run reuses, and the fold score applies the final-bar direction to the whole window, so a positive test slice is a conditioned endpoint observation, not admission evidence.
+- **Rust plan:** `docs/adr/0010-rust-realisation-sequence.md` proposed; R6–R10 added to `plan/qna_plan.json` as blocked. R6 records the measured 6.2 GB free but the second writer's uncommitted `C:/qna_rust` tree.
+- **UI package:** `docs/uiux_redesign_2026-12-12/` gained the missing `README.md` (control → route mapping, fake/real boundary) and a read-only `AUDIT_AGAINST_BRIEF.md`; the audit phase changed no `dashboard/**` file. A follow-up closed the missing semantic tokens (`--color-warning/-info/-neutral`, chart roles) and added an opt-in `summary`/`dataTable` contract to `ChartCard`, used first by `/backtest`. Headless prototype check was not run because `.venv` lacks Playwright.
+
+## 2026-12-12 — Secret scan false negative fixed
+
+- **Fix:** `scripts/weekly_secret_scan.py` excluded any file whose **absolute** path contained a component from the exclude list (notably `target`), so a repository located under a `target` directory scanned 0 files and the weekly scan passed vacuously. Exclusions now apply to the path relative to the repo root, plus any `__pycache__` component in that relative path.
+- **Verified:** `tests/test_weekly_secret_scan.py` → 7 passed. Full suite before the fix: 3,650 passed / 5 failed / 13 skipped, all five failures in this file. The post-fix full re-run did not complete cleanly (runner timeout/threading dump, no summary), so the final full-suite number is still pending.
+
+## 2026-12-12 — Rust paper order route and portable front-door root
+
+- **New Rust-served route:** `POST /api/paper/trade` in `C:/qna_rust/app` builds a `StrategySignal`, runs it through `qna-runtime` (risk engine → idempotent order gateway → simulated broker → ledger), and returns the order outcome. It is hard-coded to `TradingMode::Paper` and `SimulatedBroker`; there is no code path that accepts a live mode or broker credentials. Replays with the same `idempotency_key` return the original order as `duplicate` and are not resent.
+- **Tests:** 13 tests in the `qna` crate, including HTTP contract tests for `200 filled`, `200 duplicate`, `403` risk denial, and `422` invalid side. Workspace total: 190 passed, 0 failed across 21 crates.
+- **Fix:** the Rust front door now locates the Python repository by walking up from the crate and by checking the sibling `qna_main`, instead of assuming a fixed `../..` layout. This was the reason a standalone run could not start the original service.
+- **Docs:** README measured block, Rust quick start, Rust coverage bullet, and a new paper-route section. No claim was changed to something not verified; capital remains NO-GO and the paper route cannot trade capital.
+
 ## 2026-12-11 — Rust workspace physically split into `qna_rust`
 
 - **The Rust tree is gone from this repository.** `rust/` (20 crates,
@@ -42,8 +62,9 @@
   (`logs/pytest_full_2026-12-11_r3.txt`), Rust 165 authored / 162 last measured
   across 19 suites (2026-12-10), dashboard 55 test files / 509 tests, API 211
   paths / 222 operations. `AGENTS.md` OOS/PBO wording matches the measured
-  payloads: schema v2 with `permission_entry`, no `trade_list`/DSR/PBO
-  measurement, and a PBO *producer* that has never stored a result.
+  payloads: schema v2 with `permission_entry`, `trade_list`, and
+  `deflated_sharpe_ratio`; no PBO measurement, and a PBO *producer* that has
+  never stored a result.
 - New evidence: `plan/reports/PIPELINE_COMPLETENESS_2026-12-11.md`,
   `plan/reports/STRATEGY_TUNING_2026-12-11.md`,
   `plan/reports/UI_REVIEW_2026-12-11.md`.

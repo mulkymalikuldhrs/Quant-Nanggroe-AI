@@ -31,6 +31,8 @@ quant_nanggroe/engine/regime/macro_regime.py  # deleted in 2026-11-13 safety wav
 1/388  # test result ratio, not a path
 exit_price/pnl/outcome/close_time  # column names, not a path
 try/except  # code pattern, not a path
+../..  # docs-relative parent reference in CHANGELOG, not a repo path
+--radius-xs/full  # design-token list in DESIGN_TOKENS.md, not a path
 symbol/side/entry/open_time  # column names, not a path
 github.com/erkamyaman/rust-anything  # URL, not a local path
 origin/master  # git ref, not a path

@@ -74,9 +74,11 @@ def calculate_atr_sl(
         "atr_period": atr_period,
         "atr_multiplier": atr_multiplier,
     }
-# >>> rust-anything: qna-atr-sl is on. `rust-anything disable ../../../rust/qna-atr-sl` removes this block.
+# >>> rust-anything: qna-atr-sl is on. `rust-anything disable C:/qna_rust/qna-atr-sl (QNA_RUST_ROOT)` removes this block.
 def _rust_anything_qna_atr_sl():
-    import importlib, os, sys
+    import importlib
+    import os
+    import sys
     mode = os.environ.get("RUST_ANYTHING_MODE")
     if mode == "old" or os.environ.get("RUST_ANYTHING_UNIT_QNA_ATR_SL") == "original":
         return

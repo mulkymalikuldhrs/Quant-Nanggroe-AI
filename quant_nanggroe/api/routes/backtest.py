@@ -120,8 +120,9 @@ def _monte_carlo_summary(
             reason=f"needs at least {_MC_MIN_TRADES} priced trades, found {len(pnls)}",
         )
 
-    from quant_nanggroe.engine.backtest.monte_carlo import MonteCarloSimulator
     import pandas as pd
+
+    from quant_nanggroe.engine.backtest.monte_carlo import MonteCarloSimulator
 
     returns = [p / initial_capital for p in pnls]
     simulator = MonteCarloSimulator(

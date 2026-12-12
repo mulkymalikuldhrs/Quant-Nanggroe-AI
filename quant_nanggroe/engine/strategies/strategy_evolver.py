@@ -66,6 +66,47 @@ class StrategyEvolver:
 
     # ── Public API ────────────────────────────────────────────────
 
+    def propose_mutation(
+        self, strategy_name: str, baseline_params: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Perturb exactly one numeric baseline parameter.
+
+        The weekly self-improvement gate needs a real mutator; without one it
+        refused every TUNE as ``INSUFFICIENT_DATA``. A mutation changes one
+        parameter at a time so the walk-forward comparison attributes the
+        result to that change rather than to a bundle of edits.
+
+        Raises ``ValueError`` when the baseline carries no numeric parameter:
+        a tune that cannot name what it changes is not a tune.
+        """
+        import os
+        import random
+
+        numeric = {
+            key: value
+            for key, value in baseline_params.items()
+            if isinstance(value, (int, float)) and not isinstance(value, bool)
+        }
+        if not numeric:
+            raise ValueError(
+                f"{strategy_name} exposes no numeric parameter to mutate"
+            )
+
+        seed = os.environ.get("QNA_EVOLVE_SEED")
+        rng = random.Random(int(seed) if seed else time.time_ns())
+        key = rng.choice(sorted(numeric))
+        current = numeric[key]
+        factor = rng.choice((0.8, 0.9, 1.1, 1.2))
+
+        if isinstance(current, int):
+            proposed = max(1, int(round(current * factor)))
+            if proposed == current:
+                proposed = current + 1 if factor >= 1 else max(1, current - 1)
+        else:
+            proposed = float(current) * factor
+
+        return {**baseline_params, key: proposed}
+
     def evaluate(
         self,
         strategy_name: str,
