@@ -55,11 +55,13 @@ jobs:
         run: ruff check .
 
       - name: Mypy (debt ratchet)
-        # `mypy --strict` has never passed on quant_nanggroe/ (5,956 errors at
-        # the 2026-12-12 baseline). Blocking on the absolute count hid pytest
-        # behind it on every run. The ratchet fails only when the count grows;
-        # pay debt down and lock it in with:
-        #   python scripts/check_mypy_baseline.py --update
+        # `mypy --strict` has never passed on quant_nanggroe/ (5,964 errors at
+        # the 2026-12-12 CI baseline). Blocking on the absolute count hid pytest
+        # behind it on every run. The count depends on installed dependency
+        # stubs, so it is measured only on the Linux lane; pytest still runs on
+        # both. The ratchet fails only when the count grows; pay debt down and
+        # lock it in with: python scripts/check_mypy_baseline.py --update
+        if: runner.os == 'Linux'
         run: python scripts/check_mypy_baseline.py
 
       - name: Gitleaks secrets scan
