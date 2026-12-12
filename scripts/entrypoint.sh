@@ -26,6 +26,10 @@ echo "╚═══════════════════════�
 echo "📦 Running database migrations..."
 # Run through the interpreter so relocated venvs (builder → runtime copy)
 # still work: entry-point script shebangs keep the builder path.
+# data/ is gitignored and therefore absent from the image; SQLite's default URL
+# (sqlite:///data/agentic.db) cannot create the directory itself, and alembic
+# failed in CI with "unable to open database file" before this line existed.
+mkdir -p data
 python -m alembic upgrade head
 
 if [ $? -eq 0 ]; then

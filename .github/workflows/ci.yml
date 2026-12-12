@@ -32,7 +32,11 @@ jobs:
         # is restating a stale number again. Fails the build rather than
         # letting the drift ship. Regenerate locally with:
         #   python scripts/verify_truth.py
-        run: python scripts/verify_truth.py --check
+        # CI compares only what a clean checkout can reproduce: runtime journals,
+        # gitignored state and untracked docs live in working-tree blocks that a
+        # fresh clone does not have, so --head-only strips them (and does not
+        # demand local P&L).
+        run: python scripts/verify_truth.py --check --head-only
       - name: Import integrity
         # Catches modules that raise ImportError because they reference a name
         # their own package does not define -- engine/trading_loop.py imported

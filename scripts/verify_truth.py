@@ -79,6 +79,33 @@ BANNER_MARKER = "SUPERSEDED — the figures in this document"
 #    doc that quotes them as a reference point. Independently swept.
 FABRICATED_PNL_MARKER = "723 trades, 498 closed, net +197.69, PF 1.071"
 
+# Blocks whose values come from the WORKING TREE (runtime journals, gitignored
+# state files, untracked docs, the local .env) rather than from the commit.
+# CI checks what a clean checkout can reproduce (--head-only strips these), so
+# a developer's live journal cannot fail or falsely verify the gate. The blocks
+# stay in the committed file because that local measurement is the point of
+# those sections.
+LOCAL_BLOCK_START = "<!-- truth:local:start -->"
+LOCAL_BLOCK_END = "<!-- truth:local:end -->"
+
+
+def _local_block(lines: list[str]) -> list[str]:
+    return [LOCAL_BLOCK_START, *lines, LOCAL_BLOCK_END]
+
+
+_LOCAL_RE = re.compile(
+    re.escape(LOCAL_BLOCK_START) + r".*?" + re.escape(LOCAL_BLOCK_END),
+    re.DOTALL,
+)
+
+
+def strip_local_blocks(text: str) -> str:
+    """Remove working-tree-derived blocks before comparing against HEAD state."""
+    return "\n".join(
+        line for line in _LOCAL_RE.sub("", text).splitlines()
+        if line.strip()
+    )
+
 
 def _is_excluded(path: pathlib.PurePath) -> bool:
     parts = set(path.parts)
@@ -133,14 +160,55 @@ def _git(*args: str) -> str:
         return ""
 
 
+_TRACKED_CACHE: list[str] | None | bool = False
+
+
+def _tracked_rel_paths() -> list[str] | None:
+    """Repo-relative POSIX paths tracked at HEAD, or ``None`` without git.
+
+    TRUTH.md claims to be HEAD-derived, but every counter used to walk the
+    working tree. Untracked scratch copies, ignored docs and local runtime
+    files then changed the numbers between a developer checkout and CI, so
+    the ``--check`` gate failed for state that was never committed. Counting
+    tracked paths makes the head-only part of the file reproducible from the
+    commit alone.
+    """
+    global _TRACKED_CACHE
+    if _TRACKED_CACHE is not False:
+        return _TRACKED_CACHE  # type: ignore[return-value]
+    try:
+        out = subprocess.run(
+            ["git", "ls-files", "-z"], cwd=ROOT,
+            capture_output=True, timeout=120,
+        )
+        raw = out.stdout.decode("utf-8", errors="replace")
+        paths = [p.replace("\\", "/") for p in raw.split("\0") if p]
+        _TRACKED_CACHE = paths or None
+    except Exception:  # noqa: BLE001
+        _TRACKED_CACHE = None
+    return _TRACKED_CACHE
+
+
 def count_python() -> tuple[int, list[str]]:
-    """Live .py files and any that fail to parse."""
+    """Live .py files and any that fail to parse (tracked files only)."""
     files: list[pathlib.Path] = []
-    for p in ROOT.rglob("*.py"):
-        rel = p.relative_to(ROOT)
-        if _is_excluded(rel):
-            continue
-        files.append(p)
+    tracked = _tracked_rel_paths()
+    if tracked is None:
+        for p in ROOT.rglob("*.py"):
+            rel = p.relative_to(ROOT)
+            if _is_excluded(rel):
+                continue
+            files.append(p)
+    else:
+        for rel_s in tracked:
+            if not rel_s.endswith(".py"):
+                continue
+            rel = pathlib.PurePosixPath(rel_s)
+            if _is_excluded(rel):
+                continue
+            p = ROOT / rel_s
+            if p.exists():
+                files.append(p)
 
     failures: list[str] = []
     for p in files:
@@ -273,16 +341,24 @@ def _count_file_decorators_ast(path: pathlib.Path,
 def count_register_ast(subdir: str,
                        respect_exclusions: bool = True,
                        decorator: str = "StrategyRegistry.register") -> tuple[int, int]:
-    """(registry registrations, files containing them) via AST."""
+    """(registry registrations, files containing them) via AST, tracked files."""
     hits = files = 0
     base = ROOT / subdir
     if not base.exists():
         return 0, 0
-    for p in base.rglob("*.py"):
-        rel = p.relative_to(ROOT)
+    prefix = subdir.replace("\\", "/").rstrip("/") + "/"
+    tracked = _tracked_rel_paths()
+    if tracked is None:
+        candidates = [p.relative_to(ROOT) for p in base.rglob("*.py")]
+    else:
+        candidates = [
+            pathlib.PurePosixPath(rel_s) for rel_s in tracked
+            if rel_s.startswith(prefix) and rel_s.endswith(".py")
+        ]
+    for rel in candidates:
         if respect_exclusions and _is_excluded(rel):
             continue
-        n = _count_file_decorators_ast(p, decorator)
+        n = _count_file_decorators_ast(ROOT / rel, decorator)
         if n is None:
             continue
         if n:
@@ -331,6 +407,16 @@ def count_glob(subdir: str, pattern: str,
     if not base.exists():
         return 0
     skip = skip_names or set()
+    prefix = subdir.replace("\\", "/").rstrip("/") + "/"
+    tracked = _tracked_rel_paths()
+    if tracked is not None:
+        return sum(
+            1 for rel_s in tracked
+            if rel_s.startswith(prefix)
+            and pathlib.PurePosixPath(rel_s).match(pattern)
+            and pathlib.PurePosixPath(rel_s).name not in skip
+            and not _is_excluded(pathlib.PurePosixPath(rel_s))
+        )
     n = 0
     for p in base.rglob(pattern):
         if p.name in skip:
@@ -914,28 +1000,28 @@ def render(t: dict) -> str:
         "",
         "## Capital verdict",
         "",
-        f"- Trading permission map: **{t['permission']['verdict']}** "
-        f"(`{t['permission']['map_path']}`, "
-        f"{t['permission']['allowed_strategies']} strategies admitted).",
-        f"- Kill switch: **{k['status']}** (level `{k['level']}`, "
-        f"reason `{k['reason']}`).",
-        f"- MT5 account identity: **{'UNRESOLVED' if not t['account']['identity_resolved'] else 'resolved'}** "
-        f"(`.env` login is {t['account']['env_login']} — the credential itself is "
-        "never printed; live terminal has been reported under a different number).",
-        "",
-        (
-            "**No validated edge exists. Real capital is NO-GO, enforced in code, "
-            "not by policy.**"
-            if int(t["permission"].get("allowed_strategies", 0) or 0) == 0
-            else "**Admitted strategies exist, but live capital still requires account "
-            "identity and v2 evidence; real capital remains NO-GO until those pass.**"
-        ),
+        *_local_block([
+            f"- Trading permission map: **{t['permission']['verdict']}** "
+            f"(`{t['permission']['map_path']}`, "
+            f"{t['permission']['allowed_strategies']} strategies admitted).",
+            f"- Kill switch: **{k['status']}** (level `{k['level']}`, "
+            f"reason `{k['reason']}`).",
+            f"- MT5 account identity: **{'UNRESOLVED' if not t['account']['identity_resolved'] else 'resolved'}** "
+            f"(`.env` login is {t['account']['env_login']} — the credential itself is "
+            "never printed; live terminal has been reported under a different number).",
+            "",
+            (
+                "**No validated edge exists. Real capital is NO-GO, enforced in code, "
+                "not by policy.**"
+                if int(t["permission"].get("allowed_strategies", 0) or 0) == 0
+                else "**Admitted strategies exist, but live capital still requires account "
+                "identity and v2 evidence; real capital remains NO-GO until those pass.**"
+            ),
+        ]),
         "",
         "## PnL",
         "",
-    ]
-    out += _verdict_lines(t)
-    out += [
+        *_local_block(_verdict_lines(t)),
         "",
         "## Code",
         "",
@@ -962,47 +1048,52 @@ def render(t: dict) -> str:
         # let a reader take a stale number for current state, which is how
         # "ahead 147" survived a push that left it at 0. Say so at the point
         # of use rather than only in the source comment.
-        f"- `{t['git']['branch']}` vs its upstream: ahead "
-        f"**{t['git']['ahead_origin_master']}**, "
-        f"behind **{t['git']['behind_origin_master']}** "
-        f"— **snapshot at generation, not live.** Excluded from the staleness "
-        f"check because the commit that regenerates this file increments it. "
-        f"Run `git rev-list --left-right --count "
-        f"{t['git']['branch']}...@{{upstream}}` for "
-        f"the current value.",
+        *_local_block([
+            f"- `{t['git']['branch']}` vs its upstream: ahead "
+            f"**{t['git']['ahead_origin_master']}**, "
+            f"behind **{t['git']['behind_origin_master']}** "
+            f"— **snapshot at generation, not live.** Excluded from the staleness "
+            f"check because the commit that regenerates this file increments it. "
+            f"Run `git rev-list --left-right --count "
+            f"{t['git']['branch']}...@{{upstream}}` for "
+            f"the current value.",
+        ]),
         "",
         "## Docs",
         "",
-        f"- `*.md` on disk (live tree): **{t['docs']['live_md_files']}**",
-        f"- Tracked by git: **{v['tracked']}** · "
-        f"**not visible to git: {v['not_visible_to_git']}**",
-        f"- `docs/`: {v['docs_on_disk']} on disk, "
-        f"{v['docs_committable']} committable (git check-ignore). `.gitignore` sets `docs/*` and "
-        f"carries {v['docs_whitelisted']} `!docs/` allow-patterns"
-        + ("; a local-only `.git/info/exclude` also lists `/docs`"
-           if v["docs_exclude_mentions"] else
-           "; `.git/info/exclude` does not list `/docs`") +
-        f". **{v['docs_uncommittable']} docs under `docs/` cannot be "
-        "committed, reviewed, or restored from history.**",
-        f"- Files quoting the fabricated P&L as a reference point: "
-        f"**{t['docs']['files_with_fabricated_pnl']}**",
-        f"- Files carrying the `SUPERSEDED` banner (superseded by this file, "
-        f"still on disk and still quotable): "
-        f"**{t['docs']['files_with_stale_banner']}**",
-        "",
-        f"The injected `Doc status` banner now appears on "
-        f"**{t['docs']['injected_banner_files']}** files — the sweep replaced "
-        "it everywhere. The count above is the remaining superseded backlog, "
-        "not the injected banner: those two were the same number until the "
-        "detector was pointed at the string actually on disk.",
+        *_local_block([
+            f"- `*.md` on disk (live tree): **{t['docs']['live_md_files']}**",
+            f"- Tracked by git: **{v['tracked']}** · "
+            f"**not visible to git: {v['not_visible_to_git']}**",
+            f"- `docs/`: {v['docs_on_disk']} on disk, "
+            f"{v['docs_committable']} committable (git check-ignore). `.gitignore` sets `docs/*` and "
+            f"carries {v['docs_whitelisted']} `!docs/` allow-patterns"
+            + ("; a local-only `.git/info/exclude` also lists `/docs`"
+               if v["docs_exclude_mentions"] else
+               "; `.git/info/exclude` does not list `/docs`") +
+            f". **{v['docs_uncommittable']} docs under `docs/` cannot be "
+            "committed, reviewed, or restored from history.**",
+            f"- Files quoting the fabricated P&L as a reference point: "
+            f"**{t['docs']['files_with_fabricated_pnl']}**",
+            f"- Files carrying the `SUPERSEDED` banner (superseded by this file, "
+            f"still on disk and still quotable): "
+            f"**{t['docs']['files_with_stale_banner']}**",
+            "",
+            f"The injected `Doc status` banner now appears on "
+            f"**{t['docs']['injected_banner_files']}** files — the sweep replaced "
+            "it everywhere. The count above is the remaining superseded backlog, "
+            "not the injected banner: those two were the same number until the "
+            "detector was pointed at the string actually on disk.",
+        ]),
         "",
     ]
     stale = t["docs"]["fabricated_pnl_files"] or t["docs"]["stale_banner_files"]
     if stale:
-        out.append("Superseded by this file. Full list:")
-        out.append("")
-        for f in stale:
-            out.append(f"- `{f}`")
+        out += _local_block([
+            "Superseded by this file. Full list:",
+            "",
+            *[f"- `{f}`" for f in stale],
+        ])
         out.append("")
     return "\n".join(out)
 
@@ -1152,6 +1243,9 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true",
                     help="exit 1 if TRUTH.md on disk differs from measurement")
+    ap.add_argument("--head-only", action="store_true",
+                    help="with --check: compare only facts reproducible from a "
+                         "clean checkout (strip working-tree blocks, skip P&L)")
     ap.add_argument("--no-write", action="store_true", help="print, do not write")
     ap.add_argument("--sweep-banners", action="store_true",
                     help="replace fabricated 'Doc status' banners with TRUTH.md pointers")
@@ -1183,7 +1277,10 @@ def main() -> int:
         # The staleness compare and the P&L compare are separate gates. A
         # stale TRUTH.md is a regeneration chore; a P&L figure that
         # disagrees with the journal is a lie, and is reported as such.
-        pnl_failures = check_reported_pnl(t, on_disk)
+        # CI runs with --head-only: a clean checkout has no journal and no
+        # gitignored runtime state, so the local blocks are not comparable
+        # there and the P&L gate is skipped rather than failed on absence.
+        pnl_failures = [] if args.head_only else check_reported_pnl(t, on_disk)
         # The generation stamp changes every run and the ahead/behind counters
         # change on every commit (including the one that regenerates this
         # file), so neither can participate in the staleness compare. Every
@@ -1195,7 +1292,11 @@ def main() -> int:
         strip = lambda s: "\n".join(  # noqa: E731
             l for l in s.splitlines()
             if not l.startswith(volatile) and not volatile_re.match(l))
-        stale = strip(on_disk) != strip(body)
+        disk_cmp, body_cmp = strip(on_disk), strip(body)
+        if args.head_only:
+            disk_cmp = strip_local_blocks(disk_cmp)
+            body_cmp = strip_local_blocks(body_cmp)
+        stale = disk_cmp != body_cmp
         if pnl_failures or stale:
             if pnl_failures:
                 print("TRUTH.md P&L DISAGREES WITH THE JOURNAL —")

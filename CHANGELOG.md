@@ -2,13 +2,20 @@
 
 # Changelog
 
+## 2026-12-12 — Truth gate made CI-reproducible; container data dir fixed
+
+- **Truth gate:** `scripts/verify_truth.py` now counts only git-tracked files for code/registry/surface figures (untracked scratch copies and ignored runtime files no longer shift them), and marks working-tree-derived blocks (`<!-- truth:local:start/end -->`: capital verdict, P&L, git ahead/behind, docs visibility) as local. New `--check --head-only` strips those blocks and skips the journal P&L compare, so a clean checkout can verify the commit-reproducible facts it actually has. CI uses that mode; local `--check` still validates the full working-tree measurement including P&L.
+- **Verified:** clean-checkout worktree at HEAD → `--check --head-only` passes; full `--check` there still fails on the absent journal (the condition the flag exists for). `tests/test_verify_truth.py` + instrumentation: 26 passed, 1 skipped.
+- **Image build:** `scripts/entrypoint.sh` creates `data/` before `alembic upgrade head`; the default SQLite URL (`sqlite:///data/agentic.db`) could not create the directory itself, which was the CI `unable to open database file` failure since `data/` is gitignored and absent from the image.
+- **Strategy refactor (concurrent writer):** `dhaher_system.py` detection helpers (`order block`, `FVG`, `BOS`, `liquidity grab`) vectorized with shift/rolling equivalents; `tests/test_dhaher_lookahead.py` 4 passed, no lookahead introduced.
+
 ## 2026-12-12 — Weak-strategy walk-forward tuning campaign (research only)
 
 - **Harness:** `scripts/tune_walkforward_grid.py` selects on mean **train** Sharpe only, evaluates one parameter at a time (`0.5/0.8/1.2/2.0`), records every trial including losers, persists after every strategy atomically, supports `--append` with schema refusal, and fails closed when no cached OHLCV exists. Added `tests/test_tune_walkforward_grid.py` (5 passed).
 - **Campaign:** `results/tuning_grid_2026-12-12.json` (`qna.tuning_grid.v1`), 76 measured strategies and 872 trials. Of the 87 weak strategies, 10 expose no numeric parameter and two SMC strategies exceeded a 1,500 s per-strategy cap. Dataset `BTC-USD_1h.tradeable.csv` (17,317 rows, sha256 `9a2191f4…1bdbe`), `venue_provenance: UNVERIFIED`, `admission_eligible: false`.
 - **Disposition:** research only. The harness never writes strategy state, the lifecycle ledger, tuned parameters, or `data/trading_permission.json`; `capital_status` stays `NO-GO`, `promotion` stays `NONE`. The cohort was selected on `avg_test_sharpe` from the same folds the run reuses, and the fold score applies the final-bar direction to the whole window, so a positive test slice is a conditioned endpoint observation, not admission evidence.
 - **Rust plan:** `docs/adr/0010-rust-realisation-sequence.md` proposed; R6–R10 added to `plan/qna_plan.json` as blocked. R6 records the measured 6.2 GB free but the second writer's uncommitted `C:/qna_rust` tree.
-- **UI package:** `docs/uiux_redesign_2026-12-12/` gained the missing `README.md` (control → route mapping, fake/real boundary) and a read-only `AUDIT_AGAINST_BRIEF.md`; the audit phase changed no `dashboard/**` file. A follow-up closed the missing semantic tokens (`--color-warning/-info/-neutral`, chart roles) and added an opt-in `summary`/`dataTable` contract to `ChartCard`, used first by `/backtest`. Headless prototype check was not run because `.venv` lacks Playwright.
+- **UI package:** `docs/uiux_redesign_2026-12-12/` gained the missing `README.md` (control → route mapping, fake/real boundary) and a read-only `AUDIT_AGAINST_BRIEF.md`; the audit phase changed no `dashboard/**` file. A follow-up closed the missing semantic tokens (`--color-warning`, `--color-info`, `--color-neutral`, chart roles) and added an opt-in `summary`/`dataTable` contract to `ChartCard`, used first by `/backtest`. Headless prototype check was not run because `.venv` lacks Playwright.
 
 ## 2026-12-12 — Secret scan false negative fixed
 
