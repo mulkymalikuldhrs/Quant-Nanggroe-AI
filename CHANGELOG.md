@@ -9,6 +9,7 @@
 - **CTO Watch rewritten read-only:** the old workflow ran `sed` across the repo to rename the actual GitHub account string, committed on a detached `refs/pull/*/merge` checkout, and failed with `fatal: You are not currently on a branch` (exit 128). It no longer modifies files, commits, or pushes; it reports required files, overclaim phrases, and empty non-`__init__.py` files as warnings and stays green. Removed the push/delete/create triggers that duplicated it on every branch event.
 - **Vercel is not reproducible from the repo:** `dashboard` `next build` succeeds locally (46 routes, exit 0), so the failing Vercel status is project/token-side, not a build error. pullfrog still fails on billing. Neither is caused by this branch.
 - **Verified:** mypy ratchet exit 0 (`PASS: no new type errors`); ruff clean on changed files; both workflow YAML files parse; full Python suite + coverage exit 0.
+- **Fresh-clone scan:** the quality checkout now fetches full history (`fetch-depth: 0`); Gitleaks diffs the pushed range against its base commit, which a depth-1 clone of this squashed branch could not resolve (`fatal: ambiguous argument`).
 
 ## 2026-12-12 — SMC strategies vectorized with signal equality; kmeans made deterministic
 

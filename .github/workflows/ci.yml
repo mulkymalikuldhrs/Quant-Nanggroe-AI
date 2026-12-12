@@ -17,6 +17,11 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Gitleaks diffs the push range (before^..after). A depth-1 clone
+          # cannot resolve the base commit on this squashed branch, so the
+          # scan failed with "ambiguous argument" before reading any file.
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
