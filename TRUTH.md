@@ -2,7 +2,7 @@
 
 **Generated file. Do not hand-edit.** Regenerate with `python scripts/verify_truth.py`; CI runs it with `--check`.
 
-Generated: **2026-12-12 04:47 UTC** · HEAD-derived, not doc-derived.
+Generated: **2026-12-12 07:40 UTC** · HEAD-derived, not doc-derived.
 
 Every other `*.md` in this repo is hearsay. This file is measured.
 
@@ -35,7 +35,7 @@ Every other `*.md` in this repo is hearsay. This file is measured.
 
 ## Code
 
-- Live `.py` (excludes archive/, docs/_attic/, node_modules, venv): **1557**
+- Live `.py` (excludes archive/, docs/_attic/, node_modules, venv): **1558**
 - Parse failures: **0**
 - `@StrategyRegistry.register` decorators: **116** across **114** files (LIVE only)
 - Archived strategies under `engine/strategies/archive/`: **57** decorators across **57** files — **not live, not counted above**
@@ -47,14 +47,14 @@ Every other `*.md` in this repo is hearsay. This file is measured.
 ## Git
 
 <!-- truth:local:start -->
-- `reconstruct_rust` vs its upstream: ahead **4**, behind **0** — **snapshot at generation, not live.** Excluded from the staleness check because the commit that regenerates this file increments it. Run `git rev-list --left-right --count reconstruct_rust...@{upstream}` for the current value.
+- `reconstruct_rust` vs its upstream: ahead **0**, behind **0** — **snapshot at generation, not live.** Excluded from the staleness check because the commit that regenerates this file increments it. Run `git rev-list --left-right --count reconstruct_rust...@{upstream}` for the current value.
 <!-- truth:local:end -->
 
 ## Docs
 
 <!-- truth:local:start -->
 - `*.md` on disk (live tree): **0**
-- Tracked by git: **644** · **not visible to git: 141**
+- Tracked by git: **645** · **not visible to git: 140**
 - `docs/`: 65 on disk, 64 committable (git check-ignore). `.gitignore` sets `docs/*` and carries 47 `!docs/` allow-patterns; `.git/info/exclude` does not list `/docs`. **1 docs under `docs/` cannot be committed, reviewed, or restored from history.**
 - Files quoting the fabricated P&L as a reference point: **0**
 - Files carrying the `SUPERSEDED` banner (superseded by this file, still on disk and still quotable): **1**
