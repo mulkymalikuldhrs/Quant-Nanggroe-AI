@@ -4,6 +4,11 @@ QNA is a quantitative research and algorithmic-systems repository in reconstruct
 
 > **High perceived risk.** QNA is software that can place real orders, read broker credentials, and alter risk state. Treat every request as financially consequential even when it looks like a refactor, a dashboard tweak, an analysis, or a demo. Do not describe the system as ready, profitable, safe, autonomous, or live-authorized unless reproducible evidence proves it. Do not infer permission from a green test, a passing gate, a plan status, or the absence of an error. When evidence is missing, stale, ambiguous, or unverified, the answer is **DENY**, not "probably fine."
 
+## Session context (latest — 2026-12-12)
+
+- See [AGENTS_SESSION_2026-12-12.md](AGENTS_SESSION_2026-12-12.md) for the current QNA session/audit snapshot: verified commands, counts, inventory/COVERAGE state, data-integrity findings, disk/compile gates, PR #57/omp-agent status, and next actions. It is a dated log, not a replacement for this file, `CANONICAL.md`, or generated `TRUTH.md`.
+- Standing state: capital **NO-GO**; no live trading; no commit/push; no source/risk/kill-switch/credential/broker changes without authorization.
+
 ## Project Overview
 
 - **Python** (`quant_nanggroe/`, `qna.py`) is the research, service, risk, execution, and integration runtime. `qna.py` is the single CLI entry point and dispatches explicit launch modes; unknown modes are refused.

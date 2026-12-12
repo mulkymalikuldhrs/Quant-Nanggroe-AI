@@ -2,7 +2,7 @@
 
 **Generated file. Do not hand-edit.** Regenerate with `python scripts/verify_truth.py`; CI runs it with `--check`.
 
-Generated: **2026-12-12 04:06 UTC** · HEAD-derived, not doc-derived.
+Generated: **2026-12-12 04:47 UTC** · HEAD-derived, not doc-derived.
 
 Every other `*.md` in this repo is hearsay. This file is measured.
 
@@ -47,7 +47,7 @@ Every other `*.md` in this repo is hearsay. This file is measured.
 ## Git
 
 <!-- truth:local:start -->
-- `reconstruct_rust` vs its upstream: ahead **2**, behind **0** — **snapshot at generation, not live.** Excluded from the staleness check because the commit that regenerates this file increments it. Run `git rev-list --left-right --count reconstruct_rust...@{upstream}` for the current value.
+- `reconstruct_rust` vs its upstream: ahead **4**, behind **0** — **snapshot at generation, not live.** Excluded from the staleness check because the commit that regenerates this file increments it. Run `git rev-list --left-right --count reconstruct_rust...@{upstream}` for the current value.
 <!-- truth:local:end -->
 
 ## Docs

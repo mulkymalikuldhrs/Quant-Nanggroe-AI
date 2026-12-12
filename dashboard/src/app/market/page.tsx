@@ -551,8 +551,8 @@ function MarketContent() {
                   <ComposedChart data={chartData}>
                     <defs>
                       <linearGradient id="marketGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
-                        <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
+                        <stop offset="5%" stopColor="var(--color-chart-primary)" stopOpacity={0.3} />
+                        <stop offset="95%" stopColor="var(--color-chart-primary)" stopOpacity={0} />
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
@@ -561,7 +561,7 @@ function MarketContent() {
                     <YAxis yAxisId="vol" axisLine={false} tickLine={false} tick={false} orientation="right" domain={[0, "auto"]} />
                     <RechartsTooltip contentStyle={{ backgroundColor: "rgba(10,10,26,0.95)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "8px", fontSize: "12px" }} />
                     <Bar yAxisId="vol" dataKey="volume" fill="rgba(59,130,246,0.15)" radius={[2, 2, 0, 0]} />
-                    <Area yAxisId="price" type="monotone" dataKey="close" stroke="#3b82f6" fill="url(#marketGrad)" strokeWidth={2} />
+                    <Area yAxisId="price" type="monotone" dataKey="close" stroke="var(--color-chart-primary)" fill="url(#marketGrad)" strokeWidth={2} />
                     <Line yAxisId="price" type="monotone" dataKey="high" stroke="rgba(16,185,129,0.3)" strokeWidth={0.5} dot={false} strokeDasharray="3,3" />
                     <Line yAxisId="price" type="monotone" dataKey="low" stroke="rgba(239,68,68,0.3)" strokeWidth={0.5} dot={false} strokeDasharray="3,3" />
                   </ComposedChart>
@@ -690,7 +690,7 @@ function MarketContent() {
                     )}
                     <defs>
                       <linearGradient id="fearGreedGrad" x1="0" y1="0" x2="1" y2="0">
-                        <stop offset="0%" stopColor="#ef4444" /><stop offset="50%" stopColor="#f59e0b" /><stop offset="100%" stopColor="#10b981" />
+                        <stop offset="0%" stopColor="var(--color-loss)" /><stop offset="50%" stopColor="var(--color-warning)" /><stop offset="100%" stopColor="var(--color-profit)" />
                       </linearGradient>
                     </defs>
                   </svg>

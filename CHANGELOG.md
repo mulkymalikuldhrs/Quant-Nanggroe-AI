@@ -2,14 +2,23 @@
 
 # Changelog
 
+## 2026-12-12 — CI audit: tests unblocked; CTO Watch made read-only
+
+- **Dead gates removed as blockers, not deleted:** `mypy --strict` has failed on every run in this repository's history (5,956 errors across the tree at the recorded baseline), and it ran before pytest, so the test suite was skipped on every CI run since the pipeline was written. New `scripts/check_mypy_baseline.py` records `.github/mypy-baseline.json` (`5,956` errors, mypy `2.4.1`, pinned in `pyproject.toml`, `--platform linux` for runner parity) and fails only when the count grows; pay debt down and re-lock with `--update`.
+- **Coverage floor re-based, not removed:** pytest now gates at **41%** (measured `42.26%` locally, 3,896 passed / 13 skipped / 0 failed in 1,146.89 s) instead of the never-met 60%. Reductions below the recorded level still fail.
+- **CTO Watch rewritten read-only:** the old workflow ran `sed` across the repo to rename the actual GitHub account string, committed on a detached `refs/pull/*/merge` checkout, and failed with `fatal: You are not currently on a branch` (exit 128). It no longer modifies files, commits, or pushes; it reports required files, overclaim phrases, and empty non-`__init__.py` files as warnings and stays green. Removed the push/delete/create triggers that duplicated it on every branch event.
+- **Vercel is not reproducible from the repo:** `dashboard` `next build` succeeds locally (46 routes, exit 0), so the failing Vercel status is project/token-side, not a build error. pullfrog still fails on billing. Neither is caused by this branch.
+- **Verified:** mypy ratchet exit 0 (`PASS: no new type errors`); ruff clean on changed files; both workflow YAML files parse; full Python suite + coverage exit 0.
+
 ## 2026-12-12 — SMC strategies vectorized with signal equality; kmeans made deterministic
 
 - **Vectorized:** `tradebobby_smc_scanner.py` now computes all six detectors (`swing_highs_lows`, order blocks, FVG, BOS/CHoCH, liquidity sweeps, premium/discount) and the confluence score with shift/rolling/mask operations; no per-bar `.iloc` loop remains in it or `dhaher_system.py`.
 - **Equality:** on `data/cached_ohlcv/BTC-USD_1h.tradeable.csv` (17,317 bars, sha256 `9a2191f4…1bdbe`) every signal column matched the pre-edit pickle exactly — zero differing rows, identical NaN patterns, maximum absolute difference 0.0 for all price/strength columns. Runtime fell from 285.1 s to 0.31 s (`tradebobby_smc`) and from 125.9 s to 0.14 s (`dhaher_system`).
 - **Tests:** `tests/test_samebar_lookahead.py` + `tests/test_dhaher_lookahead.py` → 18 passed. The sweep-tolerance control now accepts a shifted rolling mean and still rejects a whole-column or centered mean. `tests/test_smc_signal_frozen_expectations.py` pins 21 literal event/level values captured before the rewrite (file sha256 asserted), so changed attribution fails.
+- **Full suite:** post-fix rerun `3,896 passed / 13 skipped / 0 failed in 1,419.92 s` (`results/pytest_full_2026-12-12_clean2.log`), superseding the earlier run whose lone failure was a commit race in `tests/test_order_send_routing.py`.
 - **Fix:** `kmeans_regime` seeded initial centroids with the process-global `np.random.choice`; the same frame could emit different regimes. It now uses a local `default_rng(0)`, pinned by `tests/test_kmeans_regime_determinism.py` (3 passed).
 - **Tuning artifact:** `results/tuning_grid_2026-12-12.json` re-run for `dhaher_system`, `tradebobby_smc`, and `kmeans_regime` → 78 measured strategies, 918 trials, zero timeouts. `tradebobby_smc` reports 0.0 on every fold because endpoint scoring found no entry on any test slice's final bar; that is a scorer limitation, not a strategy verdict. Research only: `capital_status` NO-GO, `promotion` NONE.
-- **Dashboard:** the `/backtest` equity gradient and stroke use `var(--color-chart-primary)` instead of the hardcoded `#10b981`, so the chart follows the active theme token. `npx tsc --noEmit` exit 0; `npm test -- --run` 55 files / 509 tests passed.
+- **Dashboard:** Recharts and SVG charts on `/backtest`, `/market`, `/portfolio`, `/walkforward`, and the `/agents` graph now use semantic CSS tokens (`--color-chart-primary`, `--color-chart-down`, `--color-profit`, `--color-loss`, `--color-warning`, `--color-chart-dist`, `--color-accent`) instead of hardcoded hex. Lightweight Charts canvas colors remain literal because canvas cannot resolve CSS variables. `npx tsc --noEmit` exit 0; `npm test -- --run` 55 files / 509 tests passed.
 
 ## 2026-12-12 — Truth gate made CI-reproducible; container data dir fixed
 

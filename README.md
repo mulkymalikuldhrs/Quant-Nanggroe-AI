@@ -8,14 +8,14 @@
 
 <p align="center">
   <img alt="capital: NO-GO" src="https://img.shields.io/badge/capital-NO--GO-f87171">
-  <img alt="python tests: 3646 passed" src="https://img.shields.io/badge/python%20tests-3646%20passed-22c55e">
+  <img alt="python tests: 3896 passed" src="https://img.shields.io/badge/python%20tests-3896%20passed-22c55e">
   <img alt="rust tests: 190 passed (2026-12-12)" src="https://img.shields.io/badge/rust%20tests-190%20passed-22c55e">
   <img alt="version 8.2.0" src="https://img.shields.io/badge/version-8.2.0-38bdf8">
 </p>
 
 > **Capital gate.** No validated edge exists. Live capital is **NO-GO**, enforced in code, until the evidence thresholds in `CANONICAL.md` pass and the founder explicitly authorizes an account and amount. `TRUTH.md` is the only generated measurement document; policy is `CANONICAL.md`; operating rules are `AGENTS.md`.
 
-**Measured:** 2026-12-12 · **Branch:** `reconstruct_rust` · **HEAD:** `e0d8a28fc` · **Version:** 8.2.0 · Working tree includes uncommitted Rust paper-route work (not committed).
+**Measured:** 2026-12-12 · **Branch:** `reconstruct_rust` · **HEAD:** `b974f341fe` · **Version:** 8.2.0 · Working tree includes uncommitted Rust paper-route work (not committed).
 
 ---
 

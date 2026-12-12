@@ -350,24 +350,24 @@ function PortfolioDashboardContent() {
                 <ResponsiveContainer width="100%" height="100%">
                   {view === "value" ? (
                     <AreaChart data={equityCurve}>
-                      <defs><linearGradient id="eqGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#10b981" stopOpacity={0.3} /><stop offset="95%" stopColor="#10b981" stopOpacity={0} /></linearGradient></defs>
+                      <defs><linearGradient id="eqGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="var(--color-chart-primary)" stopOpacity={0.3} /><stop offset="95%" stopColor="var(--color-chart-primary)" stopOpacity={0} /></linearGradient></defs>
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
                       <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: "rgba(255,255,255,0.3)", fontSize: 10 }} />
                       <YAxis axisLine={false} tickLine={false} tick={{ fill: "rgba(255,255,255,0.3)", fontSize: 10 }} tickFormatter={v => `$${(v / 1000).toFixed(0)}K`} />
                       <RechartsTooltip contentStyle={{ background: "rgba(10,10,26,0.95)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "8px", fontSize: "12px" }} />
-                      <Area type="monotone" dataKey="value" stroke="#10b981" fill="url(#eqGrad)" strokeWidth={2} />
+                      <Area type="monotone" dataKey="value" stroke="var(--color-chart-primary)" fill="url(#eqGrad)" strokeWidth={2} />
                     </AreaChart>
                   ) : (
                     <AreaChart data={equityCurve.map((d, i, arr) => {
                       const peak = Math.max(...arr.slice(0, i + 1).map(x => x.value));
                       return { ...d, dd: ((d.value - peak) / peak) * 100 };
                     })}>
-                      <defs><linearGradient id="ddGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#ef4444" stopOpacity={0.4} /><stop offset="95%" stopColor="#ef4444" stopOpacity={0} /></linearGradient></defs>
+                      <defs><linearGradient id="ddGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="var(--color-chart-down)" stopOpacity={0.4} /><stop offset="95%" stopColor="var(--color-chart-down)" stopOpacity={0} /></linearGradient></defs>
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
                       <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: "rgba(255,255,255,0.3)", fontSize: 10 }} />
                       <YAxis axisLine={false} tickLine={false} tick={{ fill: "rgba(255,255,255,0.3)", fontSize: 10 }} tickFormatter={v => `${v.toFixed(1)}%`} domain={["auto", 0]} />
                       <RechartsTooltip contentStyle={{ background: "rgba(10,10,26,0.95)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "8px" }} formatter={v => `${Number(v).toFixed(2)}%`} />
-                      <Area type="monotone" dataKey="dd" stroke="#ef4444" fill="url(#ddGrad)" strokeWidth={1.5} />
+                      <Area type="monotone" dataKey="dd" stroke="var(--color-chart-down)" fill="url(#ddGrad)" strokeWidth={1.5} />
                     </AreaChart>
                   )}
                 </ResponsiveContainer>

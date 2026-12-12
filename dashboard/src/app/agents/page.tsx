@@ -313,8 +313,8 @@ function AgentsContent() {
                           cx={node.x}
                           cy={node.y}
                           r={isSelected ? 32 : 28}
-                          fill={isActive ? "rgba(16,185,129,0.1)" : "rgba(255,255,255,0.03)"}
-                          stroke={isSelected ? "#10b981" : isActive ? "rgba(16,185,129,0.3)" : "rgba(255,255,255,0.08)"}
+                          fill={isActive ? "rgba(255,165,0,0.1)" : "rgba(255,255,255,0.03)"}
+                          stroke={isSelected ? "var(--color-accent)" : isActive ? "rgba(255,165,0,0.3)" : "rgba(255,255,255,0.08)"}
                           strokeWidth={isSelected ? 2 : 1}
                           className="cursor-pointer transition-[color,background-color,border-color,opacity]"
                           onClick={() => setSelectedAgent(selectedAgent === node.id ? null : node.id)}
