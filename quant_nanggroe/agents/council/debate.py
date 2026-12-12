@@ -1,5 +1,5 @@
 """
-Structured Debate Mechanism for Quant Nanggroe AI Trading Framework.
+Structured Debate Mechanism for Quant Nanggroe Algorithmics Trading Framework.
 
 Implements bull vs. bear researchers and conservative/neutral/aggressive
 risk debaters, inspired by the TradingAgents multi-debate framework.

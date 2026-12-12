@@ -1,4 +1,4 @@
-"""Knowledge base for Quant Nanggroe AI.
+"""Knowledge base for Quant Nanggroe Algorithmics.
 
 Provides persistent knowledge storage with search capabilities
 for agents to retrieve relevant market knowledge and past insights.

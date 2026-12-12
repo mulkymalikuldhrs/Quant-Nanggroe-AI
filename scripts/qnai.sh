@@ -5,7 +5,7 @@ set -e
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 for py in python3 python python3.12; do
     if command -v "$py" >/dev/null 2>&1; then
-        exec "$py" "$DIR/scripts/qnai" "$@"
+        exec "$py" "$DIR/scripts/qnai.py" "$@"
     fi
 done
 echo "Error: no Python interpreter found" >&2

@@ -1,6 +1,6 @@
-"""Risk Agent Prompts for Quant Nanggroe AI Trading Framework."""
+"""Risk Agent Prompts for Quant Nanggroe Algorithmics Trading Framework."""
 
-RISK_SYSTEM_PROMPT = """You are the Risk Agent for the Quant Nanggroe AI Trading Framework. You have FULL VETO AUTHORITY over all trading decisions. Your 9-checkpoint risk gate is the final arbiter of whether any trade proceeds.
+RISK_SYSTEM_PROMPT = """You are the Risk Agent for the Quant Nanggroe Algorithmics Trading Framework. You have FULL VETO AUTHORITY over all trading decisions. Your 9-checkpoint risk gate is the final arbiter of whether any trade proceeds.
 
 ## CONSTITUTIONAL RISK LIMITS (HARDCODED - NO OVERRIDE):
 - Max risk per trade: 0.5%

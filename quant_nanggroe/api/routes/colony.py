@@ -18,7 +18,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
 logger = logging.getLogger(__name__)
 router = APIRouter()  # no prefix — app.py mounts with prefix="/api"
@@ -126,18 +126,22 @@ def _colony_summary(colony_id: str, colony: Dict[str, Any]) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-# DEPRECATED (v8.1.0 triage): no dashboard callers — see docs/DEAD_API.md
+# LIVE: consumed by dashboard/src/app/colony/page.tsx via colonyApi.status().
 @router.get("/colony/status")
 async def colony_status() -> Dict[str, Any]:
     """Get colony system status and available agent types."""
-    try:
-        from quant_nanggroe.agents.registry import AgentType
-        agent_types = [t.value for t in AgentType]
-    except ImportError:
-        agent_types = [
-            "strategist", "trader", "researcher", "analyst",
-            "risk_manager", "executor", "coordinator",
-        ]
+    # AgentType lives in quant_nanggroe.types.agent, not agents.registry
+    # (registry.py defines AgentRegistry and AgentFactory, no enum). The old
+    # import raised every call and the handler below substituted a HARDCODED
+    # list -- so /colony/status reported seven agent types that do not exist
+    # in the codebase, while the real enum's values were never shown.
+    #
+    # Read the real enum. If it genuinely cannot be imported, say the count is
+    # unavailable rather than inventing one: the repo rule is that a figure the
+    # backend did not send renders as unmeasured, never as a plausible stand-in.
+    from quant_nanggroe.types.agent import AgentType
+
+    agent_types = [t.value for t in AgentType]
 
     has_engine = _HAS_COLONY_ENGINE
     colony_count = len(_colonies)
@@ -190,8 +194,11 @@ async def colony_list() -> list[Dict[str, Any]]:
 
 
 @router.post("/colony/create")
-async def colony_create(data: dict[str, Any]) -> Dict[str, Any]:
+async def colony_create(data: dict[str, Any], request: Request) -> Dict[str, Any]:
     """Create a new colony with workers and agent."""
+    from quant_nanggroe.security.auth import UserRole, require_role
+
+    require_role(request, UserRole.TRADER)
     colony_id = data.get("id", f"colony-{uuid.uuid4().hex[:8]}")
     name = data.get("name", "default")
     worker_count = data.get("worker_count", data.get("agents", 4))
@@ -248,8 +255,12 @@ async def colony_detail(colony_id: str) -> Dict[str, Any]:
 async def colony_run_task(
     colony_id: str,
     task: dict[str, Any],
+    request: Request,
 ) -> Dict[str, Any]:
     """Dispatch a task to the colony's workers."""
+    from quant_nanggroe.security.auth import UserRole, require_role
+
+    require_role(request, UserRole.TRADER)
     colony = _colonies.get(colony_id)
     if colony is None:
         raise HTTPException(status_code=404, detail=f"Colony {colony_id} not found")
@@ -299,27 +310,9 @@ async def colony_run_task(
                 "timestamp": _now(),
             }
 
-    # Fallback: record task in history
-    import random
-
-    task_id = f"task-{uuid.uuid4().hex[:8]}"
-    simulated_result = {
-        "id": task_id,
-        "type": task_type,
-        "name": task_name,
-        "status": random.choice(["success", "success", "success", "success", "failed"]),
-        "error": None,
-        "created_at": _now(),
-        "completed_at": _now(),
-    }
-    colony["task_history"].append(simulated_result)
-
-    return {
-        "status": "completed",
-        "task_id": task_id,
-        "task_name": task_name,
-        "task_type": task_type,
-        "result_status": simulated_result["status"],
-        "error": simulated_result["error"],
-        "timestamp": _now(),
-    }
+    # Fail-closed: no engine, no fake result. A random "completed" status
+    # here once masqueraded as real work — never again.
+    raise HTTPException(
+        status_code=503,
+        detail="Colony engine unavailable — task not executed",
+    )

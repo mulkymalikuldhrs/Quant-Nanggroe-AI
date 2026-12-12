@@ -1,0 +1,12 @@
+PLAN LINT — 159 tasks, 126 done, 29 waves, 21 domains
+ERRORS: 0  WARNINGS: 9
+  WARN   T16.1: not mapped to any readiness domain
+  WARN   T16.2: not mapped to any readiness domain
+  WARN   T16.3: not mapped to any readiness domain
+  WARN   T16.4: not mapped to any readiness domain
+  WARN   T16.5: not mapped to any readiness domain
+  WARN   T16.6: not mapped to any readiness domain
+  WARN   T16.7: not mapped to any readiness domain
+  WARN   T16.8: not mapped to any readiness domain
+  WARN   T16.9: not mapped to any readiness domain
+RESULT: PASS

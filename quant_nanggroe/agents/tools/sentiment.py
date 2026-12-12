@@ -18,7 +18,7 @@ import logging
 import time
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 try:
     from langchain_core.tools import tool
@@ -304,6 +304,7 @@ class SentimentTool:
             "news_items": scored_items,
             "news_count": len(scored_items),
             "social_sentiment": social,
+            "social_available": social is not None,
             "event_breakdown": event_breakdown,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
@@ -521,46 +522,23 @@ class SentimentTool:
     @staticmethod
     def _compute_social_sentiment(
         symbol: str, headlines: List[Dict[str, str]]
-    ) -> Dict[str, Any]:
+    ) -> Optional[Dict[str, Any]]:
         """
         Compute simplified social sentiment.
 
-        In production, this would connect to Twitter/Reddit APIs.
-        For now, provides a structured placeholder with basic inference
-        from available headline volume and sentiment.
+        FAIL-CLOSED: no live social API is wired, so social sentiment is
+        marked unavailable (None) instead of fabricating a score from
+        news-headline keywords. Callers must check for None.
 
         Args:
             symbol: Ticker symbol.
-            headlines: Available headlines for context.
+            headlines: Available headlines for context (unused).
 
         Returns:
-            Dict with social sentiment summary.
+            None — social sentiment unavailable until a real social API lands.
         """
-        # Placeholder: derive a rough signal from headline volume
-        volume_score = min(len(headlines) / 15.0, 1.0)
-
-        # Calculate a simple net sentiment from headlines
-        positive_count = 0
-        negative_count = 0
-        for h in headlines:
-            text = h.get("headline", "").lower()
-            if any(kw in text for kw in _BULLISH_KEYWORDS):
-                positive_count += 1
-            if any(kw in text for kw in _BEARISH_KEYWORDS):
-                negative_count += 1
-
-        total = positive_count + negative_count
-        social_score = (positive_count - negative_count) / total if total > 0 else 0.0
-
-        return {
-            "platform": "aggregated",
-            "mention_volume": len(headlines),
-            "volume_score": round(volume_score, 4),
-            "social_score": round(social_score, 4),
-            "positive_mentions": positive_count,
-            "negative_mentions": negative_count,
-            "note": "Derived from news headlines; connect social APIs for live data",
-        }
+        logger.warning("social sentiment unavailable for %s — no live social API wired", symbol)
+        return None
 
     @staticmethod
     def _count_event_types(

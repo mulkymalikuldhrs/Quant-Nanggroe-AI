@@ -1,0 +1,120 @@
+C:\qna_main\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  7%]
+........................................................................ [  9%]
+........................................................................ [ 12%]
+........................................................................ [ 14%]
+........................................................................ [ 17%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+..........................................................s............. [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 29%]
+........................................................................ [ 31%]
+........................................................................ [ 34%]
+........................................................................ [ 36%]
+........................................................................ [ 39%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................s............... [ 46%]
+........................ss............................ss................ [ 48%]
+........................................................................ [ 51%]
+........................................................................ [ 53%]
+........................................................................ [ 56%]
+........................................................................ [ 58%]
+........................................................................ [ 60%]
+........................................................................ [ 63%]
+................................s....................................... [ 65%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+...................................................................s.... [ 78%]
+.............................................................s.......... [ 80%]
+...............................s........................................ [ 82%]
+........................................................................ [ 85%]
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+..................................................................... [ 95%]
+........................................................................ [ 97%]
+........................................................................ [ 99%]
+...                                                                      [100%]
+============================== warnings summary ===============================
+tests/test_doctor_endpoint.py::test_a_registered_fix_reports_its_own_outcome
+  C:\qna_main\quant_nanggroe\database\models.py:15: MovedIn20Warning: The ``declarative_base()`` function is now available as sqlalchemy.orm.declarative_base(). (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    Base = declarative_base()
+
+tests/test_hedge_fund_bridge_honesty.py::test_get_signal_returns_a_result_and_never_raises
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+  C:\qna_main\.venv\Lib\site-packages\yfinance\utils.py:568: Pandas4Warning: The inplace keyword in DataFrame.sort_index is deprecated and will be removed in a future version (PDEP-8).
+  See https://pandas.pydata.org/docs/dev/whatsnew/v3.1.0.html#deprecation-inplace for more details.
+    quotes.sort_index(inplace=True)
+
+tests/test_hedge_fund_bridge_honesty.py::test_get_signal_returns_a_result_and_never_raises
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+  C:\qna_main\.venv\Lib\site-packages\yfinance\utils.py:514: Pandas4Warning: The inplace keyword in DataFrame.drop is deprecated and will be removed in a future version (PDEP-8).
+  See https://pandas.pydata.org/docs/dev/whatsnew/v3.1.0.html#deprecation-inplace for more details.
+    df.drop(
+
+tests/test_hedge_fund_bridge_honesty.py::test_get_signal_returns_a_result_and_never_raises
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+  C:\qna_main\.venv\Lib\site-packages\yfinance\utils.py:518: Pandas4Warning: The inplace keyword in DataFrame.rename is deprecated and will be removed in a future version (PDEP-8).
+  See https://pandas.pydata.org/docs/dev/whatsnew/v3.1.0.html#deprecation-inplace for more details.
+    df.rename(columns={
+
+tests/test_hedge_fund_bridge_honesty.py::test_get_signal_returns_a_result_and_never_raises
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+  C:\qna_main\.venv\Lib\site-packages\yfinance\multi.py:220: Pandas4Warning: The inplace keyword in DataFrame.rename is deprecated and will be removed in a future version (PDEP-8).
+  See https://pandas.pydata.org/docs/dev/whatsnew/v3.1.0.html#deprecation-inplace for more details.
+    data.rename(columns=ctx.isins, inplace=True)
+
+tests/test_hedge_fund_bridge_honesty.py::test_get_signal_returns_a_result_and_never_raises
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchRealFXData::test_fit_on_real_fx
+  C:\qna_main\.venv\Lib\site-packages\yfinance\multi.py:224: Pandas4Warning: The inplace keyword in DataFrame.sort_index is deprecated and will be removed in a future version (PDEP-8).
+  See https://pandas.pydata.org/docs/dev/whatsnew/v3.1.0.html#deprecation-inplace for more details.
+    data.sort_index(level=0, axis=1, inplace=True)
+
+tests/test_ohlcv_authenticity.py: 10 warnings
+  C:\qna_main\tests\test_ohlcv_authenticity.py:84: Pandas4Warning: Series.dt.dayofweek is deprecated and will be removed in a future version. Use Series.dt.day_of_week instead.
+    df = df[df['date'].dt.dayofweek < 5].reset_index(drop=True)
+
+tests/test_ohlcv_authenticity.py: 43 warnings
+tests/test_wf_regime_anchors.py: 10 warnings
+  C:\qna_main\quant_nanggroe\engine\data\authenticity.py:335: Pandas4Warning: DatetimeIndex.dayofweek is deprecated and will be removed in a future version. Use DatetimeIndex.day_of_week instead.
+    return 'continuous_247' if len(set(ts.dayofweek)) == 7 else 'session'
+
+tests/test_wf_per_fold_fit.py::test_cpcv_folds_refit_on_their_own_in_sample_window
+tests/test_wf_per_fold_fit.py::test_rolling_fold_fit_equals_the_engine_train_window
+  C:\qna_main\quant_nanggroe\engine\backtest\walk_forward.py:1043: ConstantInputWarning: An input array is constant; the correlation coefficient is not defined.
+    corr, _ = sp_stats.spearmanr(is_sharpes, oos_sharpes)
+
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchFitEdgeCases::test_constant_returns_single_asset
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchFitEdgeCases::test_single_asset
+  C:\qna_main\.venv\Lib\site-packages\numpy\_core\fromnumeric.py:3824: RuntimeWarning: Mean of empty slice
+    return _methods._mean(a, axis=axis, dtype=dtype,
+
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchFitEdgeCases::test_constant_returns_single_asset
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchFitEdgeCases::test_single_asset
+  C:\qna_main\.venv\Lib\site-packages\numpy\_core\_methods.py:142: RuntimeWarning: invalid value encountered in scalar divide
+    ret = ret.dtype.type(ret / rcount)
+
+quant_nanggroe/tests/test_dcc_garch.py::TestDCCGarchFitEdgeCases::test_inf_in_returns
+  C:\qna_main\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:2882: RuntimeWarning: invalid value encountered in subtract
+    X -= avg[:, None]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2942 passed, 10 skipped, 90 warnings, 3 subtests passed in 479.60s (0:07:59)

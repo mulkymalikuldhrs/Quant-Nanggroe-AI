@@ -19,18 +19,19 @@ async def qna_status() -> dict:
     failure in one area (e.g. unimportable kill_switch) doesn't break the
     whole response.
     """
+    # Every default below is "NOT MEASURED", never "measured as zero/absent".
+    #
+    # `kill_switch.active` is the dangerous one: this endpoint reports whether
+    # the account is halted. If the kill-switch import or read fails and the
+    # default were `False`, a live level_3 halt renders as "not halted" — the
+    # one piece of data on this endpoint whose wrong answer has consequences.
+    # It starts as None so a caller can tell "unknown" from "not halted".
     result: dict = {
-        "version": "",
-        "kill_switch": {"active": False, "file_path": ""},
-        "guard_config": {
-            "allowed_symbols": [],
-            "blocked_symbols": [],
-            "cooldown": 0,
-            "max_position_pct": 0,
-            "max_notional": 0,
-        },
-        "graph_queue": [],
-        "last_ledger": "",
+        "version": None,
+        "kill_switch": {"active": None, "status": "unknown", "file_path": ""},
+        "guard_config": None,
+        "graph_queue": None,
+        "last_ledger": None,
         "module_flags": {},
         "timestamp": datetime.utcnow().isoformat(),
     }
@@ -57,6 +58,15 @@ async def qna_status() -> dict:
     except Exception as exc:
         logger.warning("qna_status_kill_switch_failed: %s", exc)
 
+
+    # A caller reading `active: None` must know WHY. Silence here would let a
+    # dashboard render "not halted" from a null, which is the same lie the
+    # default used to tell.
+    if result["kill_switch"]["active"] is None:
+        result["kill_switch"]["detail"] = (
+            "Kill-switch state could not be read. This is UNKNOWN, not "
+            "'not halted' — do not treat this account as safe to trade."
+        )
     # ── Module flags ──────────────────────────────────────────────────
     try:
         from quant_nanggroe.agents import __all__ as agent_modules

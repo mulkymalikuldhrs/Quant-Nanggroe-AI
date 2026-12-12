@@ -1,9 +1,8 @@
 """Update wiki comparisons/paper-vs-live-reconciliation.md from live MT5 + journal."""
 import json
 import sqlite3
-import hashlib
-from pathlib import Path
 from datetime import datetime, timezone
+from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 WIKI = Path.home() / "wiki"

@@ -130,6 +130,8 @@ class KrakenClient(BaseRestClient):
         agent_name: Optional[str] = None,
         notes: Optional[str] = None,
     ) -> Order:
+        # Fail-closed permission gate: this order path had none.
+        self._authorize_order_fields(strategy_name, reduce_only=False)
         pair = self._normalize_pair(symbol)
         sd = side.value.lower()
         ot = "market" if order_type == OrderType.MARKET else "limit"

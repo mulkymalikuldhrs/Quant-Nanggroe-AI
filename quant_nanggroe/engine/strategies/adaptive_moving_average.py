@@ -15,6 +15,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class AdaptiveMovingAverageStrategy(Strategy):
     """Adaptive MA — adjusts to market volatility."""
+    required_indicators = ["close"]
 
     name = "adaptive_moving_average"
     description = "Adaptive MA: adjusts period to market volatility"

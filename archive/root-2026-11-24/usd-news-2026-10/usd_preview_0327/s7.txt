@@ -1,0 +1,11 @@
+
+## SUMBER
+- Indeks dolar, emas, pasangan, dan minyak: data penyedia kurs.
+- Emas spot: satu situs harga emas yang mencatat penutupan 4.137,52.
+- Jadwal dan angka ISM: tiga kalender ekonomi independen.
+- Tanggal rilis ISM juga dikonfirmasi ke kalender resmi ISM.
+- Perkiraan angka: laporan kalender ekonomi dan satu pratinjau.
+- Peluang kenaikan: tinjauan dua sumber pasar, keduanya 4 Oktober.
+- Peluang pasar prediksi: satu pasar prediksi, dibaca 5 Oktober.
+- Isu selat Hormuz: laporan UKMTO lewat beberapa pemberita.
+- Jam tulis dihitung dari zona waktu Indonesia, bukan jam mesin.

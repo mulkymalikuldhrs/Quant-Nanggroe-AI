@@ -1,8 +1,9 @@
 """Syntax-check all 50 migrated strategy files without importing deps."""
 import os
 import py_compile
+from pathlib import Path
 
-strategies_dir = r"D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\engine\strategies"
+strategies_dir = str(Path(__file__).resolve().parents[1] / "quant_nanggroe" / "engine" / "strategies")
 
 strategy_files = sorted([
     f for f in os.listdir(strategies_dir)

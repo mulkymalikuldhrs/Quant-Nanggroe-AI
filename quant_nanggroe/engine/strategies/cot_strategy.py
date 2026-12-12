@@ -24,6 +24,7 @@ class COTStrategy(Strategy):
 
     Uses COT index percentile to identify extreme sentiment.
     """
+    required_indicators = ["close", "high", "low"]
 
     name = "cot"
     description = "Commitment of Traders positioning analysis"

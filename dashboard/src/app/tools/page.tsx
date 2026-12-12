@@ -28,6 +28,7 @@ function ToolsContent() {
   const [params, setParams] = useState("{}");
   const [execResult, setExecResult] = useState<ExecuteToolResponse | null>(null);
   const [executing, setExecuting] = useState(false);
+  const [armed, setArmed] = useState(false);
 
   const loadTools = async () => {
     setLoading(true);
@@ -47,6 +48,10 @@ function ToolsContent() {
 
   const handleExecute = async () => {
     if (!selectedTool) return;
+    // POST /api/tools/{id}/execute may reach an external provider. First
+    // click arms; second click runs. Any tool/params change disarms.
+    if (!armed) { setArmed(true); return; }
+    setArmed(false);
     setExecuting(true);
     setExecResult(null);
     try {
@@ -55,7 +60,13 @@ function ToolsContent() {
       const result = await toolsApi.execute(selectedTool, parsed);
       setExecResult(result);
     } catch (err) {
-      setExecResult({ success: false, result: err instanceof Error ? err.message : "Execution failed" });
+      setExecResult({
+        success: false,
+        // A transport/ApiError is a definite failure, not a non-execution.
+        // `executed` is deliberately left undefined so the UI cannot read this
+        // branch as a measured run that the backend chose not to perform.
+        message: err instanceof Error ? err.message : "Execution failed",
+      });
     } finally {
       setExecuting(false);
     }
@@ -68,18 +79,37 @@ function ToolsContent() {
     </div>
   );
 
+  // ── Execution verdict ────────────────────────────────────────────
+  // `success` alone is NOT an execution result. The backend's happy path is
+  // {success: true, executed: false, message: "..."} — it acknowledges the
+  // request and then declines to run it. Treating `success` as "it ran" told
+  // the operator a tool had executed when nothing had. Nothing else counts as
+  // success: a missing `executed` is an unknown verdict, never a pass.
+  const verdict = (() => {
+    if (!execResult) return null;
+    const detail =
+      execResult.error ?? execResult.message ??
+      (execResult.executed === false ? "Tool did not execute." : null);
+    if (execResult.success === false || execResult.executed === false) {
+      return { ok: false as const, label: "Failed", detail };
+    }
+    if (execResult.executed === true) {
+      return { ok: true as const, label: "Executed", detail };
+    }
+    return { ok: false as const, label: "Unknown", detail };
+  })();
+
   const categories = [...new Set(tools.map((t) => t.category))];
-  const activeTools = tools.filter((t) => t.status === "active").length;
 
   return (
     <div className="space-y-4 animate-slide-up">
       {/* Header */}
       <div>
-        <h1 className="text-xl font-bold text-white flex items-center gap-2">
+        <h2 className="text-xl font-bold text-white flex items-center gap-2">
           <Wrench className="w-5 h-5 text-purple-400" />
           Tool Registry
-        </h1>
-        <p className="text-sm text-white/40 mt-0.5">{tools.length} tools &bull; {activeTools} active &bull; {categories.length} categories</p>
+        </h2>
+        <p className="text-sm text-white/40 mt-0.5">{tools.length} tools &bull; {categories.length} categories</p>
       </div>
 
       {/* Error */}
@@ -109,9 +139,9 @@ function ToolsContent() {
               <ChartCard key={cat} title={cat.toUpperCase()} subtitle={`${tools.filter((t) => t.category === cat).length} tools`}>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {tools.filter((t) => t.category === cat).map((tool) => (
-                    <div key={tool.id} onClick={() => { setSelectedTool(tool.id); setExecResult(null); }}
+                    <div key={tool.id} onClick={() => { setSelectedTool(tool.id); setExecResult(null); setArmed(false); }}
                       className={cn(
-                        "p-3 rounded-lg border cursor-pointer transition-all hover:scale-[1.02]",
+                        "p-3 rounded-lg border cursor-pointer transition-[transform,background-color,border-color,color] hover:scale-[1.02]",
                         selectedTool === tool.id
                           ? "bg-purple-500/10 border-purple-500/30"
                           : "bg-white/[0.02] border-white/[0.04] hover:bg-white/[0.06]",
@@ -119,12 +149,23 @@ function ToolsContent() {
                     >
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-sm font-medium text-white/80">{tool.name}</span>
-                        <span className="text-[10px] font-mono text-white/30">{tool.executions} runs</span>
+                        {/* tools.py hardcodes executions to 0 as a placeholder; it
+                            is not a measurement. Do not present it as one. */}
+                        <span className="text-[10px] font-mono text-white/30">
+                          {tool.executions > 0 ? `${tool.executions} runs` : "runs not recorded"}
+                        </span>
                       </div>
                       <p className="text-xs text-white/40">{tool.description}</p>
                       <div className="flex items-center justify-between mt-1.5">
-                        <span className="text-[9px] text-white/20">Last: {tool.lastUsed}</span>
-                        <Badge variant={tool.status === "active" ? "success" : "warning"} className="text-[9px]">{tool.status}</Badge>
+                        {/* lastUsed is null until the backend records one — absent is
+                            not the same as "never ran", so it gets an em dash. */}
+                        <span className="text-[9px] text-white/20">Last: {tool.lastUsed ?? "—"}</span>
+                        {/* tools.py hardcodes status:"active" for every registered
+                            tool — it says the tool is REGISTERED, not that it is
+                            healthy or running. Rendering that as a green health
+                            badge told the operator a tool was good when nothing
+                            had checked it. Registered is not "active". */}
+                        <Badge variant="default" className="text-[9px]">{tool.status === "active" ? "registered" : tool.status}</Badge>
                       </div>
                     </div>
                   ))}
@@ -143,8 +184,8 @@ function ToolsContent() {
                 </div>
               </div>
               <div>
-                <label className="text-xs text-white/40 mb-1 block">Parameters (JSON)</label>
-                <textarea value={params} onChange={(e) => setParams(e.target.value)}
+                <label htmlFor="tool-params" className="text-xs text-white/40 mb-1 block">Parameters (JSON)</label>
+                <textarea id="tool-params" value={params} onChange={(e) => { setParams(e.target.value); setArmed(false); }}
                   className="w-full h-28 bg-white/5 border border-white/10 rounded-lg p-2 text-white/70 text-xs font-mono focus:outline-none focus:border-purple-500/50 resize-none"
                 />
               </div>
@@ -154,21 +195,29 @@ function ToolsContent() {
                 ) : (
                   <Play className="w-3.5 h-3.5 mr-1.5" />
                 )}
-                {executing ? "Executing..." : "Execute"}
+                {executing ? "Executing..." : armed ? "Click again to confirm" : "Execute"}
               </Button>
-              {execResult && (
-                <div className={cn("p-3 rounded-lg border", execResult.success ? "bg-emerald-500/5 border-emerald-500/20" : "bg-red-500/5 border-red-500/20")}>
+              {verdict && (
+                <div className={cn("p-3 rounded-lg border", verdict.ok ? "bg-emerald-500/5 border-emerald-500/20" : "bg-red-500/5 border-red-500/20")}>
                   <div className="flex items-center gap-2 mb-1">
-                    {execResult.success ? (
+                    {verdict.ok ? (
                       <CheckCircle className="w-3.5 h-3.5 text-emerald-400" />
                     ) : (
                       <XCircle className="w-3.5 h-3.5 text-red-400" />
                     )}
-                    <span className={cn("text-xs font-medium", execResult.success ? "text-emerald-400" : "text-red-400")}>
-                      {execResult.success ? "Success" : "Failed"}
+                    <span className={cn("text-xs font-medium", verdict.ok ? "text-emerald-400" : "text-red-400")}>
+                      {verdict.label}
                     </span>
                   </div>
-                  <p className="text-xs text-white/50 font-mono break-all">{execResult.result}</p>
+                  {/* The backend sends no `result` field, and a missing reason
+                      must not render as a blank success. An absent detail reads
+                      as "not reported", never as empty-means-fine. */}
+                  <p className="text-xs text-white/50 font-mono break-all">
+                    {verdict.detail ?? "No reason reported by backend."}
+                  </p>
+                  {execResult?.source && (
+                    <p className="text-[10px] text-white/30 font-mono mt-1">source: {execResult.source}</p>
+                  )}
                 </div>
               )}
               {!execResult && (

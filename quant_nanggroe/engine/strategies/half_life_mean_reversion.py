@@ -15,6 +15,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class HalfLifeMeanReversionStrategy(Strategy):
     """Half-Life Mean Reversion — mean reversion at half-life decay."""
+    required_indicators = ["close"]
 
     name = "half_life_mean_reversion"
     description = "Half-life mean reversion: auto-regressive decay"

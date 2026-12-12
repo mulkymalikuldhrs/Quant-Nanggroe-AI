@@ -14,10 +14,17 @@ import sys
 
 import MetaTrader5 as mt5
 
+from quant_nanggroe.utils import tool_paths
+
 # ─── CONFIGURATION ────────────────────────────────────────────────────────────
-MT5_PATH = "C:\\Program Files\\MetaTrader 5\\terminal64.exe"
+MT5_PATH = tool_paths.mt5_terminal_path()  # None when no terminal is installed
 SERVER = "ValetaxIntl-Live2"
 LEVERAGE = 2000
+
+
+def _initialize_mt5(timeout_ms: int = 15000) -> bool:
+    """Initialize MT5; pass a path only when one was actually resolved."""
+    return bool(mt5.initialize(**tool_paths.mt5_initialize_kwargs(timeout_ms)))
 
 # ─── SL_JILAT_PAIRS — Live-scanned data (2026-07-19) ─────────────────────────
 # Format: (pair, mt5_symbol, spread, trade_mode, margin_0.01, margin_currency,
@@ -130,7 +137,7 @@ def format_pair_table(pairs, title=""):
 
 def live_scan():
     """Perform a live MT5 scan and compare with SL_JILAT_PAIRS."""
-    if not mt5.initialize(path=MT5_PATH):
+    if not _initialize_mt5():
         print(f"MT5 init failed: {mt5.last_error()}")
         return False
     
@@ -237,7 +244,7 @@ def scan_all_pairs():
     # Only tear down MT5 if WE initialized it; if the caller already had a live
     # terminal (e.g. the hedge fund pipeline), leave it connected.
     already_connected = mt5.terminal_info() is not None
-    if not mt5.initialize(path=MT5_PATH):
+    if not _initialize_mt5():
         raise RuntimeError(
             "MT5 unavailable — cannot scan pairs without real market data. "
             "Failing closed. No mock/simulated fallback."
@@ -276,46 +283,3 @@ def scan_all_pairs():
 
 
 # ─── MAIN ─────────────────────────────────────────────────────────────────────
-
-if __name__ == "__main__":
-    print(f"║  MULTI-PAIR SCANNER — Valetax MT5 Live Data{' ' * 38}║")
-    print(f"║  Server: {SERVER:<20} Leverage: 1:{LEVERAGE:<5}       ║")
-    print(f"║  Pairs in SL_JILAT_PAIRS: {len(SL_JILAT_PAIRS)}{' ' * 43}║")
-    print(f"║  Forex: {len(SL_JILAT_FOREX)} | Short-Only: {len(SL_JILAT_SHORT_ONLY)} | Enabled: {len(SL_JILAT_ENABLED)} | Disabled: {len(SL_JILAT_DISABLED)}{' ' * 7}║")
-
-    if len(sys.argv) > 1 and sys.argv[1] == "--live":
-        print("\nLaunching live MT5 scan...")
-        live_scan()
-    elif len(sys.argv) > 1 and sys.argv[1] == "--export":
-        print("\nExporting pair data as JSON...")
-        export = []
-        for p in SL_JILAT_PAIRS:
-            export.append({
-                "pair": p[0], "mt5_symbol": p[1], "spread": p[2],
-                "trade_mode": p[3], "margin_0.01": p[4],
-                "margin_currency": p[5], "contract_size": p[6],
-                "digits": p[7], "ask": p[8], "bid": p[9]
-            })
-        with open("mt5_pairs_export.json", "w") as f:
-            json.dump(export, f, indent=2)
-        print(f"Exported {len(export)} pairs to mt5_pairs_export.json")
-    else:
-        # Show summary table
-        forex = SL_JILAT_FOREX
-        non_forex = [p for p in SL_JILAT_PAIRS if p not in forex]
-        
-        format_pair_table(forex, f"FOREX PAIRS ({len(forex)})")
-        format_pair_table(non_forex, f"NON-FOREX PAIRS ({len(non_forex)})")
-        
-        print(f"\n{'='*110}")
-        print("  TRADING STATUS SUMMARY")
-        print(f"{'='*110}")
-        print(f"  Pairs fully ENABLED:  {len(SL_JILAT_ENABLED)}")
-        print(f"  Pairs SHORT_ONLY:     {len(SL_JILAT_SHORT_ONLY)}")
-        print(f"  Pairs DISABLED:       {len(SL_JILAT_DISABLED)}")
-        print(f"  Total in list:        {len(SL_JILAT_PAIRS)}")
-        print()
-        print(f"  ✓ ALL {len(SL_JILAT_ENABLED)} pairs are ENABLED (both buy and sell).")
-        print(f"  ✓ {len(SL_JILAT_FOREX)} forex pairs with live spreads and margin data.")
-        print("  ✓ Use --live to re-scan in real-time against MT5.")
-        print("  ✓ Run:  python multi_pair_scanner.py --live")

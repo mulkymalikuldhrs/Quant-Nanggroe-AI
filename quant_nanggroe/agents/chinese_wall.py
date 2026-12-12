@@ -1,5 +1,5 @@
 """
-Chinese Wall — Agent Isolation Layer for Quant Nanggroe AI Trading Framework.
+Chinese Wall — Agent Isolation Layer for Quant Nanggroe Algorithmics Trading Framework.
 
 Implements an information barrier between agent compartments to prevent
 conflicts of interest and unauthorized data flow between agents.

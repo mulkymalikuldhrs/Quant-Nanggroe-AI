@@ -67,7 +67,15 @@ class DataManager:
 
     def _polygon_crypto_price(self) -> Dict[str, float]:
         """Fetch crypto prices from Polygon.io (free: 5 calls/min)."""
-        api_key = os.environ.get("QNAI_API_KEY", "")
+        # Canonical provider key first; QNAI_API_KEY is the legacy alias kept
+        # for existing .env files. Missing key is a no-op, not an empty query.
+        api_key = (
+            os.environ.get("QNAI_POLYGON_API_KEY", "")
+            or os.environ.get("QNAI_API_KEY", "")
+        )
+        if not api_key:
+            log.debug("polygon crypto skipped: no Polygon API key configured")
+            return {}
         self._init_polygon()
         result = {}
         from .proxy import get_json

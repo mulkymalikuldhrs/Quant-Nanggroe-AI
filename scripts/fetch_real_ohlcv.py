@@ -5,8 +5,9 @@ Fetches daily OHLCV from CoinGecko public API (no key needed) for
 BTC, ETH, SOL, XRP and writes to ``data/cached_ohlcv/{SYMBOL}.csv``
 in **date,open,high,low,close,volume** format.
 
-Falls back to GARCH-like synthetic data if the API is unreachable
-(rate-limited, Termux network issues, etc.).
+Falls back to GARCH-like synthetic data if the API is unreachable, but
+writes it to ``data/synthetic_ohlcv/`` with a provenance sidecar — never to
+the observed-price cache.
 
 Usage:
     python scripts/fetch_real_ohlcv.py                       # real only, skip on failure
@@ -17,17 +18,23 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _CACHE_DIR = os.path.join(_REPO_ROOT, "data", "cached_ohlcv")
+# Synthetic bars must never share a path with fetched bars: every downstream
+# backtest treats `cached_ohlcv/*.csv` as observed prices. Keeping them in a
+# separate tree with a provenance sidecar makes the substitution explicit.
+_SYNTHETIC_DIR = os.path.join(_REPO_ROOT, "data", "synthetic_ohlcv")
 
 COINS: dict[str, str] = {
     "BTC": "bitcoin",
@@ -100,9 +107,13 @@ def fetch_coingecko_ohlcv(
         df_vol = df_vol["volume"].sort_index()
         df["volume"] = df_vol.reindex(df.index, method="nearest")
     else:
-        rng = np.random.default_rng(42)
-        print(f"  [WARN] No volume data for {symbol}, generating proxy")
-        df["volume"] = rng.integers(10_000_000, 100_000_000, len(df))
+        # No volume means the observed series is incomplete. A random proxy
+        # written into `cached_ohlcv/` would make synthetic volume
+        # indistinguishable from measured volume downstream, so refuse the
+        # symbol instead of fabricating it. The synthetic tree has its own
+        # generator and sidecar for deliberate substitutes.
+        print(f"  [WARN] No volume data for {symbol}; refusing observed cache write")
+        return None
 
     daily = df.resample("D").agg({
         "open": "first",
@@ -139,15 +150,48 @@ def generate_garch_ohlcv(n: int, seed: int = 42) -> pd.DataFrame:
     }, index=dates)
 
 
-def save_csv(symbol: str, df: pd.DataFrame) -> None:
-    os.makedirs(_CACHE_DIR, exist_ok=True)
-    path = os.path.join(_CACHE_DIR, f"{symbol}.csv")
+def save_csv(symbol: str, df: pd.DataFrame, *, synthetic: bool = False) -> str:
+    target = _SYNTHETIC_DIR if synthetic else _CACHE_DIR
+    os.makedirs(target, exist_ok=True)
+    path = os.path.join(target, f"{symbol}.csv")
     out = df.reset_index()
     out.columns = ["date", "open", "high", "low", "close", "volume"]
     out["date"] = out["date"].dt.strftime("%Y-%m-%d")
     out.to_csv(path, index=False)
+    if synthetic:
+        provenance = {
+            "source": "synthetic",
+            "generator": "generate_garch_ohlcv",
+            "seed": 42,
+            "rows": len(out),
+            "generated_at_utc": pd.Timestamp.now(tz="UTC").isoformat(),
+            "warning": "NOT market data. Never use as historical truth.",
+        }
+    else:
+        # Observed prices come from an aggregator endpoint, not an exchange
+        # feed. Record exactly that, with a content hash, so a downstream
+        # reader can distinguish a measured CoinGecko pull from a synthetic
+        # substitute and can verify the bytes it grades.
+        provenance = {
+            "source": "coingecko",
+            "endpoint": "api/v3/coins/{id}/ohlc + market_chart",
+            "symbol": symbol,
+            "rows": len(out),
+            "fetched_at_utc": pd.Timestamp.now(tz="UTC").isoformat(),
+            "sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(),
+            "venue_provenance": "aggregator:coingecko",
+            "admission_eligible": False,
+            "warning": (
+                "Aggregated reference prices, not an exchange venue feed. "
+                "Not admissible as OOS evidence without independent provenance."
+            ),
+        }
+    sidecar = os.path.join(target, f"{symbol}.provenance.json")
+    with open(sidecar, "w", encoding="utf-8") as fh:
+        json.dump(provenance, fh, indent=2)
     size_kb = os.path.getsize(path) / 1024
     print(f"  Written {path} ({len(out)} rows, {size_kb:.1f} KB)")
+    return path
 
 
 def csv_has_min_rows(symbol: str, min_rows: int = 100) -> bool:
@@ -202,7 +246,7 @@ def main() -> None:
         if args.skip_coingecko:
             print(f"  {symbol}: generating {n_bars} GARCH bars...")
             df = generate_garch_ohlcv(n=n_bars)
-            save_csv(symbol, df)
+            save_csv(symbol, df, synthetic=True)
             success.append(symbol)
             continue
 
@@ -215,12 +259,14 @@ def main() -> None:
         elif args.synthetic_fallback:
             print(f"  [FALLBACK] Generating {n_bars} GARCH bars for {symbol}")
             df = generate_garch_ohlcv(n=n_bars)
-            save_csv(symbol, df)
+            save_csv(symbol, df, synthetic=True)
             success.append(symbol)
         else:
             print(f"  [SKIP] {symbol}: no data. Use --synthetic-fallback to generate.")
 
     print(f"\nDone: {len(success)}/{len(COINS)} symbols populated")
+    if os.path.isdir(_SYNTHETIC_DIR):
+        print(f"  Synthetic bars (NOT history): {_SYNTHETIC_DIR}")
     for symbol in COINS:
         path = os.path.join(_CACHE_DIR, f"{symbol}.csv")
         if os.path.isfile(path):

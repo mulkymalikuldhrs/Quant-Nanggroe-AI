@@ -1,0 +1,47 @@
+# Remediation Log
+
+**Audit date:** 2026-12-07 (WIB)
+
+| Date | Change | Files | Verification | Status |
+|---|---|---|---|---|
+| 2026-12-07 | Created an external safety checkpoint of the pre-existing dirty working tree before any application-code changes. Includes HEAD/branch/status snapshots, binary diff against HEAD, Git index copy, and archive of all untracked non-ignored files. | `C:\qna_checkpoints\qna_main_20261207_012448\` (outside repository) | Confirmed checkpoint artifacts exist; untracked archive 4,405,760 bytes; tracked patch 1,242 bytes. | COMPLETE |
+| 2026-12-07 | Re-ran dashboard unit tests. | Dashboard test suite | 507 passed / 55 files, exit 0. | VERIFIED |
+| 2026-12-07 | Re-ran TypeScript no-emit check. | Dashboard TypeScript | Exit 0. | VERIFIED |
+| 2026-12-07 | Re-ran ESLint on dashboard source. | Dashboard `src` | 0 errors / 116 warnings, exit 0. | VERIFIED; warnings open |
+| 2026-12-07 | Re-ran targeted broker route and multi-account tests. | Two Python test modules | 13 passed, exit 0. | VERIFIED; test coverage gap remains |
+
+| 2026-12-07 | Fixed Python test harness and route export defects discovered by the full suite: export mounted `logs` router, align guardian HTTP fakes with `max_bytes`, wait for both watchdog marker flags, and select GET `/health` instead of HEAD in health tests. | `quant_nanggroe/api/routes/__init__.py`; `tests/test_guardian_endpoint_availability.py`; `tests/test_guardian_health_freshness.py`; `tests/test_windows_ops_scripts.py`; `quant_nanggroe/tests/test_health_semantics.py` | Targeted rerun: 23 passed, exit 0. Full suite rerun pending. No risk assertions were weakened. | FIX APPLIED / TARGETED VERIFIED |
+
+No application execution/risk logic has been modified by this audit so far. Existing user changes and untracked files remain preserved. A separate active OMP session continues to own the dashboard UI changes noted above.
+
+| 2026-12-07 | Preserved concurrent OMP work discovered after the initial checkpoint. A separate long-running goal session is modifying dashboard code and starting local verification servers; its `sidebar.tsx` diff and exact file snapshot were copied into the external checkpoint. | `dashboard/src/components/layout/sidebar.tsx`; `C:\qna_checkpoints\qna_main_20261207_012448\concurrent_sidebar.patch` | Confirmed exact diff removes the Colony nav item; no attempt made to revert or overwrite it. | PRESERVED / OWNER IS EXISTING OMP SESSION |
+| 2026-12-07 | Captured current local runtime/readiness evidence from the existing OMP worker. | Dashboard/API local endpoints and `logs/qa/api_guardian_timeout_check.log` | Dashboard `/` 200; backend `/health` 503; readiness 25/120, CAPITAL NO-GO; guardian 8/10 with api_health and heartbeat failing. | VERIFIED / BLOCKER OPEN |
+
+| 2026-12-07 | Corrected stale human-readable permission notes that claimed two admitted strategies despite an empty machine-readable map and withdrawn history. Preserved the historical measured block and empty strategies map; no promotion or permission was granted. | `data/trading_permission.json` | JSON parser passed; `permission_evidence_gate.py` returned `No strategies in ledger.` `verify_truth.py --check` and `verify_scoring.py` were still running at the time of this entry. | FIX APPLIED / PARTIAL VERIFIED |
+
+| 2026-12-07 | Re-ran the complete Python suite after the 10-failure triage and fixes. | Full `tests/` and `quant_nanggroe/tests/` suite | 3,531 passed, 0 failed, 13 skipped, 90 warnings, 3 subtests passed; exit 0; 541.89s. | VERIFIED |
+
+| 2026-12-07 | Regenerated canonical `TRUTH.md` through its sanctioned generator after permission-note correction and audit docs were added. | `TRUTH.md` | Generator reports live_py=1511, parse_fail=0, strategies=116, pages=46, fab_docs=0, ahead=40; subsequent `--check` passed. | VERIFIED |
+| 2026-12-07 | Re-ran permission and scorer evidence gates. | `data/trading_permission.json`, scorer modules | Permission gate: `No strategies in ledger.` Scoring gate: all 8 scorers importable. Both exit 0. | VERIFIED |
+
+| 2026-12-07 | Applied Ruff import sorting to 29 clean files. Left one remaining import-order finding in `engine/guardian/checks.py` untouched because the active OMP session owns that modified file. | 29 Python files under `quant_nanggroe`, `scripts`, and `tests` | Ruff recheck: 1 remaining I001 in the concurrently owned file. | PARTIAL VERIFIED |
+| 2026-12-07 | Ran strict Mypy over `quant_nanggroe`. | 1,061 Python source files | 5,924 errors across 725 files; exit 1. No ignores or strictness reductions applied. | BLOCKER / TYPE-DEBT ROADMAP REQUIRED |
+
+| 2026-12-07 | Ran the repository quality gate. | `scripts/quality_gate.py` | PASS, exit 0: compile 1,511 files / 0 parse failures; portability 0 violations / 2 allowlisted; permission evidence no strategies; order-send gate pass. | VERIFIED |
+
+| 2026-12-07 | Revalidated dashboard after OMP Colony-to-Agents UI merge and registry-liveness correction. | Dashboard Vitest, TypeScript, ESLint | Vitest 508 passed / 55 files; TypeScript passed; ESLint 0 errors / 113 warnings. One non-failing React missing-key warning remains in landing ticker test. | VERIFIED / WARNINGS OPEN |
+| 2026-12-07 | Corrected false zero active-agent count in dashboard and Agents page. | `dashboard/src/app/page.tsx`; `dashboard/src/app/agents/page.tsx`; `landing-sourced-facts.test.tsx` | Registry-only `/api/agents/status` rows now show UNKNOWN/unreported liveness rather than 0 active. Regression test passes. | FIX APPLIED / TARGETED VERIFIED |
+| 2026-12-07 | Updated nav-route test for canonical Colony redirect. | `dashboard/src/components/layout/__tests__/nav-routes.test.ts` | `/colony` compatibility alias maps to `/agents`; explicit redirect assertion; full Vitest passes. | FIX APPLIED / VERIFIED |
+
+| 2026-12-07 | Built the production dashboard after UI and liveness fixes. | `dashboard/npm run build` | Next.js 16.3.5 compiled, typechecked, generated 55 static pages, and exited 0. | VERIFIED |
+| 2026-12-07 | Checked installed dashboard dependencies. | `dashboard/npm ls --depth=0` | Exit 0; no missing or invalid top-level dependencies. | VERIFIED |
+
+| 2026-12-07 | Made agent status semantics explicit: registry-only records use `unknown` status/emotion and active count unavailable rather than idle/zero. Added regression coverage. | `dashboard/src/lib/api-client.ts`; `dashboard/src/app/agents/page.tsx`; `dashboard/src/app/page.tsx`; `landing-sourced-facts.test.tsx` | TypeScript passed; full Vitest 509 passed / 55 files; ESLint 0 errors / 113 warnings; production build passed. | VERIFIED |
+| 2026-12-07 | Revalidated and closed audit P1 QNA-EXEC-001/002 against current worktree code. | `quant_nanggroe/api/routes/brokers.py`; `quant_nanggroe/api/routes/trading.py`; 9 P1 test modules | `pytest tests/test_account_order_price_guards.py tests/test_account_risk_ordering.py tests/test_multi_account_execution.py tests/test_broker_order_route_uses_execution_manager.py tests/test_close_path_outcome.py tests/test_mandated_stop_loss.py tests/test_broker_profiles.py tests/test_universe_connector.py tests/test_whitelist_guard.py -q` → 111 passed in 13.21 s, exit 0. Account login is resolved and pinned, MARKET quote resolution happens before guards, and the route uses the engine Order through `ExecutionManager`. | FIXED / VERIFIED |
+
+| 2026-12-07 | Re-ran deterministic all-file scan after worktree growth. | 2,976 manifest paths | `files_2026-12-07.jsonl`: 2,949 text, 27 binary, 0 missing, 0 Python AST errors; 217 structured files parsed, 2 defects. Manifest SHA-256 `e3ee03883ab7379c84fd57b638dac7f2838eba23d72cd287fa831111c606874d`. | VERIFIED |
+| 2026-12-07 | Repaired two structured-config syntax defects and one encoding defect. | `deploy/platform/netlify.toml`; `.github/workflows/cto-watch.yml`; `plan/reports/QNA_FILE_AUDIT_2026-12-07/npm_audit_prod.json` | `tomllib`, `yaml.safe_load`, and `json.load` each parse their file; exit 0. Netlify stub fails its build on purpose; it no longer pretends the removed Flask tree exists. | FIXED / VERIFIED |
+| 2026-12-07 | Cleared remaining Ruff import-order findings. | `quant_nanggroe/api/routes/brokers.py`; `quant_nanggroe/engine/guardian/checks.py`; `scripts/fetch_forex_ohlcv.py`; `tests/test_autonomous_wiring_fixes.py` | `ruff check quant_nanggroe scripts tests --select I001` → All checks passed. Targeted tests: 89 passed in 7.78 s, exit 0. | FIXED / VERIFIED |
+| 2026-12-07 | Archived eight orphan deployment files for a different product. | `deploy/platform/*`; `deploy/nginx/nginx.conf` | Moved to `docs/archive/deploy_legacy_agentic_ai_2026-12-07/` with a per-file manifest; active `deploy/docker/` untouched because `ci.yml` validates it. No consumer referenced the archived paths. | RETIRED / VERIFIED |
+| 2026-12-07 | Removed a stale duplicate audit report tree after external backup. | `docs/full_audit_remediation_2026-12-07/` | 12 duplicate files removed; `README.md` now points at canonical `plan/reports/QNA_FULL_AUDIT_2026-12-07/`; backup at `C:\qna_checkpoints\docs_full_audit_2026-12-07\`. | DEDUPLICATED / VERIFIED |
+| 2026-12-07 | Re-ran repository gates after the repairs. | `plan_lint`, `quality_gate`, `phantom_gate`, `check_imports`, `graph_gate` | plan_lint PASS 227/208; quality PASS 1,529 files; phantom PASS no new; imports clean; graph 6/6. `verify_truth --check` reports STALE pending the final regeneration. | VERIFIED / TRUTH REGEN PENDING |

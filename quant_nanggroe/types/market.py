@@ -1,4 +1,4 @@
-"""Market data types for Quant Nanggroe AI.
+"""Market data types for Quant Nanggroe Algorithmics.
 
 Defines the core data structures for market data across all providers.
 Every field is validated and normalized regardless of the source provider.

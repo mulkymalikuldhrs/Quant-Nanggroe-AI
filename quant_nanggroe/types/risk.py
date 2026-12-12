@@ -1,4 +1,4 @@
-"""Risk types for Quant Nanggroe AI.
+"""Risk types for Quant Nanggroe Algorithmics.
 
 Defines risk assessment, VaR, CVaR, drawdown, and position sizing structures.
 These types enforce the constitutional risk limits that cannot be overridden.

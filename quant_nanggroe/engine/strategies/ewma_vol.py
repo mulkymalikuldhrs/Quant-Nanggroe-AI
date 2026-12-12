@@ -14,6 +14,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class EWMAVolStrategy(Strategy):
     """EWMA vol — exponentially weighted volatility tracking."""
+    required_indicators = ["close"]
 
     name = "ewma_vol"
     description = "EWMA vol: exponentially weighted volatility"
@@ -38,18 +40,30 @@ class EWMAVolStrategy(Strategy):
             if len(c) < self.period + 5:
                 return self._hold("Insufficient data")
             rets = c.pct_change().dropna()
+            if len(rets) < self.period + 10:
+                return self._hold("Insufficient returns")
             ewma = rets.ewm(span=self.period, min_periods=self.period).std()
             current_vol = float(ewma.iloc[-1]) if not np.isnan(ewma.iloc[-1]) else 0.0
-            avg_vol = float(rets.iloc[-self.period:].std())
+            # Baseline excludes the last twenty returns; including them let a
+            # spike raise its own yardstick and never clear `mult`.
+            avg_vol = float(rets.iloc[:-20].tail(self.period).std())
             price = float(c.iloc[-1])
-            if current_vol > avg_vol * self.mult:
+            # A volatility regime is not a direction. Until now both branches
+            # returned HOLD, so the strategy could never trade. A spike is
+            # traded with the prevailing EMA trend; otherwise flat.
+            trend = c.ewm(span=self.period, adjust=False).mean()
+            is_buy = price > float(trend.iloc[-1])
+            if current_vol > avg_vol * self.mult and current_vol > 0:
                 return StrategySignal(
                     strategy_name=self.name,
                     symbol=kwargs.get("symbol", ""),
-                    direction=SignalDirection.HOLD,
-                    confidence=0.7,
+                    direction=SignalDirection.BUY if is_buy else SignalDirection.SELL,
+                    confidence=0.6,
                     entry_price=round(price, 6),
-                    reasoning=f"EWMA vol spike: {current_vol:.4f} > {avg_vol*self.mult:.4f}",
+                    reasoning=(
+                        f"EWMA vol spike {current_vol:.4f} > "
+                        f"{avg_vol*self.mult:.4f}; trade the EMA trend"
+                    ),
                     indicators={"current_vol": round(current_vol, 6), "avg_vol": round(avg_vol, 6)},
                 )
             return self._hold(f"EWMA vol normal: {current_vol:.4f}")

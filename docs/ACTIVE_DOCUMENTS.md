@@ -1,0 +1,74 @@
+> **TIER 4 — evidence-linked register.** It lists which `docs/` files are active and what each may be cited for. It does not measure repository state; use `TRUTH.md` for counts and `CANONICAL.md` for policy.
+
+# Active documents under `docs/`
+
+Measured 2026-12-02 from the live tree. Register updated 2026-12-04 for
+`LOGGING.md`, 2026-12-05 for `FREE_PUBLIC_DATA_SOURCES.md` and
+`research_mapping.md`, then 2026-12-06 for `UI_SURFACE_MAP.md`, then
+2026-12-07 for the two dated audit folders. This is the
+registry of what is active, not a second authority ladder — precedence remains
+`AUTHORITY.md`.
+
+**Rule:** every Markdown file under `docs/` is either listed here or lives under
+`docs/archive/`. A new active doc must be added here and to the `.gitignore`
+whitelist in the same change. A doc that loses its last consumer moves to
+`docs/archive/` with an `ARCHIVED` banner and a row in
+`plan/reports/DOC_RECONCILIATION_*.md`; it is never silently deleted.
+
+## Register
+
+| File | Tier | What it is | May be cited for | Do not cite it for |
+|---|---|---|---|---|
+| `AUTHORITY.md` | 3 | Authority ladder and write rules | Which document wins a disagreement; tiering rules | Current counts or capability |
+| `ACTIVE_DOCUMENTS.md` | 4 | This register | Which `docs/` files are active and their roles | Repository state |
+| `UI_SURFACE_MAP.md` | 5 | Dashboard surface inventory and reachability rule | Which UI page backs which API family; API Explorer as structural fallback; dated verification | UI readiness, capital status, or backend correctness |
+| `uiux_blueprint_2026-12-07/README.md` | 5 | Dated UI/UX evidence baseline and target design (11 files) | Current page/route inventory, proposed information architecture, UI gaps | A plan of record, release approval, or permission to trade; §07 is a proposal register only |
+| `full_audit_remediation_2026-12-07/README.md` | 4 | Dated full-repository audit and remediation evidence (1 file) | Audit findings, verification evidence, and remaining-work register | A plan of record or a fix claim; §11 is a backlog register only |
+| `LOGGING.md` | 5 | Categorized logging implementation and operator guide for `plan/UNIFIED_MASTER_PLAN.md` §51 | Log file layout, category/status rules, CLI and dashboard usage, retention, export, redaction, coverage gate | Runtime correctness of the whole service, trading permission, or a capital claim |
+| `FREE_PUBLIC_DATA_SOURCES.md` | 5 | Free/public data providers already wired into `quant_nanggroe/data/providers/` | Which providers need a key and which stay inert without one | Current availability of a provider, data quality, or signals |
+| `GAPS.md` | 4 | Gap/defect register | Open gaps with their cited evidence | Current pass/fail of a gate it has not re-run |
+| `SHIP_REVIEW.md` | 4 | Ship verdict snapshot | Ship-readiness findings at its stated commit | State after later commits without a dated note |
+| `DEAD_API.md` | 5 | Register of mounted-but-uncalled routes marked `DEPRECATED (v8.1.0 triage)` | Which routes are still mounted yet unused by any dashboard page or plan task | Deletion (the routes still answer) or current mount state without re-running the app |
+| `STRATEGY_INVENTORY.md` | 5 | Superseded pointer to `plan/reports/STRATEGY_INVENTORY_2026-12-04.md` | Where the reproducible strategy inventory lives | Current registry counts; that report is dated |
+| `AUDIT_METHOD.md` | 5 | Audit procedure | How an audit partition is executed | Findings about the current tree |
+| `REPO_LAYOUT.md` | 5 | Measured layout, 2026-11-25 | Directory roles as of that measurement | Current file counts or wiring |
+| `FILE-INDEX.md` | 5 | Generated file index | Locating files, subject to regeneration | Authority or freshness |
+| `MASTER_DOCUMENT_INDEX.md` | 4 | Generated repository-wide Markdown navigation hub | Locating active, historical, generated, and subsystem documents | Authority or current-state evidence |
+| `REPO_TIDY_UP_2026-12-10.md` | 4 | Dated Graphify, inventory, and wiring-audit snapshot | Verified first-pass graph/inventory results and outstanding tidy-up scope | Completion, production readiness, or permission to trade |
+| `PIPELINE_AND_EXTENSION_CATALOGUE_2026-12-10.md` | 4 | Generated CI, build, extension, and maintenance-script inventory | Pipeline manifests, workflow jobs, package scripts, file-extension scope, and wiring-check entrypoints | Proof that every workflow/runtime path is correct |
+| `STRATEGY_DOSSIER_TEMPLATE.md` | 3 | Required fields for a strategy dossier | Dossier completeness checks | Any strategy's status or performance |
+| `STRATEGIES.md` | 5 | Strategy catalogue generated 2026-10-19 | Historical catalogue up to that date | Current registry contents; regenerated truth is the registry/`TRUTH.md` |
+| `DEMO_GO_LIVE_RUNBOOK.md` | 5 | Demo/live operating procedure | Ordered operator steps for a demo trial | Permission to trade; capital remains NO-GO |
+| `T15_E_REPO_FEATURE_INTEGRATION.md` | 5 | Integration catalogue; §1–2 generated by `scripts/t15_catalogue_gate.py` | Route/surface coverage evidence | Runtime correctness |
+| `T33_UNRESOLVED_EXITS.md` | 5 | Unresolved-exit investigation | Evidence for the blocked T33 task | A remediation claim |
+| `TIDY_LOG_2026-12-01.md` | 5 | Dated disposition log for the 2026-12-01 tidy | Why each tidied file was kept, wired, or deleted | Current module inventory |
+| `USD_NEWS_ARTIFACTS.md` | 5 | Pointer to archived USD-news dumps | Provenance of those artifacts | Market data or signals |
+| `qna_strategy_research_implementation_blueprint.md` | 5 | Indonesian research catalogue, v1.2 | Source material for `plan/UNIFIED_MASTER_PLAN.md` §44 / W21 | A plan of record or trading approval; the file itself says it is not one |
+| `research_mapping.md` | 5 | RISET → QNA intake register (papers → candidate experiments, X-R1…X-R6) | Provenance for the X-R research tasks and their experiment contracts | Strategy admission, performance, or permission to trade |
+
+`docs/adr/`, `docs/auto/`, `docs/diagrams/`, `docs/hypothesis/`,
+`docs/runbooks/`, and `docs/verdicts/`
+hold scoped artifacts, not policy. `docs/verdicts/` holds the three Tier-4
+verdict registers moved off the root on 2026-12-11. `docs/archive/` (indexed by `archive/INDEX.md`)
+holds historical documents; none of it is current state.
+
+## Why these are not archived
+
+- **`STRATEGIES.md`** — marked SUPERSEDED 2026-10-19 but still cited by
+  `docs/verdicts/TRADING_CAPITAL_VERDICT.md:236` and `plan/UNIFIED_MASTER_PLAN.md:724`. Kept with
+  its tier visible; regenerating the catalogue is a separate task.
+- **`TIDY_LOG_2026-12-01.md`** — cited by `CHANGELOG.md`, `STATUS_INDEX.md`,
+  `docs/GAPS.md`, `plan/UNIFIED_MASTER_PLAN.md`, and `archive/ARCHIVE_MANIFEST.md`.
+- **`USD_NEWS_ARTIFACTS.md`** — named as an evidence path in `plan/qna_plan.json`.
+- **`T15_E_REPO_FEATURE_INTEGRATION.md`** — its generated block is gated by
+  `scripts/t15_catalogue_gate.py`; moving it would break that gate's output path.
+- **`qna_strategy_research_implementation_blueprint.md`** — the single plan of
+  record (`plan/UNIFIED_MASTER_PLAN.md` §44) cites it as source. The plan, not the
+  blueprint, is execution authority.
+
+## Archived on 2026-12-02
+
+- `CAPITAL_VERDICT_2026-11-12.md` → `docs/archive/CAPITAL_VERDICT_2026-11-12.md`.
+  Its figures were stale (2 admitted, resolved account, 904 rows, `NO_STATE_FILE`)
+  and its "single source of truth" claim contradicted `TRUTH.md` precedence.
+  Current capital status is `TRUTH.md` §Capital verdict; policy is `CANONICAL.md`.

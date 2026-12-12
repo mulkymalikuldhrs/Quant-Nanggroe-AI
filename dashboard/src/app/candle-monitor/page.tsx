@@ -6,7 +6,9 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorBoundary } from "@/components/shared/error-boundary";
-import { cn } from "@/lib/utils";
+import { ProvenanceBadge } from "@/components/shared/provenance-badge";
+import { cn, isMeasured } from "@/lib/utils";
+import type { Provenance } from "@/lib/provenance";
 import { useWebSocket, buildWsUrl, type WSMessage, type CandleCloseEvent } from "@/lib/websocket";
 import { Activity, RefreshCw, Zap, Clock, TrendingUp, AlertTriangle, Flame, Filter } from "lucide-react";
 
@@ -15,11 +17,14 @@ interface CandleEvent {
   timeframe: string;
   timestamp: string;
   signal: string;
-  confidence: number;
+  // Optional: a candle the strategy had no opinion about carries no confidence.
+  // Declared `number` while the wire can omit it — `null * 100` is 0 and
+  // `null.toFixed` throws, so this is exactly the field that must be optional.
+  confidence?: number | null;
   traded: boolean;
   notified: boolean;
   error: string | null;
-  duration_ms: number;
+  duration_ms: number | null;
 }
 
 interface SchedulerStatus {
@@ -34,7 +39,7 @@ interface SchedulerStatus {
 interface TfPerf {
   total: number;
   traded: number;
-  avg_confidence: number;
+  avg_confidence?: number | null;
   signals: { buy: number; sell: number; hold: number };
 }
 
@@ -51,7 +56,11 @@ const SIGNAL_COLORS: Record<string, string> = {
   hold: "bg-slate-500/20 text-slate-400",
 };
 
-function formatDuration(ms: number): string {
+function formatDuration(ms: number | null): string {
+  // `duration_ms` is optional on the wire (websocket.ts:24). Substituting 0
+  // printed "0ms" for an event the backend never timed, which reads as
+  // "this took no time" rather than "we did not record how long this took".
+  if (!isMeasured(ms)) return "—";
   if (ms < 1000) return `${ms.toFixed(0)}ms`;
   return `${(ms / 1000).toFixed(1)}s`;
 }
@@ -68,7 +77,7 @@ interface SymbolPerf {
   total: number;
   traded: number;
   signals: { buy: number; sell: number; hold: number };
-  avg_confidence: number;
+  avg_confidence?: number | null;
 }
 
 interface Pagination {
@@ -79,7 +88,7 @@ interface Pagination {
 }
 
 function CandleMonitorContent() {
-  const [data, setData] = useState<{ status: SchedulerStatus; events: CandleEvent[]; tf_performance: Record<string, TfPerf>; symbol_performance: Record<string, SymbolPerf>; pagination: Pagination } | null>(null);
+  const [data, setData] = useState<{ status: SchedulerStatus; events: CandleEvent[]; tf_performance: Record<string, TfPerf>; symbol_performance: Record<string, SymbolPerf>; pagination: Pagination; provenance?: Provenance } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
@@ -96,8 +105,8 @@ function CandleMonitorContent() {
       const json = await res.json();
       setData(json);
       setError(null);
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
@@ -144,7 +153,7 @@ function CandleMonitorContent() {
             symbol: ev.symbol, timeframe: ev.timeframe, timestamp: ev.timestamp,
             signal: ev.signal, confidence: ev.confidence, traded: ev.traded,
             notified: ev.type !== "system", error: ev.error ?? null,
-            duration_ms: ev.duration_ms ?? 0,
+            duration_ms: isMeasured(ev.duration_ms) ? ev.duration_ms : null,
           }, ...prev.events].slice(0, 50)
         : prev.events;
       return { ...prev, events: nextEvents };
@@ -169,7 +178,7 @@ function CandleMonitorContent() {
             <Flame className="h-4 w-4 text-amber-400" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Candle Monitor</h1>
+            <h2 className="text-2xl font-bold tracking-tight">Candle Monitor</h2>
             <p className="text-sm text-muted-foreground">Real-time candle close events</p>
           </div>
         </div>
@@ -192,7 +201,7 @@ function CandleMonitorContent() {
             <Flame className="h-4 w-4 text-amber-400" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Candle Monitor</h1>
+            <h2 className="text-2xl font-bold tracking-tight">Candle Monitor</h2>
             <p className="text-sm text-muted-foreground">Real-time candle close events across all timeframes</p>
           </div>
         </div>
@@ -201,9 +210,15 @@ function CandleMonitorContent() {
             <Zap className="h-3 w-3" />
             {wsLive ? "WS LIVE" : "POLLING"}
           </Badge>
-          <Badge variant={status?.running ? "default" : "danger"} className="gap-1">
-            <span className={cn("h-2 w-2 rounded-full", status?.running ? "bg-emerald-400 animate-pulse" : "bg-red-400")} />
-            {status?.running ? "RUNNING" : "STOPPED"}
+          {/* F18, same defect class: with no status read, `status?.running` is
+              undefined and this asserted a red STOPPED — a scheduler we have
+              never successfully polled. Unknown is its own state. */}
+          <Badge variant={status == null ? "info" : status.running ? "default" : "danger"} className="gap-1">
+            <span className={cn(
+              "h-2 w-2 rounded-full",
+              status == null ? "bg-white/30" : status.running ? "bg-emerald-400" : "bg-red-400",
+            )} />
+            {status == null ? "UNKNOWN" : status.running ? "RUNNING" : "STOPPED"}
           </Badge>
           <Button variant="outline" size="sm" onClick={load}>
             <RefreshCw className="h-4 w-4" />
@@ -218,6 +233,10 @@ function CandleMonitorContent() {
         </div>
       )}
 
+      {/* The route reads a local state file. State that age so a stopped
+          daemon cannot render as a live feed with plausible timestamps. */}
+      {data?.provenance && <ProvenanceBadge provenance={data.provenance} />}
+
       {/* Status Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <Card className="border-border/50 bg-card/50">
@@ -226,7 +245,10 @@ function CandleMonitorContent() {
               <Activity className="h-4 w-4 text-muted-foreground" />
               <span className="text-xs text-muted-foreground">Total Events</span>
             </div>
-            <div className="text-2xl font-bold">{status?.total_events ?? 0}</div>
+            {/* F18: `?? 0` made a failed poll, a missing status and a genuinely
+                idle scheduler render the identical "0". Measured-to-zero is 0;
+                not-measured is an em dash. */}
+            <div className="text-2xl font-bold">{status?.total_events ?? "—"}</div>
           </CardContent>
         </Card>
         <Card className="border-border/50 bg-card/50">
@@ -235,7 +257,7 @@ function CandleMonitorContent() {
               <Zap className="h-4 w-4 text-muted-foreground" />
               <span className="text-xs text-muted-foreground">Symbols</span>
             </div>
-            <div className="text-2xl font-bold">{status?.symbols?.length ?? 0}</div>
+            <div className="text-2xl font-bold">{status?.symbols?.length ?? "—"}</div>
           </CardContent>
         </Card>
         <Card className="border-border/50 bg-card/50">
@@ -244,7 +266,11 @@ function CandleMonitorContent() {
               <Clock className="h-4 w-4 text-muted-foreground" />
               <span className="text-xs text-muted-foreground">Uptime</span>
             </div>
-            <div className="text-2xl font-bold">{formatUptime(status?.uptime_seconds ?? 0)}</div>
+            <div className="text-2xl font-bold">
+              {/* formatUptime(0) is a confident "0s" — the same glyph an absent
+                  status would print. Needs an explicit null check, not `?? 0`. */}
+              {status?.uptime_seconds != null ? formatUptime(status.uptime_seconds) : "—"}
+            </div>
           </CardContent>
         </Card>
         <Card className="border-border/50 bg-card/50">
@@ -278,8 +304,11 @@ function CandleMonitorContent() {
                   <div className="text-xs opacity-70 mt-1">
                     {perf.total} events | {perf.traded} trades
                   </div>
+                  {/* `null * 100` is 0 and `.toFixed` on null throws, so an
+                      unreported average rendered as a confident 0% confidence
+                      — indistinguishable from a strategy with no conviction. */}
                   <div className="text-xs opacity-70">
-                    Avg conf: {(perf.avg_confidence * 100).toFixed(0)}%
+                    Avg conf: {isMeasured(perf.avg_confidence) ? `${Math.round(perf.avg_confidence * 100)}%` : "—"}
                   </div>
                   <div className="flex gap-2 mt-2 text-xs">
                     <span className="text-emerald-400">↑{perf.signals.buy}</span>
@@ -315,7 +344,7 @@ function CandleMonitorContent() {
                     {perf.total} events | {perf.traded} trades
                   </div>
                   <div className="text-xs text-muted-foreground">
-                    Avg: {(perf.avg_confidence * 100).toFixed(0)}%
+                    Avg: {isMeasured(perf.avg_confidence) ? `${Math.round(perf.avg_confidence * 100)}%` : "—"}
                   </div>
                 </button>
               ))}
@@ -351,7 +380,7 @@ function CandleMonitorContent() {
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-medium">Candle Close Events</CardTitle>
           <CardDescription className="text-xs">
-            {data?.pagination?.total ?? 0} total events | Page {data?.pagination?.page ?? 1}/{data?.pagination?.pages ?? 1} | Auto-refreshing every 5s
+            {data?.pagination?.total == null ? "—" : data.pagination.total} total events | Page {data?.pagination?.page ?? 1}/{data?.pagination?.pages ?? 1} | Auto-refreshing every 5s
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -376,7 +405,7 @@ function CandleMonitorContent() {
                     {ev.signal.toUpperCase()}
                   </Badge>
                   <span className="text-xs text-muted-foreground min-w-[40px]">
-                    {(ev.confidence * 100).toFixed(0)}%
+                    {isMeasured(ev.confidence) ? `${Math.round(ev.confidence * 100)}%` : "—"}
                   </span>
                   {ev.traded && (
                     <Badge variant="default" className="text-xs bg-emerald-600">

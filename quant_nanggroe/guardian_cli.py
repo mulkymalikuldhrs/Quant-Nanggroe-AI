@@ -27,6 +27,3 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 from quant_nanggroe.engine.guardian.core import _main  # noqa: E402
-
-if __name__ == "__main__":
-    _main()

@@ -51,6 +51,14 @@ def risk_guard_approve(proposal: dict) -> dict:
     balance = proposal.get("account_balance", 0.0)
     daily_pnl = proposal.get("daily_pnl", 0.0)
     weekly_pnl = proposal.get("weekly_pnl", 0.0)
+    # Epoch seconds at which each open position was opened, read from the
+    # broker. MIN_HOLD is an EXIT-stage prop rule and its only input is how
+    # long the position has been held; without this the field stays empty,
+    # `hold_seconds` resolves to None, and the rule sits permanently in the
+    # UNMEASURED branch -- a sub-floor exit voids a funded account, and the
+    # rule that prevents it could never fire. Absent when the broker does not
+    # report it, which is the honest answer and is reported as unmeasurable.
+    position_open_times = proposal.get("position_open_times") or {}
 
     # Heuristic from ConstitutionalRiskGuard.evaluate(): values < 30 are % already
     sl_pct = sl if sl < 30 else (abs(sl - price) / price * 100 if price > 0 else sl)
@@ -61,11 +69,27 @@ def risk_guard_approve(proposal: dict) -> dict:
         quantity=volume,
         price=price,
         stop_loss_pct=sl_pct,
+        # SCALP_CAP is written against the dollar profit the order aims for
+        # ("no scalp above $150"). Without a measurable notional the intended
+        # profit is None, which is correct -- an order whose size cannot be
+        # measured has no measurable intended profit.
+        contract_size=proposal.get("contract_size") or 1.0,
+        take_profit_pct=proposal.get("take_profit_pct") or 0.0,
     )
+    # An unmeasured balance must NOT become a made-up portfolio. Substituting
+    # a fixed $100,000 here made every percentage limit compute against equity
+    # that does not exist. It was unreachable today (Phase 2's
+    # `missing_or_invalid_account_balance` veto returned first, so no
+    # phantom-vs-real verdict divergence was measurable), but a control that
+    # only fails because an UNRELATED check catches it first is one refactor
+    # away from a live bypass. Zero equity is refused by the constitutional
+    # guard's own balance check (checks.py), so the refusal now happens in the
+    # layer that owns the limit rather than being delegated downstream.
     pf = PortfolioSnapshot(
-        total_equity=balance if balance > 0 else 100_000.0,
+        total_equity=balance if balance > 0 else 0.0,
         daily_pnl=daily_pnl,
         weekly_pnl=weekly_pnl,
+        position_open_times=position_open_times,
     )
 
     constitutional_result = _CONSTITUTIONAL_GUARD.check_trade(req, pf)

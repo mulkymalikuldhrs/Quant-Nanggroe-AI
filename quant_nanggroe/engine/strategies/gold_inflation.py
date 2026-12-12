@@ -12,6 +12,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class GoldInflationStrategy(Strategy):
     """Gold Inflation — gold vs inflation dynamics."""
+    required_indicators = ["close"]
 
     name = "gold_inflation"
     description = "Gold inflation: momentum from gold vs inflation"

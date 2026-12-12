@@ -47,7 +47,7 @@ export function AssistantWidget() {
 
   // ── Chat state ──
   const [messages, setMessages] = useState<ChatMsg[]>([
-    { role: "assistant", text: "🤖 QNA Assistant ready.\nType a command or use quick buttons below.", ts: Date.now() },
+    { role: "assistant", text: "QNA Assistant ready.\nType a command or use quick buttons below.", ts: Date.now() },
   ]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -104,8 +104,12 @@ export function AssistantWidget() {
     const history = messages
       .filter(m => m.role === "user" || m.role === "assistant")
       .map(m => ({ role: m.role, content: m.text }));
+    // ponytail: apiRequest JSON.stringifies `body` itself (api-client.ts:77).
+    // Passing JSON.stringify(body) here double-encoded it — the backend received
+    // a JSON string LITERAL, so ChatLLMMessage.message parsed as garbage.
+    // Pass the object; the client owns the encoding.
     const post = (path: string, body: unknown) =>
-      apiRequest<{ reply: string }>(path, { method: "POST", body: JSON.stringify(body) });
+      apiRequest<{ reply: string }>(path, { method: "POST", body });
     try {
       // Upgrade to LLM when a model backend is configured; fall back to rules.
       let res: { reply: string };
@@ -123,7 +127,7 @@ export function AssistantWidget() {
     } catch (e) {
       setMessages(prev => [...prev, {
         role: "assistant",
-        text: `❌ ${e instanceof Error ? e.message : "Backend unavailable"}`,
+        text: e instanceof Error ? e.message : "Backend unavailable",
         ts: Date.now(),
       }]);
     } finally {
@@ -140,7 +144,7 @@ export function AssistantWidget() {
   if (!visible) {
     return (
       <button onClick={() => setVisible(true)}
-        className="fixed bottom-6 right-6 z-[9999] w-12 h-12 rounded-full bg-gradient-to-br from-cyan-500 to-blue-600 shadow-lg shadow-cyan-500/30 flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
+        className="fixed bottom-6 right-6 z-[9999] w-12 h-12 rounded-full bg-cyan-600 hover:bg-cyan-500 flex items-center justify-center transition-colors cursor-pointer"
         aria-label="Open QNA Assistant">
         <Bot className="w-6 h-6 text-white" />
       </button>
@@ -157,7 +161,7 @@ export function AssistantWidget() {
     >
       {/* Header — draggable */}
       <div onMouseDown={onDragStart}
-        className="flex items-center justify-between px-3 h-9 bg-gradient-to-r from-cyan-500/10 to-blue-500/10 border-b border-white/10 cursor-grab active:cursor-grabbing shrink-0">
+        className="flex items-center justify-between px-3 h-9 bg-white/[0.04] border-b border-white/10 cursor-grab active:cursor-grabbing shrink-0">
         <div className="flex items-center gap-2 pointer-events-none">
           <Bot className="w-4 h-4 text-cyan-400" />
           <span className="text-xs font-semibold text-white/80">QNA Assistant</span>

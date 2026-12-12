@@ -11,7 +11,10 @@ logger = logging.getLogger(__name__)
 
 
 class RegimeStore:
-    def __init__(self, db_path: str = "/tmp/quant_nanggroe_regime.db"):
+    def __init__(self, db_path: str = ""):
+        if not db_path:
+            from pathlib import Path
+            db_path = str(Path(__file__).resolve().parents[2] / "data" / "regime_store.db")
         self.db_path = db_path
         self._local = threading.local()
         self._init_db()

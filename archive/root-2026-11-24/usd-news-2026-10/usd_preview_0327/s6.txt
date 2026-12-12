@@ -1,0 +1,42 @@
+
+## PELUANG KENAIKAN SUKU BUNGA
+- Peluang kenaikan Oktober ada di rentang 17 sampai 23 persen.
+- Run sebelumnya mencatat rentang yang sama.
+- Peluang kenaikan Desember ada di 67,3 persen.
+- Catatan lama menyebut lebih dari 75 persen untuk Desember.
+- Jadi pasar menunda waktunya, bukan membatalkan kenaikan.
+- Analis Goolsbee menyebut inflasi masih masalah utama.
+- Dia menyebut jeda dan kenaikan dua kemungkinan yang hidup.
+- Peluang ini disebut sebagai rentang, bukan satu angka.
+- Dua sumber memakai waktu pengambilan yang berbeda.
+
+## BERITA YANG MASIH JALAN
+- Empat kapal ditembak di selat Hormuz sejak 1 Oktober.
+- Sumber: UKMTO lewat beberapa pemberita.
+- Jalur diplomasi masih hidup lewat perantara Qatar.
+- Iran menyatakan tidak ada solusi militer.
+- Ini bukan peristiwa baru. Run sebelumnya sudah mencatatnya.
+- Tidak ada pemberitaan baru dalam tiga puluh menit terakhir.
+- Server pencarian gagal beberapa kali di tengah run ini.
+- Jalur Qatar tidak berubah statusnya.
+
+## CATATAN RUN INI
+- Run sebelumnya pada 03:11 WIB. Jarak enam belas menit.
+- Tidak ada peristiwa baru, jadi laporan ini pendek.
+- Harga emas punya dua jenis angka yang berbeda.
+- Angka spot dipakai sebagai harga utama, yang lain sebagai pembanding.
+- Angka Brent tidak diukur ulang run ini.
+- Angka warisan ditandai supaya tidak dibaca sebagai hasil ukur baru.
+- Jumlah baris yang gugur saat pemindaian: lima baris.
+- Semuanya gugur karena huruf asing atau tanda pisah.
+- Pelajaran: pemindaian hanya menyaring huruf asing. Baca tetap wajib.
+- Tujuh bagian dokumen dibangun terpisah lalu dirangkai.
+- Setiap bagian diperiksa sebelum digabung ke berkas akhir.
+- Dua penjaga gagal karena saya menebak bentuk dokumen sendiri.
+- Dokumennya benar. Penjaganya yang dikoreksi.
+- Tujuh cacat lain ditemukan hanya lewat baca ulang.
+- Cacatnya: dua tanggal harga yang salah dan satu kata yang salah.
+- Cacatnya: satu huruf besar di tengah kalimat dan satu istilah aneh.
+- Cacatnya: satu jumlah rilis yang tidak terverifikasi.
+- Satu bagian sempat berisi bagian sumber dua kali.
+- Pemeriksaan baris kembar menangkapnya sebelum berkas ditulis.

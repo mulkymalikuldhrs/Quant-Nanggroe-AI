@@ -29,10 +29,12 @@ async def strategy_registry() -> dict[str, Any]:
     for name in sorted(names):
         try:
             meta = get_strategy_metadata(name)
+            # ponytail: some strategies define description as property object — coerce
+            desc = meta.get("description", "")
             strategies.append({
                 "id": name,
-                "name": meta.get("name", name),
-                "description": meta.get("description", ""),
+                "name": str(meta.get("name", name)),
+                "description": desc if isinstance(desc, str) else str(desc),
             })
         except ValueError:
             strategies.append({"id": name, "name": name, "description": ""})
@@ -43,6 +45,13 @@ async def strategy_registry() -> dict[str, Any]:
 async def strategy_detail(name: str) -> dict[str, Any]:
     """Return metadata for a single registered strategy."""
     try:
-        return get_strategy_metadata(name)
+        meta = get_strategy_metadata(name)
+        # ponytail: property-object description breaks pydantic → coerce (list endpoint :37 pattern)
+        out = dict(meta)
+        _desc = out.get("description", "")
+        out["description"] = _desc if isinstance(_desc, str) else str(_desc)
+        if not isinstance(out.get("name", name), str):
+            out["name"] = str(out.get("name", name))
+        return out
     except ValueError:
         raise HTTPException(status_code=404, detail=f"Strategy '{name}' not found")

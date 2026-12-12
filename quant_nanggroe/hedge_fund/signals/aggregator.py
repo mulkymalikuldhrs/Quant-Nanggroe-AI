@@ -61,36 +61,14 @@ def _correlation_bucket(name: str) -> str:
 
 
 def _bayesian_weight(tracker: Optional[SignalTracker], provider_name: str) -> float:
-    """Compute Bayesian-smoothed weight for a provider.
-
-    Uses Beta(1 + wins, 1 + losses) posterior.
-    Prior = Beta(1, 1) → uniform [0, 1].
-
-    Returns weight in [0.1, 3.0] where:
-        1.0 = no track record (default)
-        >1.5 = proven performer
-        <0.5 = poor track record
-    """
+    """Bayesian weight via tracker.get_weight() * 2 clamped [0.1, 3.0]."""
     if tracker is None:
-        return 1.0  # No tracker — equal weight
-
-    wr = tracker.win_rate(provider_name, window=30)
-    if wr <= 0:
-        return 1.0  # No closed trades yet
-
-    # Beta posterior: alpha = wins + 1, beta = losses + 1
-    alpha = wr * 30 + 1  # approximate from window
-    beta_param = (1 - wr) * 30 + 1
-    posterior_mean = alpha / (alpha + beta_param)
-
-    # Map posterior mean [0, 1] to weight [0.1, 3.0]
-    # Center at 1.0 for posterior = 0.5
-    if posterior_mean > 0.5:
-        weight = 1.0 + (posterior_mean - 0.5) * 4.0  # max 3.0 at 1.0
-    else:
-        weight = 0.1 + posterior_mean * 1.8  # min 0.1 at 0.0
-
-    return min(3.0, max(0.1, weight))
+        return 1.0
+    try:
+        w = tracker.get_weight(provider_name) * 2  # ponytail: get_weight is Beta(1+wins,1+losses) posterior
+    except Exception:
+        return 1.0
+    return max(0.1, min(3.0, w))
 
 
 # ── Main aggregator ───────────────────────────────────────────────────
@@ -119,14 +97,19 @@ def aggregate(symbol="EURUSD", ctx: Optional[CausalContext] = None,
     dxy_trend = "unknown"
     dxy_price = "?"
     try:
+        # market_context defines `currency_strength`, not
+        # `get_currency_strength`. The import raised every cycle, so the DXY read
+        # below it NEVER RAN and context_boost stayed at 1.0/1.0 -- the macro
+        # boost and damp never applied at all, and the log lines announcing
+        # "DXY bull -> buy confidence x0.85" could never have been emitted.
         from quant_nanggroe.hedge_fund.tools.market_context import (
-            get_currency_strength,
+            currency_strength,
             get_dxy,
         )
         dxy = get_dxy()
         dxy_trend = dxy.get("trend", "unknown")
         dxy_price = dxy.get("price", "?")
-        _ = get_currency_strength()
+        _ = currency_strength()
 
         if dxy_trend == "bull":
             context_boost["buy"] *= 0.85

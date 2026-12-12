@@ -229,23 +229,11 @@ class BrowserAgent(BaseAgent):
         * ``format`` – ``"png"`` or ``"jpeg"`` (default ``"png"``).
         * ``full_page`` – capture entire scrollable page.
         """
-        fmt = task.payload.get("format", "png")
-        full_page = task.payload.get("full_page", True)
-        selector = task.payload.get("selector")
-
-        # Simulate screenshot generation
-        screenshot_data = b"\x89PNG\r\n\x1a\n" + bytes(1024)  # mock PNG header
-        if self._current_page:
-            self._current_page.screenshot = screenshot_data
-
-        return {
-            "action": "screenshot",
-            "format": fmt,
-            "full_page": full_page,
-            "selector": selector,
-            "size_bytes": len(screenshot_data),
-            "stealth_score": self._stealth_score if self._stealth_mode else 0.5,
-        }
+        # FAIL-CLOSED: no screenshot backend wired — refuse instead of fake PNG
+        raise NotImplementedError(
+            "screenshot unavailable: no browser backend wired. "
+            "Wire a real CDP/playwright backend instead of mock bytes."
+        )
 
     # ── Interaction ──
 

@@ -17,6 +17,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from quant_nanggroe.engine.lers_engine import LERSEngine
 from quant_nanggroe.types.engine import (
     DecisionAction,
     MarketRegime,

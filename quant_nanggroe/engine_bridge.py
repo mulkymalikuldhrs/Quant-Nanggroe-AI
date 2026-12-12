@@ -203,10 +203,20 @@ class EnginePriceProvider:
     """Synchronous price provider with multi-exchange failover, caching, and rate limiting.
 
     Replaces live_engine.py's BinanceConnector with one that:
-    - Uses engine/data/rate_limiter for rate limiting
-    - Uses engine/data/caching for response caching
     - Fetches from Bybit (fast) -> OKX (fast) -> CoinGecko (slow)
     - Raises RuntimeError when all sources fail (no synthetic data)
+
+    Rate limiting is the fixed _min_interval floor in _rate_limit(). There is
+    no per-exchange token bucket: engine/data/rate_limiter and
+    engine/data/caching do not exist in this tree, and the optional imports
+    that referenced them could only ever raise. Every consumer already guards
+    with `if self._cache:` / `if self._rate_limiter:`, so removing them changes
+    no behaviour -- but the docstring used to advertise two subsystems that
+    were never wired, which is how a reader concludes caching exists.
+
+    No response cache either. _cache is always None, so every read is a live
+    HTTP request. That is a real cost against a rate-limited upstream, so it
+    is recorded here rather than left to be discovered.
     """
 
     def __init__(self, cache_ttl: int = 60):
@@ -214,23 +224,12 @@ class EnginePriceProvider:
         self._last_request = 0.0
         self._min_interval = 0.3
 
+        # Always None. Kept as named attributes because every read site guards
+        # on them; a future real cache can be assigned here without touching
+        # the call sites.
         self._rate_limiter = None
         self._cache = None
         self._exchange = ExchangeBypassProvider(cache_ttl=cache_ttl)
-        self._init_engine_components()
-
-    def _init_engine_components(self):
-        try:
-            from quant_nanggroe.engine.data.rate_limiter import RateLimiter
-            self._rate_limiter = RateLimiter()
-        except Exception as e:
-            log.debug(f"RateLimiter unavailable: {e}")
-
-        try:
-            from quant_nanggroe.engine.data.caching import TermuxDiskCache
-            self._cache = TermuxDiskCache(db_path=str(DATA_DIR / "engine_bridge_cache.db"), default_ttl=self.cache_ttl)
-        except Exception as e:
-            log.debug(f"DiskCache unavailable: {e}")
 
     def _rate_limit(self):
         now = time.time()

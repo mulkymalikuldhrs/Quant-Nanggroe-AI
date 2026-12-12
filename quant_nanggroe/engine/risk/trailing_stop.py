@@ -11,11 +11,16 @@ GATE-7 upgrade (2026-08-22):
 """
 from __future__ import annotations
 
+import json
 import logging
-from dataclasses import dataclass
+import os
+from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Dict, Optional
 
 log = logging.getLogger("QNA.TrailingStop")
+
+_DEFAULT_STATE_FILE = Path(__file__).resolve().parents[3] / "data" / "trailing_state.json"
 
 
 @dataclass
@@ -43,9 +48,41 @@ class TrailingStopState:
 
 
 class TrailingStopManager:
-    def __init__(self, config: Optional[TrailingStopConfig] = None):
+    def __init__(self, config: Optional[TrailingStopConfig] = None, state_file: Optional[str | Path] = None):
         self.config = config or TrailingStopConfig()
+        self._state_file = Path(state_file) if state_file else _DEFAULT_STATE_FILE
         self._positions: Dict[str, TrailingStopState] = {}
+        self._load()
+
+    def _is_test_env(self) -> bool:
+        return bool(os.getenv("PYTEST_CURRENT_TEST")) and self._state_file == _DEFAULT_STATE_FILE
+
+    def _load(self) -> None:
+        if self._is_test_env():
+            return
+        try:
+            if not self._state_file.exists():
+                return
+            raw = json.loads(self._state_file.read_text(encoding="utf-8"))
+            for sym, d in raw.items():
+                try:
+                    self._positions[sym] = TrailingStopState(**d)
+                except Exception:
+                    continue
+        except Exception as e:
+            log.warning("TrailingStop load failed %s: %s", self._state_file, e)
+
+    def _save(self) -> None:
+        if self._is_test_env():
+            return
+        try:
+            self._state_file.parent.mkdir(parents=True, exist_ok=True)
+            data = {k: asdict(v) for k, v in self._positions.items()}
+            tmp = self._state_file.with_name(self._state_file.name + ".tmp")
+            tmp.write_text(json.dumps(data), encoding="utf-8")
+            tmp.replace(self._state_file)
+        except Exception as e:
+            log.warning("TrailingStop save failed %s: %s", self._state_file, e)
 
     def add_position(self, symbol: str, entry_price: float, side: str = "BUY"):
         is_long = str(side).upper() in ("BUY", "LONG")
@@ -61,9 +98,12 @@ class TrailingStopManager:
             symbol=symbol,
             side=side,
         )
+        self._save()
 
     def remove_position(self, symbol: str):
-        self._positions.pop(symbol, None)
+        removed = self._positions.pop(symbol, None)
+        if removed is not None:
+            self._save()
 
     def update(self, symbol: str, current_price: float,
                 atr: Optional[float] = None) -> Optional[str]:
@@ -85,6 +125,8 @@ class TrailingStopManager:
         state = self._positions.get(symbol)
         if not state:
             return None
+        # ponytail: snapshot for dirty-check -> persist only if mutated
+        _orig = asdict(state)
 
         is_long = str(state.side).upper() in ("BUY", "LONG")
 
@@ -155,6 +197,8 @@ class TrailingStopManager:
                 self.remove_position(symbol)
                 return symbol
 
+        if asdict(state) != _orig:
+            self._save()
         return None
 
     def get_stop_price(self, symbol: str) -> Optional[float]:

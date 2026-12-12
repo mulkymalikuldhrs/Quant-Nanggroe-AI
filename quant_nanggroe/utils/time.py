@@ -1,4 +1,4 @@
-"""Time and market hours utilities for Quant Nanggroe AI.
+"""Time and market hours utilities for Quant Nanggroe Algorithmics.
 
 Handles market hours detection, timezone conversion,
 and scheduling for different market types.

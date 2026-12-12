@@ -12,6 +12,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class FibonacciArcStrategy(Strategy):
     """Fibonacci Arc — trend reversal at support/resistance arcs."""
+    required_indicators = ["close", "high", "low"]
 
     name = "fibonacci_arc"
     description = "Fibonacci arc: support/resistance arcs from swings"

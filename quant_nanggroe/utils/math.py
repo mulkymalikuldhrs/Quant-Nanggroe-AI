@@ -1,4 +1,4 @@
-"""Mathematical utility functions for Quant Nanggroe AI.
+"""Mathematical utility functions for Quant Nanggroe Algorithmics.
 
 Pure functions for common financial calculations.
 No external API calls, no side effects, fully deterministic.

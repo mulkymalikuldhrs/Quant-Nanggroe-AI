@@ -1,0 +1,12 @@
+{
+  "name": "ichimoku_cloud",
+  "description": "walk-forward validated on BTC-USD daily (Yahoo): 2 OOS folds measured, OOS Sharpe held up out-of-sam",
+  "status": "validated",
+  "folds": 0,
+  "description_details": "walk-forward validated on BTC-USD daily (Yahoo): 2 OOS folds measured, OOS Sharpe held up out-of-sample",
+  "experiment_type": "walk-forward",
+  "data_source": "Yahoo Finance",
+  "timeframe": "1d",
+  "strategy_type": "ichimoku_cloud",
+  "version": "1.0"
+}

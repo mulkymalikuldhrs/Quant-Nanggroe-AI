@@ -1,20 +1,33 @@
-"""Legacy shim — WalkForwardRegistry moved to archive.
+"""Public shim for the walk-forward strategy registry.
 
-Original file archived to archive/strategy_legacy_2026-08-28/engine_strategy/registry.py
-via robocopy /MOVE. This shim preserves legacy import path.
+The implementation lives in ``_registry_impl``, a normal module in this
+tracked package. It used to live in
+``archive/strategy_legacy_2026-08-28/engine_strategy/registry.py`` and be
+loaded by path with ``importlib.util.spec_from_file_location``. That was
+unsound: ``/archive/`` is gitignored (``.gitignore``) and the file was
+untracked, so every correctness fix in it was invisible to ``git status``
+and lost on a fresh clone -- while this shim, which WAS tracked, kept
+reloading the stale copy. The implementation is now a tracked module and
+this shim is an ordinary import, so the code and its tests travel together.
+
+This module keeps re-exporting exactly the public names it always did.
+Importers must keep working unchanged, so do not narrow ``__all__``.
 """
-import importlib.util
-import pathlib
-import sys
+from ._registry_impl import (
+    StrategyMetadata,
+    WalkForwardRegistry,
+    WalkForwardResult,
+    compute_factor_exposures,
+    sharpe_ci_to_registry,
+)
 
-_archive = pathlib.Path(__file__).resolve().parents[3] / "archive" / "strategy_legacy_2026-08-28" / "engine_strategy" / "registry.py"
-_spec = importlib.util.spec_from_file_location("quant_nanggroe.engine.strategy.registry_archived", _archive)
-_mod = importlib.util.module_from_spec(_spec)
-sys.modules[_spec.name] = _mod
-assert _spec.loader is not None
-_spec.loader.exec_module(_mod)
-WalkForwardRegistry = _mod.WalkForwardRegistry
-StrategyMetaRegistry = _mod.StrategyMetaRegistry
-WalkForwardResult = _mod.WalkForwardResult
-StrategyMetadata = _mod.StrategyMetadata
-__all__ = ["WalkForwardRegistry", "StrategyMetaRegistry", "WalkForwardResult", "StrategyMetadata"]
+StrategyMetaRegistry = WalkForwardRegistry
+
+__all__ = [
+    "WalkForwardRegistry",
+    "StrategyMetaRegistry",
+    "WalkForwardResult",
+    "StrategyMetadata",
+    "compute_factor_exposures",
+    "sharpe_ci_to_registry",
+]

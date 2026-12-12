@@ -7,7 +7,7 @@ This broker NEVER runs in production unless explicitly opted-in.
 """
 import os as _os
 
-if _os.environ.get("QNA_ALLOW_PAPER") != "1":
+if _os.environ.get("QNA_ALLOW_PAPER", "").strip() != "1":
     raise ImportError(
         "PaperBroker is DISABLED (REAL-ONLY mode). "
         "Set QNA_ALLOW_PAPER=1 to enable for testing only."
@@ -66,7 +66,7 @@ class PaperBroker(Broker):
         self._min_commission = min_commission
         self._positions: Dict[str, PositionInfo] = {}
         self._prices: Dict[str, float] = {}
-        self._connected = False
+        self._connected = True
         self._order_history: List[Order] = []
         self._fill_history: List[Fill] = []
         self._pending_orders: List[Order] = []
@@ -112,11 +112,13 @@ class PaperBroker(Broker):
             order.status = OrderStatus.REJECTED
             return order
 
-        # Get current price
         current_price = self._prices.get(order.symbol)
         if current_price is None or current_price <= 0:
+            current_price = getattr(order, "price", None)
+        if current_price is None or current_price <= 0:
             order.status = OrderStatus.REJECTED
-            order.metadata["rejection_reason"] = "No price data available"
+            order.metadata["reason"] = "No price data available"
+            order.metadata["rejection_reason"] = order.metadata["reason"]
             return order
 
         # Determine execution price
@@ -348,7 +350,7 @@ class PaperBroker(Broker):
         if symbol in self._positions:
             pos = self._positions[symbol]
             new_qty = pos.quantity + qty
-            if new_qty == 0:
+            if abs(new_qty) < 1e-9:
                 del self._positions[symbol]
             else:
                 # Weighted average entry price

@@ -397,7 +397,15 @@ class JupiterV6Client:
                     commitment=Confirmed,
                 )
 
-                status = "confirmed"
+                # UNKNOWN until the chain actually reports the outcome. This
+                # used to default to "confirmed", which meant a swap whose
+                # transaction metadata never came back -- not yet mined,
+                # dropped from the RPC, or simply absent -- was reported as
+                # FILLED. A caller sees a fill that never happened, and a
+                # position it does not hold. Only a confirmed transaction
+                # with an error is "failed"; only an observed success is
+                # "confirmed"; neither is "unknown".
+                status = "unknown"
                 slot = None
                 fee = 0
                 out_amount = quote.out_amount
@@ -407,8 +415,10 @@ class JupiterV6Client:
                     meta = tx_details.value.transaction.meta
                     if meta:
                         fee = meta.fee
-                        if meta.err:
-                            status = "failed"
+                        status = "failed" if meta.err else "confirmed"
+                # A missing `meta` with a present `tx_details.value` is the
+                # RPC's "not indexed yet" case: the signature exists but the
+                # outcome is not readable. Leave it unknown.
 
                 return JupiterSwapResult(
                     signature=signature,

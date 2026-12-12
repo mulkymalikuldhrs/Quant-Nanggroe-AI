@@ -1,10 +1,18 @@
-"""MT5 Broker Diagnostic — troubleshoot retcode=10017 (Trade disabled).
+r"""MT5 Broker Diagnostic — troubleshoot retcode=10017 (Trade disabled).
 
 Run this script to diagnose why EA trading is blocked.
 It tests multiple scenarios and provides actionable recommendations.
 
-Usage:
-    set PYTHONPATH= && C:\Python314\python.exe scripts\broker_diagnostic.py
+Usage (project venv; PYTHONPATH is unset because it leaks from the parent
+process and has silently corrupted results in this repo before):
+    env -u PYTHONPATH PYTHONPATH=. .venv/Scripts/python.exe scripts/broker_diagnostic.py
+
+READ-ONLY DIAGNOSTIC (2026-12-02): this tool never submits, modifies, or
+cancels an order. It uses `mt5.order_check` for broker-side pre-validation,
+then reports account, terminal, symbol, history, and position information.
+An order check is not proof that an order would execute. End-to-end execution
+must be tested separately through the sanctioned order gateway on an isolated
+demo account with explicit operator authorization.
 """
 from __future__ import annotations
 
@@ -18,6 +26,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from dotenv import load_dotenv
 
+from quant_nanggroe.utils import tool_paths
+
 load_dotenv(".env")
 
 import MetaTrader5 as mt5
@@ -26,7 +36,6 @@ import MetaTrader5 as mt5
 LOGIN = int(os.getenv("MT5_LOGIN", "0"))
 PASSWORD = os.getenv("MT5_PASSWORD", "")
 SERVER = os.getenv("MT5_SERVER", "")
-
 
 def banner(text: str) -> None:
     print()
@@ -49,9 +58,7 @@ def run_diagnostics() -> dict:
 
     banner("MT5 CONNECTION")
     # Try attaching to already-logged-in terminal first (same as mt5_broker.py)
-    term_path = os.getenv("MT5_TERMINAL_PATH",
-                          r"C:\Program Files\MetaTrader 5\terminal64.exe")
-    init_ok = mt5.initialize(path=term_path, timeout=15000)
+    init_ok = mt5.initialize(**tool_paths.mt5_initialize_kwargs(15000))
     if not init_ok:
         init_ok = mt5.initialize()
     if not init_ok:
@@ -76,8 +83,9 @@ def run_diagnostics() -> dict:
         check(f"Balance: ${acc.balance:.2f}", True)
         check(f"Equity: ${acc.equity:.2f}", True)
         check(f"Leverage: 1:{acc.leverage}", True)
-        check(f"Trade mode: {acc.trade_mode} ({'ENABLED' if acc.trade_mode == 0 else 'DISABLED'})", acc.trade_mode == 0)
-        results["trade_mode"] = acc.trade_mode
+        account_type = {0: "DEMO", 1: "CONTEST", 2: "REAL"}.get(acc.trade_mode, f"UNKNOWN({acc.trade_mode})")
+        check(f"Account type: {account_type}", True)
+        results["account_type"] = account_type
         results["balance"] = acc.balance
         results["leverage"] = acc.leverage
 
@@ -99,9 +107,9 @@ def run_diagnostics() -> dict:
         if si:
             mode = si.trade_mode
             visible = si.visible
-            mode_str = {0: "NORMAL", 1: "LONG_ONLY", 2: "SHORT_ONLY",
-                       3: "CLOSE_ONLY", 4: "DISABLED"}.get(mode, f"UNKNOWN({mode})")
-            is_tradeable = mode == 0
+            mode_str = {0: "DISABLED", 1: "LONG_ONLY", 2: "SHORT_ONLY",
+                       3: "CLOSE_ONLY", 4: "FULL"}.get(mode, f"UNKNOWN({mode})")
+            is_tradeable = mode in (1, 2, 4)
             check(f"{sym}: trade_mode={mode} ({mode_str}), visible={visible}, "
                   f"vol={si.volume_min}-{si.volume_max}", is_tradeable)
             if is_tradeable:
@@ -111,7 +119,7 @@ def run_diagnostics() -> dict:
 
     results["tradeable_symbols"] = tradeable
 
-    banner("ORDER TEST — Market Order (IOC)")
+    banner("ORDER CHECK ? Market Order (IOC)")
     test_symbol = tradeable[0] if tradeable else "EURUSD"
     si = mt5.symbol_info(test_symbol)
     if si and not si.visible:
@@ -120,7 +128,6 @@ def run_diagnostics() -> dict:
     tick = mt5.symbol_info_tick(test_symbol)
     if tick:
         note(f"Tick: bid={tick.bid}, ask={tick.ask}")
-        # Try IOC
         req = {
             "action": mt5.TRADE_ACTION_DEAL,
             "symbol": test_symbol,
@@ -129,20 +136,19 @@ def run_diagnostics() -> dict:
             "price": tick.ask,
             "deviation": 10,
             "magic": 999999,
-            "comment": "DIAG-IOC",
+            "comment": "DIAG-IOC-CHECK",
             "type_filling": mt5.ORDER_FILLING_IOC,
         }
-        result = mt5.order_send(req)
+        result = mt5.order_check(req)
         if result:
-            check(f"IOC order: retcode={result.retcode}, comment={result.comment}", result.retcode == 0)
-            note(f"  Order: {result.order}, Deal: {result.deal}")
-            results["ioc_retcode"] = result.retcode
-            results["ioc_comment"] = result.comment
+            check(f"IOC order_check: retcode={result.retcode}, comment={result.comment}", result.retcode == 0)
+            results["ioc_check_retcode"] = result.retcode
+            results["ioc_check_comment"] = result.comment
         else:
-            check("IOC order: returned None", False)
+            check("IOC order_check: returned None", False)
             note(f"  Error: {mt5.last_error()}")
 
-    banner("ORDER TEST — Market Order (FOK)")
+    banner("ORDER CHECK ? Market Order (FOK)")
     if tick:
         req = {
             "action": mt5.TRADE_ACTION_DEAL,
@@ -152,19 +158,18 @@ def run_diagnostics() -> dict:
             "price": tick.ask,
             "deviation": 10,
             "magic": 999999,
-            "comment": "DIAG-FOK",
+            "comment": "DIAG-FOK-CHECK",
             "type_filling": mt5.ORDER_FILLING_FOK,
         }
-        result = mt5.order_send(req)
+        result = mt5.order_check(req)
         if result:
-            check(f"FOK order: retcode={result.retcode}, comment={result.comment}", result.retcode == 0)
-            results["fok_retcode"] = result.retcode
+            check(f"FOK order_check: retcode={result.retcode}, comment={result.comment}", result.retcode == 0)
+            results["fok_check_retcode"] = result.retcode
         else:
-            check("FOK order: returned None", False)
+            check("FOK order_check: returned None", False)
 
-    banner("ORDER TEST — Pending LIMIT Order")
+    banner("ORDER CHECK ? Pending LIMIT")
     if tick and si:
-        # Try a limit order far from current price (won't fill, but tests if placing is allowed)
         limit_price = round(tick.bid - 1.0, 5) if "JPY" not in test_symbol else round(tick.bid - 1.0, 3)
         req = {
             "action": mt5.TRADE_ACTION_PENDING,
@@ -173,42 +178,15 @@ def run_diagnostics() -> dict:
             "type": mt5.ORDER_TYPE_BUY_LIMIT,
             "price": limit_price,
             "magic": 999999,
-            "comment": "DIAG-LIMIT",
+            "comment": "DIAG-LIMIT-CHECK",
             "type_filling": mt5.ORDER_FILLING_RETURN,
         }
-        result = mt5.order_send(req)
+        result = mt5.order_check(req)
         if result:
-            check(f"LIMIT order: retcode={result.retcode}, comment={result.comment}", result.retcode == 0)
-            if result.retcode == 0 and result.order:
-                # Cancel the pending order
-                mt5.order_send({
-                    "action": mt5.TRADE_ACTION_REMOVE,
-                    "order": result.order,
-                })
-                note("  (cancelled test order)")
-            results["limit_retcode"] = result.retcode
+            check(f"LIMIT order_check: retcode={result.retcode}, comment={result.comment}", result.retcode == 0)
+            results["limit_check_retcode"] = result.retcode
         else:
-            check("LIMIT order: returned None", False)
-
-    banner("ORDER CHECK — Pre-validation")
-    if tick:
-        req = {
-            "action": mt5.TRADE_ACTION_DEAL,
-            "symbol": test_symbol,
-            "volume": 0.01,
-            "type": mt5.ORDER_TYPE_BUY,
-            "price": tick.ask,
-            "deviation": 10,
-            "magic": 999999,
-            "comment": "DIAG-CHECK",
-            "type_filling": mt5.ORDER_FILLING_IOC,
-        }
-        check_result = mt5.order_check(req)
-        if check_result:
-            check(f"order_check: retcode={check_result.retcode}, comment={check_result.comment}", check_result.retcode == 0)
-            results["check_retcode"] = check_result.retcode
-        else:
-            check("order_check: returned None", False)
+            check("LIMIT order_check: returned None", False)
 
     banner("TRADE HISTORY — Last 10 Deals")
     now = datetime.now(timezone.utc)
@@ -236,13 +214,12 @@ def run_diagnostics() -> dict:
     banner("DIAGNOSIS")
 
     algo_enabled = results.get("algo_trading", False)
-    ioc_retcode = results.get("ioc_retcode", -1)
-    limit_retcode = results.get("limit_retcode", -1)
+    ioc_retcode = results.get("ioc_check_retcode", -1)
+    limit_retcode = results.get("limit_check_retcode", -1)
 
     if algo_enabled and ioc_retcode == 0:
-        print("\n  [OK] ALL CLEAR - EA trading is working!")
-        print("  The issue was likely in the code, not the broker.")
-        print("  Try running: python qna.py daemon")
+        print("\n  [OK] IOC ORDER CHECK ACCEPTED")
+        print("  Broker pre-validation passed. No order was submitted or executed.")
     elif not algo_enabled:
         print("\n  [FAIL] ALGO TRADING IS DISABLED IN MT5 TERMINAL")
         print("  -------------------------------------------")
@@ -300,4 +277,9 @@ def run_diagnostics() -> dict:
 
 
 if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="MT5 broker diagnostic probe (read-only by default).")
+    parser.parse_args()
     run_diagnostics()

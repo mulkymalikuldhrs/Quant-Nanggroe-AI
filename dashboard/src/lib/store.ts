@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { apiRequest, agentsApi } from "./api-client";
+import { ApiError, apiRequest, agentsApi, portfolioApi } from "./api-client";
 
 // ── Types ───────────────────────────────────────────────────────────
 
@@ -19,8 +19,10 @@ interface PositionInfo {
 }
 
 interface PortfolioSummary {
-  total_value: number;
-  unrealized_pnl: number;
+  // Optional: an unmeasured total stays absent and renders "—". A measured 0
+  // is still 0 and is printed as $0.00.
+  total_value?: number;
+  unrealized_pnl?: number;
   position_count: number;
   cash_balance?: number | null;
 }
@@ -29,12 +31,13 @@ interface PortfolioRisk {
   var_95: number;
   max_drawdown: number;
   current_drawdown: number;
-  daily_pnl_pct: number;
+  daily_pnl_pct: number | null;
   risk_status: string;
 }
 
 interface KillSwitchStatus {
-  is_active: boolean;
+  /** `null` = unreadable, i.e. UNKNOWN. Never coerce this to `false`. */
+  is_active: boolean | null;
   activated_at: string | null;
   activation_reason: string | null;
   message: string;
@@ -48,8 +51,20 @@ interface Notification {
 }
 
 interface SystemHealth {
+  // `status` is the backend's own verdict and is deliberately NOT normalised
+  // to a boolean. The server distinguishes healthy / degraded /
+  // halted_no_validated_edge, and collapsing that to "up" would erase the one
+  // state an operator most needs to see.
   status: string;
   service: string;
+  // "true" / "false" as strings -- that is what the API returns. Null when
+  // the server did not say, which is different from saying "false".
+  startup_complete: string | null;
+  execution_backend: string | null;
+  trading_permitted: boolean | null;
+  // Why capital is NO-GO. `null` means /health did not explain — never
+  // substitute "OK", which is the one reason that would be a lie.
+  trading_permission_reason: string | null;
 }
 
 // ── Granular loading & error tracking ──────────────────────────────
@@ -65,36 +80,28 @@ type EndpointName =
   | "health" | "killSwitch";
 
 // ── Real-time data from WebSocket ──────────────────────────────────
+//
+// Aliased from lib/websocket rather than redeclared: a second copy of a wire
+// shape is how these drifted from ws.py in the first place.
 
-interface RealtimePrices {
-  [symbol: string]: { price: number; change_24h: number };
-}
+export type { WSRegime, WSRisk, WSPortfolio, WSTicker } from "./websocket";
+import type { WSRegime, WSRisk, WSPortfolio, WSTicker } from "./websocket";
 
-interface RealtimeRegime {
-  market: string;
-  confidence: number;
-}
-
-interface RealtimeRisk {
-  var_95: number;
-  drawdown: number;
-  kill_switch: boolean;
-}
-
-interface RealtimePortfolio {
-  total_value: number;
-  daily_pnl: number;
-  positions: number;
-  cash_balance?: number;
-}
+type RealtimePrices = Record<string, WSTicker>;
+type RealtimeRegime = WSRegime;
+type RealtimeRisk = WSRisk;
+type RealtimePortfolio = WSPortfolio;
 
 // ── Store Interface ────────────────────────────────────────────────
 
 interface AppState {
   // UI state
   sidebarOpen: boolean;
-  killSwitch: boolean;
-  autoTrade: boolean;
+  // `null` means NOT MEASURED -- the backend did not answer, or answered
+  // without the field. It is deliberately distinct from `false`, which means
+  // "verified not halted". Collapsing the two is how a failed read renders as
+  // a green all-clear over a live halt.
+  killSwitch: boolean | null;
   activeAgents: string[];
   selectedSymbol: string;
   selectedExchange: string;
@@ -124,7 +131,6 @@ interface AppState {
   // Actions — UI
   toggleSidebar: () => void;
   toggleKillSwitch: () => Promise<void>;
-  toggleAutoTrade: () => void;
   setActiveAgents: (agents: string[]) => void;
   setSelectedSymbol: (symbol: string) => void;
   setSelectedExchange: (exchange: string) => void;
@@ -163,8 +169,7 @@ const MAX_NOTIFICATIONS = 50;
 export const useAppStore = create<AppState>((set, get) => ({
   // ── Initial UI state ──────────────────────────────────────────
   sidebarOpen: true,
-  killSwitch: false,
-  autoTrade: false,
+  killSwitch: null,
   activeAgents: [],
   selectedSymbol: "EURUSD",
   selectedExchange: "mt5",
@@ -212,7 +217,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         ? await agentsApi.resetKillSwitch()
         : await agentsApi.activateKillSwitch("MANUAL");
       set((s) => ({
-        killSwitch: data.is_active,
+        killSwitch: data.is_active ?? null,
         killSwitchStatus: {
           is_active: data.is_active,
           activated_at: data.activated_at ?? null,
@@ -228,6 +233,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       const message =
         err instanceof Error ? err.message : "Failed to toggle kill switch";
       set((s) => ({
+        // A failed refresh leaves the previous value, which then reads as a
+        // current measurement. Unknown is the honest state.
+        killSwitch: null,
         loadingStates: {
           ...s.loadingStates,
           killSwitch: {
@@ -245,7 +253,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       });
     }
   },
-  toggleAutoTrade: () => set((s) => ({ autoTrade: !s.autoTrade })),
   setActiveAgents: (agents) => set({ activeAgents: agents }),
   setSelectedSymbol: (symbol) => set({ selectedSymbol: symbol }),
   setSelectedExchange: (exchange) => set({ selectedExchange: exchange }),
@@ -272,23 +279,22 @@ export const useAppStore = create<AppState>((set, get) => ({
   updateRealtimeRisk: (risk) =>
     set({
       realtimeRisk: risk,
-      // Auto-update kill switch from WS data
-      killSwitch: risk.kill_switch,
+      // ws.py:345 sends `kill_switch_active`. The old `risk.kill_switch` read
+      // undefined on every single message, so this line drove the dashboard
+      // kill switch to false no matter what the backend reported.
+      killSwitch: risk.kill_switch_active ?? null,
     }),
 
   updateRealtimePortfolio: (portfolio) =>
     set({
       realtimePortfolio: portfolio,
-      // Auto-derive portfolio summary from WS data. cash_balance only when
-      // the backend actually reports it — never fabricate a split.
+      // ws.py:363-367 sends total_value / position_count / unrealized_pnl and
+      // no cash split. Derive only from fields the backend actually reports.
       portfolio: portfolio
         ? {
             total_value: portfolio.total_value,
-            unrealized_pnl: portfolio.daily_pnl,
-            position_count: portfolio.positions,
-            ...(portfolio.cash_balance !== undefined && {
-              cash_balance: portfolio.cash_balance,
-            }),
+            unrealized_pnl: portfolio.unrealized_pnl,
+            position_count: portfolio.position_count,
           }
         : get().portfolio,
     }),
@@ -309,7 +315,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       );
       set((s) => ({
         agents: data.agents || [],
-        killSwitch: data.kill_switch_active,
+        killSwitch: data.kill_switch_active ?? null,
         loadingStates: {
           ...s.loadingStates,
           agents: { loading: false, error: null, lastUpdated: Date.now() },
@@ -317,6 +323,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       }));
     } catch (err) {
       set((s) => ({
+      killSwitch: null,
         loadingStates: {
           ...s.loadingStates,
           agents: {
@@ -337,13 +344,15 @@ export const useAppStore = create<AppState>((set, get) => ({
       },
     }));
     try {
-      const data = await apiRequest<PortfolioSummary>("/api/portfolio/summary");
+      // ponytail: snake→camel already normalized in portfolioApi.getSummary (boundary);
+      // store only reshapes camel→legacy snake shape — no || masks here.
+      const summary = await portfolioApi.getSummary();
       set((s) => ({
         portfolio: {
-          total_value: data.total_value || 0,
-          unrealized_pnl: data.unrealized_pnl || 0,
-          position_count: data.position_count || 0,
-          cash_balance: data.cash_balance || 0,
+          total_value: summary.totalValue,
+          unrealized_pnl: summary.totalPnl,
+          position_count: summary.positions.length,
+          cash_balance: summary.cashBalance ?? null,
         },
         loadingStates: {
           ...s.loadingStates,
@@ -372,14 +381,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       },
     }));
     try {
-      const data = await apiRequest<PortfolioRisk>("/api/portfolio/risk");
+      // ponytail: normalized in portfolioApi.getRisk (boundary); store only reshapes.
+      // dailyPnlPct/riskStatus absent backend-side → explicit 0/"unknown", never masked.
+      const data = await portfolioApi.getRisk();
       set((s) => ({
         portfolioRisk: {
-          var_95: data.var_95 || 0,
-          max_drawdown: data.max_drawdown || 0,
-          current_drawdown: data.current_drawdown || 0,
-          daily_pnl_pct: data.daily_pnl_pct || 0,
-          risk_status: data.risk_status || "unknown",
+          var_95: data.var95,
+          max_drawdown: data.maxDrawdown,
+          current_drawdown: data.currentDrawdown,
+          daily_pnl_pct: data.dailyPnlPct ?? null,
+          risk_status: data.riskStatus ?? "unknown",
         },
         loadingStates: {
           ...s.loadingStates,
@@ -437,16 +448,44 @@ export const useAppStore = create<AppState>((set, get) => ({
         health: { ...s.loadingStates.health, loading: true, error: null },
       },
     }));
-    try {
-      const data = await apiRequest<{ status: string; service: string }>("/health");
+    type HealthBody = {
+      status: string;
+      service: string;
+      startup_complete?: string;
+      execution_backend?: string;
+      trading_permitted?: boolean;
+      trading_permission_reason?: string;
+    };
+    const apply = (data: HealthBody, warning: string | null) => {
       set((s) => ({
-        systemHealth: { status: data.status, service: data.service },
+        systemHealth: {
+          status: data.status,
+          service: data.service,
+          startup_complete: data.startup_complete ?? null,
+          execution_backend: data.execution_backend ?? null,
+          trading_permitted: data.trading_permitted ?? null,
+          trading_permission_reason: data.trading_permission_reason ?? null,
+        },
         loadingStates: {
           ...s.loadingStates,
-          health: { loading: false, error: null, lastUpdated: Date.now() },
+          health: { loading: false, error: warning, lastUpdated: Date.now() },
         },
       }));
+    };
+    try {
+      apply(await apiRequest<HealthBody>("/health"), null);
     } catch (err) {
+      // /health answers 503 *with a body* when the engine is degraded or
+      // capital is NO-GO. That body is a measurement, not a failure: dropping
+      // it made the HUD read UNRATED and hid the exact reason an operator
+      // needs. Only a 503 whose body is unreadable counts as unread.
+      if (err instanceof ApiError && err.status === 503) {
+        const body = err.body as Partial<HealthBody> | null;
+        if (body && typeof body.status === "string" && typeof body.service === "string") {
+          apply(body as HealthBody, err.message);
+          return;
+        }
+      }
       set((s) => ({
         loadingStates: {
           ...s.loadingStates,
@@ -476,7 +515,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           activation_reason: data.activation_reason,
           message: data.message,
         },
-        killSwitch: data.is_active,
+        killSwitch: data.is_active ?? null,
         loadingStates: {
           ...s.loadingStates,
           killSwitch: { loading: false, error: null, lastUpdated: Date.now() },
@@ -484,6 +523,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       }));
     } catch (err) {
       set((s) => ({
+        // Unknown, not stale. See the note in toggleKillSwitch's catch.
+        killSwitch: null,
         loadingStates: {
           ...s.loadingStates,
           killSwitch: {

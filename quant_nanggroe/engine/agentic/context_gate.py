@@ -22,6 +22,9 @@ logger = logging.getLogger("QNA.ContextGate")
 
 # No new entries within ± this many minutes of a high-impact release.
 EVENT_BLACKOUT_MINUTES = 30
+# Day-level estimates (no exact release hour): widen the window so a ±6h
+# band around the estimated 12:30 UTC covers the real release hour.
+ESTIMATED_EVENT_BLACKOUT_MINUTES = 360
 EVENT_RISK_CACHE_SECONDS = 300.0
 
 # R-F4 circuit breaker: NEUTRAL-on-outage is bounded. After this many
@@ -98,11 +101,17 @@ def check_event_risk(now: Optional[datetime] = None) -> Dict[str, Any]:
         if ev_time is None:
             continue
         delta_min = abs((ev_time - now).total_seconds()) / 60.0
-        if delta_min <= EVENT_BLACKOUT_MINUTES:
+        blackout_min = (
+            ESTIMATED_EVENT_BLACKOUT_MINUTES
+            if ev.get("time_estimated")
+            else EVENT_BLACKOUT_MINUTES
+        )
+        if delta_min <= blackout_min:
             vetoed = True
             reason = (
                 f"HIGH_IMPACT_EVENT: '{ev.get('indicator', 'unknown')}' "
-                f"in {delta_min:.0f} min (blackout ±{EVENT_BLACKOUT_MINUTES}m)"
+                f"in {delta_min:.0f} min (blackout ±{blackout_min}m"
+                f"{', estimated' if ev.get('time_estimated') else ''})"
             )
             break
 

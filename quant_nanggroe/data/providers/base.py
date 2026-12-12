@@ -12,6 +12,8 @@ from typing import List, Optional
 
 from quant_nanggroe.types.market import OHLCV, MarketData, OrderBook, Ticker, TimeFrame
 
+HEALTH_UNAVAILABLE: float = 0.3  # single source of truth; import in manager.py
+
 
 class DataProvider(ABC):
     """
@@ -160,7 +162,7 @@ class DataProvider(ABC):
         self._last_error = error
         self._error_count += 1
         self._request_count += 1
-        if self.health_score < 0.5:
+        if self.health_score < HEALTH_UNAVAILABLE:
             self._is_available = False
 
     def mark_success(self) -> None:

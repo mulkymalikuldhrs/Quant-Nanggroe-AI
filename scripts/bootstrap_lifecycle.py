@@ -9,8 +9,9 @@ This script bootstraps it by:
 After this, get_active_strategies() returns only PROVEN strategies.
 """
 import sys
+from pathlib import Path
 
-sys.path.insert(0, r"D:\repositories\Quant-Nanggroe-AI-worktree")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import quant_nanggroe.engine.strategies  # noqa: F401
 from quant_nanggroe.engine.analytics.strategy_scorecard import compute_all_strategies
@@ -28,11 +29,27 @@ def main():
     registered = 0
     killed = 0
     kept = 0
+    skipped = 0
 
     for strat_name, card in scores["strategies"].items():
         n = card["n_trades"]
         verdict = card["verdict"]
         expectancy = card["expectancy"]
+
+        # An unattributable bucket is not evidence about this strategy, so it
+        # must not move this strategy's lifecycle -- and the strategy must not
+        # be REGISTERED on its strength either. Measured on the real journal:
+        # 341 of 358 measured closed rows (95.25%) carry the historical default
+        # magic 888888, and BOTH NEGATIVE_EDGE buckets (smc n=22,
+        # unknown n=65) clear the n >= 20 kill bar below.
+        #
+        # `None` means NOT RECORDED (no magic column) and is treated the same:
+        # an unread origin is not an established one. Fail closed.
+        if not card.get("attributable", False):
+            skipped += 1
+            print(f"  SKIPPED (unattributable) {strat_name}: "
+                  f"{card.get('attribution_reason', 'origin unknown')}")
+            continue
 
         if strat_name not in mgr.strategies:
             mgr.register_strategy(strat_name)
@@ -69,7 +86,8 @@ def main():
     print(f"Registered: {registered}")
     print(f"Killed: {killed}")
     print(f"Active: {len(active)} -> {active[:10]}")
-    print(f"Report: active={report['active']}, total={mgr.get_strategy_report()['total_strategies']}")
+    report = mgr.get_strategy_report()
+    print(f"Report: active={report['active']}, total={report['total_strategies']}")
 
     return mgr
 

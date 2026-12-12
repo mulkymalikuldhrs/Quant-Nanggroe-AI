@@ -1,0 +1,1 @@
+bash: line 1: ./gitleaks.exe: This version of %1 is not compatible with the version of Windows you're running. Check your computer's system information and then contact the software publisher.

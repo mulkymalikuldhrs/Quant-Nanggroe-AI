@@ -72,7 +72,53 @@ async def query_decisions(
     return {"items": results, "count": len(results)}
 
 
-@router.get("/{decision_id}")
+@router.get("/members")
+async def council_members() -> dict[str, Any]:
+    """Return the fixed five-member committee roster.
+
+    Liveness is NOT reported by this endpoint — only registration. A member
+    listed here is part of the committee design; whether it has actually run in
+    a given decision is visible in that decision's ``agent_opinions``.
+    """
+    members = [
+        {"name": "bull_analyst", "display_name": "Bull Analyst", "role": "bull",
+         "veto": False, "description": "Looks for reasons to buy; momentum-focused."},
+        {"name": "bear_analyst", "display_name": "Bear Analyst", "role": "bear",
+         "veto": False, "description": "Looks for reasons to sell; risk-focused."},
+        {"name": "macro_analyst", "display_name": "Macro Analyst", "role": "macro",
+         "veto": False, "description": "Macro regime and news context."},
+        {"name": "risk_officer", "display_name": "Risk Officer", "role": "risk",
+         "veto": True, "description": "Sole veto authority; crashed officer vetoes."},
+        {"name": "execution_agent", "display_name": "Execution Agent", "role": "execution",
+         "veto": False, "description": "Precision entry/exit; runs only after approval."},
+    ]
+    return {
+        "members": members,
+        "count": len(members),
+        "quorum_threshold": 3,
+        "quorum_total": 5,
+        "module": "council",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "liveness": "not_reported",
+    }
+
+
+@router.get("/vote-history")
+async def vote_history(limit: int = Query(50, ge=1, le=500)) -> dict[str, Any]:
+    """Return recent decisions as a vote-history view (newest first)."""
+    cl = _get_council_logger()
+    if cl is None:
+        return {"items": [], "count": 0, "module": "council",
+                "timestamp": datetime.now(timezone.utc).isoformat(), "status": "no_council_logger"}
+    decisions = list(cl.get_recent_decisions(limit=limit))
+    decisions.reverse()
+    return {
+        "items": decisions,
+        "count": len(decisions),
+        "module": "council",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
 async def get_decision(decision_id: str) -> dict[str, Any]:
     """Get a specific council decision by ID."""
     cl = _get_council_logger()

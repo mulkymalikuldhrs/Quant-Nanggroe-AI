@@ -14,6 +14,8 @@ Usage in route handlers::
 from __future__ import annotations
 
 import logging
+import os
+import time
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -69,12 +71,20 @@ def get_risk_manager(app: FastAPI):
     The shared instance accumulates PnL and trade-count state so that
     daily/weekly limits are enforced correctly across all requests.
     """
-    from quant_nanggroe.engine.risk.manager import RiskManager
-
     _ensure_state(app)
     if "risk_manager" not in app.state._services:
         logger.info("services_initializing", extra={"component": "RiskManager"})
-        app.state._services["risk_manager"] = RiskManager()
+        # Never construct a second RiskManager here: the ExecutionManager's
+        # instance is the one connected to fills, account identity and the
+        # kill switch. A separate default book would enforce limits against
+        # state nothing updates (P1-08).
+        execution_manager = get_execution_manager(app)
+        risk_manager = execution_manager.get_risk_manager()
+        if risk_manager is None:
+            raise RuntimeError(
+                "RISK_AUTHORITY_MISSING: ExecutionManager has no RiskManager"
+            )
+        app.state._services["risk_manager"] = risk_manager
     return app.state._services["risk_manager"]
 
 
@@ -170,7 +180,13 @@ def get_audit_logger(app: FastAPI):
     _ensure_state(app)
     if "audit_logger" not in app.state._services:
         logger.info("services_initializing", extra={"component": "AuditLogger"})
-        app.state._services["audit_logger"] = AuditLogger()
+        # Without log_dir the logger keeps everything in memory and has no
+        # SQLite sink, so /api/monitor/audit and /api/security/* could never
+        # see an entry that outlived the process. Point it at the same state
+        # directory the monitor reads.
+        from quant_nanggroe.engine.state_writer import DEFAULT_STATE_DIR
+        state_dir = os.environ.get("QNAI_STATE_DIR") or str(DEFAULT_STATE_DIR)
+        app.state._services["audit_logger"] = AuditLogger(log_dir=state_dir)
     return app.state._services["audit_logger"]
 
 
@@ -236,6 +252,18 @@ def get_exchange_manager(app: FastAPI):
     except Exception as exc:
         logger.warning("exchange_manager: paper register failed: %s", exc)
 
+    # Persisted direct-API connections (data_only until explicitly activated).
+    # MT5 profiles stay out of ExchangeManager: they are discovered from the
+    # logged-in terminal, never credential-logged-in in-process.
+    try:
+        from quant_nanggroe.accounts.connections import register_persisted_connections
+
+        registered = register_persisted_connections(em)
+        if registered:
+            logger.info("exchange_manager: registered persisted connections %s", registered)
+    except Exception as exc:  # noqa: BLE001 - boot must not depend on this
+        logger.warning("exchange_manager: persisted connection registration failed: %s", exc)
+
     app.state._services["exchange_manager"] = em
     app.state.exchange_manager = em  # alias for shutdown handler
     return em
@@ -253,13 +281,35 @@ def get_execution_manager(app: FastAPI):
     KillSwitch so every order is enforced. Callers that need the
     ExchangeManager bridge should add the broker adapter after obtaining
     the singleton.
+
+    A REAL-ONLY refusal is deterministic while no account is connected, so it
+    is negatively cached briefly. Without this, every portfolio probe rebuilt
+    the manager, reloaded 264 orders and 866 fills, and logged the same
+    initialisation twice per request.
     """
     _ensure_state(app)
-    if "execution_manager" not in app.state._services:
+    cache = app.state._services
+    if "execution_manager" not in cache:
+        cached = cache.get("execution_manager_refusal")
+        if cached is not None:
+            error, expires_at = cached
+            if time.monotonic() < expires_at:
+                raise error
+            cache.pop("execution_manager_refusal", None)
         logger.info("services_initializing", extra={"component": "ExecutionManager"})
         from quant_nanggroe.engine.execution.builder import build_execution_manager
-        app.state._services["execution_manager"] = build_execution_manager()
-    return app.state._services["execution_manager"]
+        try:
+            manager = build_execution_manager()
+        except RuntimeError as exc:
+            if "REAL-ONLY mode" in str(exc):
+                cache["execution_manager_refusal"] = (exc, time.monotonic() + 30.0)
+                logger.warning(
+                    "services_execution_manager_refused_cached",
+                    extra={"reason": str(exc), "ttl_seconds": 30},
+                )
+            raise
+        cache["execution_manager"] = manager
+    return cache["execution_manager"]
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -273,13 +323,70 @@ def init_all_services(app: FastAPI) -> None:
     Called during application startup so that any import errors surface
     immediately rather than on the first request.
     """
+    # The schema is created here, not in a setup script. `_check_database`
+    # (engine/api/health.py) reports DEGRADED when data/agentic.db is absent,
+    # and it used to be absent on every fresh clone: `initialize_database()` was
+    # exported but never called by any startup path, so the only way to get a
+    # non-degraded database was for an operator to know about the script.
+    # Failure is logged, never raised: a persistence problem must degrade the
+    # health component, not stop the API from serving.
+    try:
+        from quant_nanggroe.database import initialize_database
+        if initialize_database():
+            logger.info("services_database_initialized")
+        else:
+            logger.warning("services_database_init_failed")
+    except Exception as exc:
+        logger.warning(
+            "services_database_init_failed",
+            extra={"error": str(exc), "hint": "Persistence unavailable"},
+        )
+
     get_kill_switch(app)
-    get_risk_manager(app)
     get_market_engine(app)
     get_decision_engine(app)
     get_strategy_lifecycle(app)
     get_autoswitch_engine(app)
     get_audit_logger(app)
     get_exchange_manager(app)
-    get_execution_manager(app)
+
+    # Resolving the hedge-fund registry is what makes the bridge component
+    # report HEALTHY instead of DEGRADED. `resolved_provider_count()` returns
+    # None until something resolves it, and the health probe reports that
+    # "not measured" as DEGRADED — correctly, since in an API process nothing
+    # else would ever resolve it (the bridge is only constructed inside the
+    # trading cycle), so /health would read permanently degraded while the
+    # subsystem was in fact fully wired.
+    #
+    # Placed BEFORE get_execution_manager on purpose: that call raises in
+    # REAL-ONLY mode with no MT5 account, and init_all_services has no
+    # per-service guard, so anything after it would never run. A vote source
+    # that cannot reach a broker should still be resolvable and reportable.
+    try:
+        from quant_nanggroe.agents.hedge_fund_bridge import resolve_providers
+        n = len(resolve_providers())
+        logger.info("services_hf_registry_resolved", extra={"providers": n})
+    except Exception as exc:
+        logger.warning(
+            "services_hf_registry_unavailable",
+            extra={"error": str(exc), "hint": "Hedge fund vote signals disabled"},
+        )
+    # `build_execution_manager()` raises in REAL-ONLY mode whenever no MT5
+    # account is connected, and it is the LAST call here, so unguarded it
+    # aborted the whole init — the log then read "startup_services_unavailable"
+    # even though every service above it had already initialised, and nothing
+    # downstream could tell "no broker yet" from "the process is broken".
+    #
+    # The fail-closed behaviour itself is unchanged and deliberate: the raise
+    # still happens inside build_execution_manager, so no code path can obtain
+    # an execution manager that would trade on simulation. What changes is only
+    # that one unavailable broker no longer masquerades as a failed startup.
+    try:
+        get_execution_manager(app)
+        get_risk_manager(app)
+    except Exception as exc:
+        logger.warning(
+            "services_execution_manager_unavailable",
+            extra={"error": str(exc), "hint": "No execution backend — trading disabled"},
+        )
     logger.info("services_all_initialized")

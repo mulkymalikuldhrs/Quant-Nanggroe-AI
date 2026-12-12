@@ -13,6 +13,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +21,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class AMDXStrategy(Strategy):
     """AMDX/XAMD — Market Profile open/close relationship."""
+    required_indicators = ["close", "high", "low", "open"]
 
     name = "amdx"
     description = "AMDX/XAMD: market profile open-drive-close"

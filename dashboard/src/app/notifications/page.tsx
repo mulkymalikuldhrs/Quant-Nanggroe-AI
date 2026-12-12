@@ -6,6 +6,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorBoundary } from "@/components/shared/error-boundary";
+import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 import { cn } from "@/lib/utils";
 import { Bell, RefreshCw, TrendingUp, AlertTriangle, Zap, Clock, Filter } from "lucide-react";
 
@@ -31,6 +32,18 @@ interface NotificationStats {
   last_24h: number;
 }
 
+// The route reads a local state file, not the live backend. The counts above are
+// measured from that file; these fields say how old the reading is, so a
+// stopped daemon cannot render a page that looks current and is not.
+interface Provenance {
+  source: "live" | "file" | "proxy";
+  file?: string;
+  written_at?: string;
+  age_seconds?: number;
+  stale: boolean;
+  note: string;
+}
+
 const TYPE_COLORS: Record<string, string> = {
   trade: "bg-emerald-500/20 text-emerald-400 border-emerald-500/30",
   signal: "bg-blue-500/20 text-blue-400 border-blue-500/30",
@@ -46,7 +59,7 @@ const TYPE_ICONS: Record<string, string> = {
 };
 
 function NotificationsContent() {
-  const [data, setData] = useState<{ notifications: Notification[]; stats: NotificationStats } | null>(null);
+  const [data, setData] = useState<{ notifications: Notification[]; stats: NotificationStats; provenance?: Provenance } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<string>("all");
@@ -54,12 +67,25 @@ function NotificationsContent() {
   const load = async () => {
     try {
       const res = await fetch("/api/notifications", { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        // The proxy returns 503 with {error, detail} when the state file cannot
+        // be read (route.ts:37-57). Showing that verbatim beats a bare code.
+        const body = await res.json().catch(() => null);
+        throw new Error(
+          body?.detail
+            ? `${body.error ?? "unavailable"} — ${body.detail}`
+            : `HTTP ${res.status} from /api/notifications`,
+        );
+      }
       const json = await res.json();
       setData(json);
       setError(null);
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e) {
+      // F26: drop the last good payload. Keeping stale data next to an error
+      // banner reads as "these counts are current", and the cards below would
+      // re-assert whatever `?? 0` produces for a response that never arrived.
+      setData(null);
+      setError(e instanceof Error ? e.message : "Failed to read /api/notifications");
     } finally {
       setLoading(false);
     }
@@ -80,7 +106,7 @@ function NotificationsContent() {
             <Bell className="h-4 w-4 text-blue-400" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Notifications</h1>
+            <h2 className="text-2xl font-bold tracking-tight">Notifications</h2>
             <p className="text-sm text-muted-foreground">Trade signals and system alerts</p>
           </div>
         </div>
@@ -91,9 +117,15 @@ function NotificationsContent() {
     );
   }
 
+  // F26: with `data` nulled on failure, an unmeasured count must not print 0.
+  // `?? 0` is what turned "the proxy is down" into "Total 0 / Trades 0".
+  const unread = data != null;
   const notifications = data?.notifications ?? [];
   const stats = data?.stats;
   const filtered = filterType === "all" ? notifications : notifications.filter((n) => n.type === filterType);
+  // Rendered only under `{unread && ...}`, where `data` is non-null; a missing
+  // field is still an em dash rather than a fabricated 0.
+  const count = (v: number | undefined) => (v == null ? "—" : v);
 
   return (
     <div className="space-y-6">
@@ -103,7 +135,7 @@ function NotificationsContent() {
             <Bell className="h-4 w-4 text-blue-400" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Notifications</h1>
+            <h2 className="text-2xl font-bold tracking-tight">Notifications</h2>
             <p className="text-sm text-muted-foreground">Trade signals, alerts, and system notifications</p>
           </div>
         </div>
@@ -113,21 +145,39 @@ function NotificationsContent() {
       </div>
 
       {error && (
-        <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 flex items-center gap-2">
-          <AlertTriangle className="h-4 w-4 text-red-400" />
-          <span className="text-sm text-red-400">{error}</span>
+        <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 flex items-start gap-2">
+          <AlertTriangle className="h-4 w-4 text-red-400 mt-0.5 shrink-0" />
+          <div>
+            <p className="text-sm text-red-400">Could not read notifications — nothing below is measured.</p>
+            <p className="text-xs text-red-400/70 mt-1 font-mono break-words">{error}</p>
+          </div>
         </div>
       )}
 
-      {/* Stats */}
+      {/* Freshness — the counts below are measured, but from a file on disk.
+          Without this line a daemon that stopped hours ago still renders a
+          page that looks live. The counts stay; their age is stated. */}
+      {unread && data?.provenance && (
+        <ProvenanceBadge provenance={data.provenance} />
+      )}
+
+      {/* Stats — suppressed entirely while the read failed. Five cards reading
+          0 beside a red banner is an outage dressed as an empty inbox. */}
+      {!unread && (
+        <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] px-4 py-6 text-center text-sm text-muted-foreground">
+          Notification counts are not available while the state file cannot be read.
+        </div>
+      )}
+      {unread && (
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+
         <Card className="border-border/50 bg-card/50">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-2">
               <Bell className="h-4 w-4 text-muted-foreground" />
               <span className="text-xs text-muted-foreground">Total</span>
             </div>
-            <div className="text-2xl font-bold">{stats?.total ?? 0}</div>
+            <div className="text-2xl font-bold">{count(stats?.total)}</div>
           </CardContent>
         </Card>
         <Card className="border-border/50 bg-card/50">
@@ -136,7 +186,7 @@ function NotificationsContent() {
               <span className="text-sm">💰</span>
               <span className="text-xs text-muted-foreground">Trades</span>
             </div>
-            <div className="text-2xl font-bold text-emerald-400">{stats?.trades ?? 0}</div>
+            <div className="text-2xl font-bold text-emerald-400">{count(stats?.trades)}</div>
           </CardContent>
         </Card>
         <Card className="border-border/50 bg-card/50">
@@ -145,7 +195,7 @@ function NotificationsContent() {
               <Zap className="h-4 w-4 text-muted-foreground" />
               <span className="text-xs text-muted-foreground">Signals</span>
             </div>
-            <div className="text-2xl font-bold text-blue-400">{stats?.signals ?? 0}</div>
+            <div className="text-2xl font-bold text-blue-400">{count(stats?.signals)}</div>
           </CardContent>
         </Card>
         <Card className="border-border/50 bg-card/50">
@@ -154,7 +204,7 @@ function NotificationsContent() {
               <AlertTriangle className="h-4 w-4 text-muted-foreground" />
               <span className="text-xs text-muted-foreground">Alerts</span>
             </div>
-            <div className="text-2xl font-bold text-amber-400">{stats?.alerts ?? 0}</div>
+            <div className="text-2xl font-bold text-amber-400">{count(stats?.alerts)}</div>
           </CardContent>
         </Card>
         <Card className="border-border/50 bg-card/50">
@@ -163,12 +213,14 @@ function NotificationsContent() {
               <Clock className="h-4 w-4 text-muted-foreground" />
               <span className="text-xs text-muted-foreground">Last Hour</span>
             </div>
-            <div className="text-2xl font-bold">{stats?.last_hour ?? 0}</div>
+            <div className="text-2xl font-bold">{count(stats?.last_hour)}</div>
           </CardContent>
         </Card>
       </div>
+      )}
 
-      {/* Filter */}
+      {/* Filter — inert over an empty list, so hidden while the read failed. */}
+      {unread && (
       <div className="flex items-center gap-2">
         <Filter className="h-4 w-4 text-muted-foreground" />
         {["all", "trade", "signal", "alert", "system"].map((type) => (
@@ -183,11 +235,21 @@ function NotificationsContent() {
           </Button>
         ))}
       </div>
+      )}
 
       {/* Notifications List */}
       <Card className="border-border/50 bg-card/50">
         <CardContent>
-          {filtered.length === 0 ? (
+          {!unread ? (
+            /* F26: this branch used to read "No notifications yet" on a failed
+               read, telling the operator to start a daemon that is already the
+               reason the file is unreadable. */
+            <div className="text-center py-12 text-muted-foreground">
+              <AlertTriangle className="h-8 w-8 mx-auto mb-3 text-red-400/40" />
+              <p className="text-sm">Notifications could not be read</p>
+              <p className="text-xs mt-1">This is an unreadable state file, not an empty inbox — no counts were measured.</p>
+            </div>
+          ) : filtered.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
               <Bell className="h-8 w-8 mx-auto mb-3 opacity-30" />
               <p className="text-sm">No notifications yet</p>

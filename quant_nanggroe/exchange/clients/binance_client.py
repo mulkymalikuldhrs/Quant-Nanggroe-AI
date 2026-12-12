@@ -56,7 +56,7 @@ class BinanceClient(BaseRestClient):
         """Get base URL based on symbol type."""
         return self._futures_url if self._is_futures_symbol(symbol) else self._spot_url
 
-    async def place_order(self, order: OrderRequest) -> OrderResult:
+    async def _place_order(self, order: OrderRequest) -> OrderResult:
         """Place order on Binance."""
         base_url = self._get_base_url(order.symbol)
         endpoint = "/fapi/v1/order" if self._is_futures_symbol(order.symbol) else "/api/v3/order"

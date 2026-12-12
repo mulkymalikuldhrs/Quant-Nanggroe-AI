@@ -35,10 +35,10 @@ class PerformanceMetrics:
     calmar: float = 0.0
     max_drawdown: float = 0.0
     max_drawdown_duration: int = 0
-    win_rate: float = 0.0
-    profit_factor: float = 0.0
-    avg_win: float = 0.0
-    avg_loss: float = 0.0
+    win_rate: Optional[float] = 0.0
+    profit_factor: Optional[float] = 0.0
+    avg_win: Optional[float] = 0.0
+    avg_loss: Optional[float] = 0.0
     count_trades: int = 0
     skew: float = 0.0
     kurtosis: float = 0.0
@@ -64,6 +64,31 @@ class PerformanceMetrics:
         )
 
 
+def _measured_count(trades) -> int:
+    """How many supplied trades actually carry a measurable P&L.
+
+    `len(trades or [])` counted rows the ratios on the same object correctly
+    exclude -- a trade whose pnl is None contributes to the denominator and
+    to no numerator, so any caller dividing a reported ratio by this count
+    re-imports the rows the function went to the trouble of dropping.
+
+    The test is the SAME one `compute_metrics` applies to the ratios, not a
+    looser "is it None". NaN, +/-inf, a numeric string and a bool are all
+    absent measurements too: a count that included them while the win rate
+    excluded them would be two denominators for one population, and a
+    caller dividing by this one would be right about the ratio and wrong
+    about its share.
+    """
+    if not trades:
+        return 0
+    return sum(
+        1 for t in trades
+        if isinstance((t or {}).get("pnl"), (int, float))
+        and not isinstance((t or {}).get("pnl"), bool)
+        and np.isfinite((t or {}).get("pnl"))
+    )
+
+
 def compute_metrics(
     returns: np.ndarray | pd.Series,
     risk_free_rate: float = 0.05,
@@ -86,7 +111,19 @@ def compute_metrics(
     r = np.asarray(returns, dtype=np.float64)
     n = len(r)
     if n < 2:
-        return PerformanceMetrics(count_trades=len(trades or []))
+        # Too few returns to measure a ratio. Returning the dataclass as
+        # constructed filled every field with 0.0, which reads as "0% win
+        # rate" and "profit factor 0" -- measured results the data does not
+        # support -- and made the deliberate None-rendering below unreachable
+        # on this path. An unmeasurable ratio is None; the count is not a
+        # ratio, so it stays a real number.
+        return PerformanceMetrics(
+            count_trades=_measured_count(trades),
+            win_rate=None,
+            profit_factor=None,
+            avg_win=None,
+            avg_loss=None,
+        )
 
     # Annualized metrics
     total_ret = float(np.prod(1 + r) - 1)
@@ -117,15 +154,44 @@ def compute_metrics(
 
     # Trade stats
     if trades:
-        pnls = np.array([t.get("pnl", 0) for t in trades])
-        wins = pnls[pnls > 0]
-        losses = pnls[pnls < 0]
-        win_rate = float(len(wins) / len(pnls)) if len(pnls) > 0 else 0.0
-        profit_factor = float(abs(np.sum(wins) / np.sum(losses))) if np.sum(losses) != 0 else float("inf")
-        avg_win = float(np.mean(wins)) if len(wins) > 0 else 0.0
-        avg_loss = float(np.mean(losses)) if len(losses) > 0 else 0.0
+        # A trade with no measured P&L is not a trade that broke even.
+        #
+        # `t.get("pnl", 0)` folded an absent P&L into 0.0, and `pnls` is the
+        # DENOMINATOR of the win rate, so every unobserved exit dragged the
+        # ratio down as though it had been measured and had broken even.
+        # Measured against the real journal's shape (358 measured rows, 364
+        # unmeasured): win rate 0.500 -> 0.177, understated by 32 points, with
+        # count_trades inflated by 364 rows that were never observed at all.
+        #
+        # The P&L is None for a genuine miss, and a key that is absent or
+        # non-numeric is equally unmeasured. Only a real finite number counts.
+        _vals = [
+            v for v in (t.get("pnl") for t in trades)
+            if isinstance(v, (int, float)) and not isinstance(v, bool)
+            and np.isfinite(v)
+        ]
+        pnls = np.array(_vals, dtype=np.float64)
+        if len(pnls) == 0:
+            # Every trade was unmeasured. That is not "lost every trade"
+            # -- it is an absent measurement, and must render as absent.
+            win_rate = profit_factor = avg_win = avg_loss = None
+        else:
+            wins = pnls[pnls > 0]
+            losses = pnls[pnls < 0]
+            win_rate = float(len(wins) / len(pnls))
+            profit_factor = (
+                float(abs(np.sum(wins) / np.sum(losses)))
+                if np.sum(losses) != 0 else float("inf")
+            )
+            avg_win = float(np.mean(wins)) if len(wins) > 0 else 0.0
+            avg_loss = float(np.mean(losses)) if len(losses) > 0 else 0.0
     else:
-        win_rate = profit_factor = avg_win = avg_loss = 0.0
+        # Zero trades is not zero performance. win_rate 0.0 says "lost every
+        # trade" and profit_factor 0.0 says "measured, and lost every trade",
+        # when in fact the strategy never generated one. A strategy that does
+        # not trade is what a broken strategy looks like, and reporting it as
+        # the worst possible score disguises that.
+        win_rate = profit_factor = avg_win = avg_loss = None
 
     # Distribution
     skew = float(pd.Series(r).skew())
@@ -161,7 +227,7 @@ def compute_metrics(
         profit_factor=profit_factor,
         avg_win=avg_win,
         avg_loss=avg_loss,
-        count_trades=len(trades or []),
+        count_trades=_measured_count(trades),
         skew=skew,
         kurtosis=kurt,
         var_95=var95,

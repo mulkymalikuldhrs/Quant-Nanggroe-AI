@@ -1,0 +1,12 @@
+{
+  "name": "bollinger_squeeze",
+  "description": "Bollinger Squeeze strategy that trades volatility squeezes identified by Bollinger Band compression.",
+  "status": "unvalidated",
+  "folds": 0,
+  "description_details": "Not validated on BTC-USD daily (Yahoo): 0 OOS folds measured, status=ERROR_UNMEASURED",
+  "experiment_type": "walk-forward",
+  "data_source": "Yahoo Finance",
+  "timeframe": "1d",
+  "strategy_type": "bollinger_squeeze",
+  "version": "1.0"
+}

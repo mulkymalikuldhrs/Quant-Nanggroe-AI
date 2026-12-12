@@ -1,0 +1,36 @@
+# Gitleaks configuration — QNA
+#
+# Purpose: suppress scanner noise from vendored dependencies, generated audit
+# artifacts, fabricated test fixtures, and documented placeholders. Real
+# credentials are deliberately NOT allowlisted. The 2026-12-02 history triage
+# (`plan/reports/q_gates/T7_3_SECRET_SCAN_2026-12-02.md`) lists the commits that
+# must be remediated by credential rotation and, if approved, history rewrite.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Vendored code, generated scan output, fabricated fixtures, and documented placeholders"
+paths = [
+  '''^\.venv/''',
+  '''^node_modules/''',
+  '''^dashboard/node_modules/''',
+  # Vendored MT5X source tree; findings are redaction test fixtures.
+  '''^external/mt5x/''',
+  # Prior gitleaks output committed into the tree; scanner output, not secrets.
+  '''^audit/gitleaks_report\.json$''',
+  '''^\.audit_.*''',
+  # Fabricated constants used by negative-control tests.
+  '''^tests/''',
+  '''^packages/[^/]+/tests/''',
+  '''^packages/[^/]+/.*/tests/''',
+  # Base64 values decode to "change-me-secret" / "your-secret-key".
+  '''^k8s-deployment\.yaml$''',
+  '''^deploy/kubernetes/k8s-deployment\.yaml$''',
+  '''^packages/agentic-legacy/k8s-deployment\.yaml$''',
+  # Environment templates contain variable names, not values.
+  '''^\.env\.example$''',
+  '''^packages/hermes-quant/config/\.env\.example$''',
+  # Audit reports quoting historical findings (evidence, not configuration).
+  '''^plan/reports/''',
+]

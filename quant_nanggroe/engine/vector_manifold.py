@@ -1,65 +1,152 @@
-"""Vector Manifold — Ruang 3D P=xî+yĵ+zk (Klip 00:09-00:14).
+"""Vector Manifold — build Point* objects from currency graph rates (Klip 00:09-00:23).
 
-Video: sumbu X USD Y EUR Z EURUSD, PointYEN/CHF/CAD, plane ungu/hijau.
-Geometri: manifold pasar R^n, origin 0,0,0 ekuilibrium.
-
-Real-trade-ready: z-normalize JPY (*100), fail-closed.
+Real-trade-ready: consumes live MT5 rates via CurrencyGraph, fail-closed.
 """
 from __future__ import annotations
 
-import logging
+import math
 from dataclasses import dataclass
-from typing import Dict
+from typing import Dict, List, Tuple
 
 import numpy as np
 
-logger = logging.getLogger(__name__)
+from quant_nanggroe.engine.currency_graph import CurrencyGraph
+
+SQRT2 = math.sqrt(2)
+
 
 @dataclass
-class VectorPoint:
-    x: float  # USD component
-    y: float  # EUR component
-    z: float  # synthetic/EURUSD
+class Point:
+    """Vector point in manifold — 3D coordinates for a currency pair."""
     label: str
+    x: float
+    y: float
+    z: float
 
     def to_array(self) -> np.ndarray:
-        return np.array([self.x, self.y, self.z], dtype=float)
+        return np.array([self.x, self.y, self.z], dtype=np.float64)
 
-def point_yen(usd_jpy: float, eur_jpy: float, eur_usd: float) -> VectorPoint:
-    """PointYEN(USDJPY, EURJPY, EURUSD) — z-normalize JPY /100."""
-    # normalize JPY to ~1.0 scale (137.01 -> 1.3701) to avoid bias
-    return VectorPoint(x=usd_jpy / 100.0, y=eur_jpy / 100.0, z=eur_usd, label="PointYEN")
+    def distance_to(self, other: "Point") -> float:
+        return float(np.linalg.norm(self.to_array() - other.to_array()))
 
-def point_chf(usd_chf: float, eur_chf: float, eur_usd: float) -> VectorPoint:
-    return VectorPoint(x=usd_chf, y=eur_chf, z=eur_usd, label="PointCHF")
 
-def point_cad(usd_cad: float, eur_cad: float, eur_usd: float) -> VectorPoint:
-    return VectorPoint(x=usd_cad, y=eur_cad, z=eur_usd, label="PointCAD")
+def build_manifold(rates: Dict[str, float]) -> Dict[str, Point]:
+    """Build manifold Points from live FX rates.
 
-def plane_projection(p1: VectorPoint, p2: VectorPoint) -> Dict[str, float]:
-    """Plane projection — cari simetri antara dua point (garis ungu/hijau)."""
-    v1, v2 = p1.to_array(), p2.to_array()
-    # normal = v1 x v2
-    normal = np.cross(v1, v2)
-    # distance between planes
-    dist = float(np.linalg.norm(v1 - v2))
-    # symmetry score = cosine similarity
-    dot = float(np.dot(v1, v2))
-    norm = float(np.linalg.norm(v1) * np.linalg.norm(v2))
-    cos_sim = dot / norm if norm != 0 else 0.0
-    return {"normal": normal.tolist(), "distance": dist, "cos_sim": cos_sim, "symmetry": abs(cos_sim) > 0.95}
+    Maps each pair to a 3D point in the manifold space.
+    Uses currency graph cross-rates for synthetic pairs when needed.
 
-def build_manifold(rates: Dict[str, float]) -> Dict[str, VectorPoint]:
-    """Build manifold dari rates dict symbol->price."""
-    eur_usd = rates.get("EURUSD.vx") or rates.get("EURUSD") or 1.08
-    out: Dict[str, VectorPoint] = {}
-    # YEN
-    if "USDJPY.vx" in rates and "EURJPY.vx" in rates:
-        out["YEN"] = point_yen(rates["USDJPY.vx"], rates["EURJPY.vx"], eur_usd)
-    # CHF
-    if "USDCHF.vx" in rates and "EURCHF.vx" in rates:
-        out["CHF"] = point_chf(rates["USDCHF.vx"], rates["EURCHF.vx"], eur_usd)
-    # CAD
-    if "USDCAD.vx" in rates and "EURCAD.vx" in rates:
-        out["CAD"] = point_cad(rates["USDCAD.vx"], rates["EURCAD.vx"], eur_usd)
-    return out
+    Args:
+        rates: Dict of symbol -> rate (e.g., "EURUSD.vx" -> 1.0850)
+
+    Returns:
+        Dict of label -> Point object
+    """
+    if not rates:
+        return {}
+
+    # Build currency graph from rates
+    graph = CurrencyGraph()
+    for sym, rate in rates.items():
+        base_quote = _parse_symbol(sym)
+        if base_quote:
+            graph.add_rate(base_quote[0], base_quote[1], rate, sym)
+
+    points: Dict[str, Point] = {}
+
+    # Major pairs direct mapping
+    major_pairs = [
+        ("EUR", "USD", "EURUSD"),
+        ("GBP", "USD", "GBPUSD"),
+        ("USD", "JPY", "USDJPY"),
+        ("AUD", "USD", "AUDUSD"),
+        ("USD", "CAD", "USDCAD"),
+        ("USD", "CHF", "USDCHF"),
+        ("EUR", "JPY", "EURJPY"),
+        ("EUR", "GBP", "EURGBP"),
+        ("EUR", "AUD", "EURAUD"),
+        ("EUR", "CAD", "EURCAD"),
+        ("EUR", "CHF", "EURCHF"),
+        ("GBP", "JPY", "GBPJPY"),
+        ("GBP", "AUD", "GBPAUD"),
+        ("GBP", "CAD", "GBPCAD"),
+        ("GBP", "CHF", "GBPCHF"),
+        ("AUD", "JPY", "AUDJPY"),
+        ("AUD", "CAD", "AUDCAD"),
+        ("AUD", "CHF", "AUDCHF"),
+        ("CAD", "JPY", "CADJPY"),
+        ("CHF", "JPY", "CHFJPY"),
+    ]
+
+    for base, quote, label in major_pairs:
+        rate = graph.get_rate(base, quote)
+        if rate and rate > 0:
+            points[label] = _rates_to_point(base, quote, rate)
+
+    # If we have enough points, build synthetic ones via triangulation
+    if len(points) >= 3:
+        _build_synthetic_points(points, graph)
+
+    return points
+
+
+def _parse_symbol(sym: str) -> Tuple[str, str] | None:
+    """Parse symbol like EURUSD.vx -> (EUR, USD)."""
+    raw = sym.split(".")[0].upper().replace("/", "")
+    if len(raw) >= 6:
+        return raw[:3], raw[3:6]
+    return None
+
+
+def _rates_to_point(base: str, quote: str, rate: float) -> Point:
+    """Convert rate to 3D manifold point using log-scale coordinates."""
+    log_rate = math.log(rate)
+
+    # 3D embedding: primary = log rate, secondary = currency indices
+    # Using a fixed mapping for consistent coordinates
+    base_idx = _currency_index(base)
+    quote_idx = _currency_index(quote)
+
+    return Point(
+        label=f"{base}{quote}",
+        x=log_rate,
+        y=float(base_idx - quote_idx) / 7.0,  # normalized -1 to 1
+        z=math.sin(log_rate * math.pi) * 0.5,  # nonlinear projection
+    )
+
+
+def _currency_index(ccy: str) -> int:
+    """Map currency to index 0-7."""
+    mapping = {"EUR": 0, "USD": 1, "GBP": 2, "JPY": 3, "AUD": 4, "CAD": 5, "CHF": 6, "NZD": 7}
+    return mapping.get(ccy, 0)
+
+
+def _build_synthetic_points(points: Dict[str, Point], graph: CurrencyGraph) -> None:
+    """Build synthetic points via triangulation (e.g., EURUSD * USDJPY = EURJPY)."""
+    # Find all triangular arbitrage paths in the graph
+    for a in graph.nodes:
+        for b in graph.nodes:
+            if a == b:
+                continue
+            for c in graph.nodes:
+                if c in (a, b):
+                    continue
+                rate_ab = graph.get_rate(a, b)
+                rate_bc = graph.get_rate(b, c)
+                rate_ac = graph.get_rate(a, c)
+
+                if rate_ab and rate_bc and rate_ac:
+                    # Synthetic rate via triangulation
+                    synth_rate = rate_ab * rate_bc
+                    label = f"{a}{c}"
+
+                    # Only add if we don't have it or if synthetic differs significantly
+                    if label not in points:
+                        points[label] = _rates_to_point(a, c, synth_rate)
+                    else:
+                        # Check deviation from direct rate
+                        direct_rate = rate_ac
+                        deviation = abs(synth_rate - direct_rate) / direct_rate
+                        if deviation > 0.001:  # 0.1% deviation
+                            # Log but don't overwrite — direct rate is authoritative
+                            pass

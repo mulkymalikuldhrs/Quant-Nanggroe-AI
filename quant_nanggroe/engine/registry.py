@@ -1,7 +1,8 @@
 """AutoRegistry — Self-discovering component registry for QNA v6.0.0.
 
-Scans ALL directories: active strategies, archive/, legacy/,
-and any new directory with Strategy subclasses. Zero manual registration.
+Scans LIVE strategy directories only. Archive/legacy copies are NEVER
+auto-registered: they are research artifacts, not tradable code. Use
+``scan_archive()`` explicitly for offline research only.
 """
 
 from __future__ import annotations
@@ -17,23 +18,27 @@ from quant_nanggroe.engine.strategies.base import Strategy
 
 logger = logging.getLogger("quant_nanggroe.registry")
 
-# Directories to scan (in priority order)
+# Directories to scan (in priority order) — LIVE packages only.
+# NOTE: archive subpackages are excluded here on purpose (P3-SIGNAL-QUALITY):
+# _scan_package skips any module path containing "archive", and scan_all()
+# never touches _ARCHIVE_DIRS / _ARCHIVE_ROOT. Research code calls
+# scan_archive() explicitly instead.
 SCAN_DIRS: List[str] = [
     "quant_nanggroe.engine.strategies",  # Active strategies
     "quant_nanggroe.engine.regime",       # Regime detection
     "quant_nanggroe.engine.backtest",     # Backtest engines
     "quant_nanggroe.engine.risk",         # Risk management
     "quant_nanggroe.engine.execution",    # Execution builders
-    "quant_nanggroe.engine.memory",       # Memory layer
-    "quant_nanggroe.engine.pipeline",     # Pipeline (self-aware, self-evolve)
     "quant_nanggroe.engine.agentic",      # Agentic pipeline
-    "quant_nanggroe.engine.self_aware",   # Self-awareness
-    "quant_nanggroe.engine.strategies",   # All strategy subdirs (incl archive)
 ]
+# 2026-12-11: removed "quant_nanggroe.engine.memory" and
+# "quant_nanggroe.engine.pipeline" (neither directory exists; _scan_package
+# swallowed the ImportError, so the entries were silently inert) and
+# "quant_nanggroe.engine.self_aware" (a single module, not a package, so
+# _scan_package returned 0 by its __path__ guard).
 
 _ARCHIVE_DIRS: List[str] = [
     "quant_nanggroe.engine.strategies.archive",
-    "quant_nanggroe.engine.strategies.strategies.archive",
 ]
 
 # Filesystem-based archive root (repository-level archive/ directory)
@@ -45,7 +50,7 @@ class AutoRegistry:
     """Self-discovering strategy and component registry.
 
     Automatically finds and registers all Strategy subclasses across
-    active + archive directories. No manual __all__ or explicit imports needed.
+    LIVE directories only. Archive copies are excluded — see module docstring.
     """
 
     _instance: Optional["AutoRegistry"] = None
@@ -101,7 +106,11 @@ class AutoRegistry:
     # ── Auto-Discovery ─────────────────────────────────────────────────
 
     def scan_all(self, force: bool = False) -> int:
-        """Scan ALL registered directories and register discovered strategies.
+        """Scan LIVE directories and register discovered strategies.
+
+        Archive dirs / filesystem archive root are NEVER scanned here
+        (P3-SIGNAL-QUALITY: registry = live strategies only). Research
+        code calls scan_archive() explicitly.
 
         Returns total number of registered strategies after scan.
         """
@@ -112,17 +121,7 @@ class AutoRegistry:
                 total += count
             except Exception as e:
                 logger.warning("AutoRegistry: failed to scan %s: %s", pkg_path, e)
-        # Always include archive dirs (Python packages)
-        if not self._archive_scanned or force:
-            for pkg_path in _ARCHIVE_DIRS:
-                count = self._scan_archive_package(pkg_path, force=force)
-                total += count
-            self._archive_scanned = True
-
-        # Also scan filesystem-based archive root for non-package archives
-        count = self._scan_archive_filesystem(force=force)
-        total += count
-        # Merge decorator registry (archive wrappers captured by register loop)
+        # Merge decorator registry — live strategies only (archive_ filtered)
         total += self._merge_decorator_registry()
         return total
 
@@ -167,6 +166,8 @@ class AutoRegistry:
         for finder, name, is_pkg in pkgutil.walk_packages(
             pkg_path_obj, prefix=pkg_path + "."
         ):
+            if "archive" in name.split("."):
+                continue  # P3: archive copies are never live strategies
             if name in self._scanned and not force:
                 continue
             self._scanned.add(name)
@@ -189,7 +190,9 @@ class AutoRegistry:
             except Exception as e:
                 logger.debug("AutoRegistry: skipped module %s: %s", name, e)
 
-        # Also scan current module's direct classes
+        # Also scan current module's direct classes (skip archive modules)
+        if "archive" in getattr(module, "__name__", "").split("."):
+            return count
         for _, obj in inspect.getmembers(module, inspect.isclass):
             if self._is_strategy_class(obj):
                 strat_name = obj.__name__
@@ -343,7 +346,12 @@ class AutoRegistry:
 
 
     def _merge_decorator_registry(self) -> int:
-        """Pull strategies from decorator StrategyRegistry (archive wrappers)."""
+        """Pull LIVE strategies from decorator StrategyRegistry.
+
+        Entries named ``archive_*`` (or whose module path contains
+        "archive") are research duplicates — never merged into the
+        live registry.
+        """
         try:
             import importlib
             _deco_mod = importlib.import_module('quant_nanggroe.engine.strategies.registry')
@@ -351,6 +359,10 @@ class AutoRegistry:
             return 0
         count = 0
         for name, cls in _deco_mod._registry.items():
+            if name.startswith("archive_"):
+                continue
+            if "archive" in getattr(cls, "__module__", "").split("."):
+                continue
             if name not in self._registry:
                 self.register(name, cls)
                 count += 1
@@ -399,16 +411,37 @@ _registry = AutoRegistry()
 # Auto-scan on import
 _strategies_found = _registry.scan_all()
 logger.info(
-    "AutoRegistry initialized: %d strategies registered from active + archive dirs",
+    "AutoRegistry initialized: %d LIVE strategies registered (archive excluded)",
     _strategies_found,
 )
 
 
 # ── Public API ───────────────────────────────────────────────────────
 
+def is_live_strategy(name: str, module: str = "") -> bool:
+    """True when a registry name refers to LIVE strategy code.
+
+    Archive duplicates (``archive_*`` names or ``archive`` in module
+    path) are research artifacts — never tradable.
+    """
+    if name.startswith("archive_"):
+        return False
+    if module and "archive" in module.split("."):
+        return False
+    return True
+
+
+def live_strategies() -> Dict[str, Type[Strategy]]:
+    """Return live-only registered strategies (archive excluded)."""
+    return {
+        n: c for n, c in _registry.list_strategies().items()
+        if is_live_strategy(n, getattr(c, "__module__", ""))
+    }
+
+
 def list_strategies() -> Dict[str, Type[Strategy]]:
-    """Return all registered strategies (active + archive)."""
-    return _registry.list_strategies()
+    """Return LIVE registered strategies (archive excluded)."""
+    return live_strategies()
 
 
 def get_strategy(name: str) -> Optional[Type[Strategy]]:
@@ -434,7 +467,14 @@ def list_categories() -> Dict[str, int]:
 
 
 def reload() -> int:
-    """Force re-scan all directories (clear cache)."""
+    """Force re-scan LIVE directories (clear cache).
+
+    Archive entries are purged: reload restores the live-only invariant
+    even if research code registered archive copies earlier.
+    """
     _registry._scanned.clear()
     _registry._archive_scanned = False
+    for name in [n for n in _registry._registry]:
+        if not is_live_strategy(name, getattr(_registry._registry[name], "__module__", "")):
+            _registry.unregister(name)
     return _registry.scan_all(force=True)

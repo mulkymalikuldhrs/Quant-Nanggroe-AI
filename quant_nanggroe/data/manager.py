@@ -22,7 +22,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from quant_nanggroe.data.providers.base import DataProvider
+from quant_nanggroe.data.cache import DataCache
+from quant_nanggroe.data.providers.base import HEALTH_UNAVAILABLE, DataProvider
 from quant_nanggroe.types.market import OHLCV, MarketData, OrderBook, Ticker, TimeFrame
 
 logger = logging.getLogger(__name__)
@@ -72,9 +73,10 @@ class DataProviderManager:
         """
         self._providers: Dict[str, DataProvider] = {}
         self._market_map: Dict[str, List[str]] = {}  # market -> provider names
-        self._cache: Dict[str, CacheEntry] = {}
+        self._cache: Dict[str, CacheEntry] = {}  # L1 in-memory; persistent SQLite is single source
         self._default_cache_ttl = default_cache_ttl
         self._cache_lock = asyncio.Lock()
+        self._persistent_cache = DataCache()  # SQLite-backed single source
 
     def register(
         self,
@@ -189,6 +191,9 @@ class DataProviderManager:
     async def _get_cached(self, key: str) -> Optional[Any]:
         """Get data from cache if not expired.
 
+        L1 (in-memory Dict) checked first; on miss delegates to
+        persistent SQLite DataCache (single source) and repopulates L1.
+
         Args:
             key: Cache key
 
@@ -197,12 +202,24 @@ class DataProviderManager:
         """
         async with self._cache_lock:
             entry = self._cache.get(key)
-            if entry is None:
-                return None
-            if entry.is_expired:
-                del self._cache[key]
-                return None
-            return entry.data
+            if entry is not None:
+                if entry.is_expired:
+                    del self._cache[key]
+                else:
+                    return entry.data
+        # L1 miss → SQLite single source
+        try:
+            val = self._persistent_cache.get(key)
+            if val is not None:
+                async with self._cache_lock:
+                    self._cache[key] = CacheEntry(
+                        data=val,
+                        ttl=self._default_cache_ttl,
+                    )
+                return val
+        except Exception:
+            logger.exception("Persistent cache get failed: key=%s", key)
+        return None
 
     async def _set_cached(
         self,
@@ -210,18 +227,18 @@ class DataProviderManager:
         data: Any,
         ttl: Optional[float] = None,
     ) -> None:
-        """Store data in cache with TTL.
-
-        Args:
-            key: Cache key
-            data: Data to cache
-            ttl: Cache TTL in seconds (uses default if None)
-        """
+        """Store data in cache with TTL (L1 + SQLite single source)."""
+        effective_ttl = ttl or self._default_cache_ttl
         async with self._cache_lock:
             self._cache[key] = CacheEntry(
                 data=data,
-                ttl=ttl or self._default_cache_ttl,
+                ttl=effective_ttl,
             )
+        # delegate to SQLite single source (best-effort; L1 already holds truth)
+        try:
+            self._persistent_cache.set(key, data, ttl=int(effective_ttl))
+        except Exception:
+            logger.exception("Persistent cache set failed: key=%s", key)
 
     async def _try_providers(
         self,
@@ -297,7 +314,7 @@ class DataProviderManager:
                 provider.mark_error(str(e))
 
                 # If provider health is low, mark unavailable temporarily
-                if provider.health_score < 0.3:
+                if provider.health_score < HEALTH_UNAVAILABLE:
                     logger.warning(
                         f"Provider {provider.name} health score too low "
                         f"({provider.health_score:.2f}), marking unavailable"
@@ -387,6 +404,11 @@ class DataProviderManager:
             cache_ttl=cache_ttl,
             skip_cache=skip_cache,
         )
+        if not result:
+            logger.error(
+                f"get_ohlcv total failure for {symbol}: "
+                f"providers={[p.name for p in self._get_providers_for_symbol(symbol)]} — returning [] fail-closed"
+            )
         return result or []
 
     async def get_ticker(
@@ -504,23 +526,35 @@ class DataProviderManager:
         }
 
     def get_cache_stats(self) -> Dict[str, Any]:
-        """Get cache statistics."""
+        """Get cache statistics (L1 + SQLite single source)."""
         total_entries = len(self._cache)
         expired_entries = sum(
             1 for entry in self._cache.values() if entry.is_expired
         )
-        return {
+        stats: Dict[str, Any] = {
             "total_entries": total_entries,
             "expired_entries": expired_entries,
             "active_entries": total_entries - expired_entries,
             "default_ttl": self._default_cache_ttl,
         }
+        try:
+            pstats = self._persistent_cache.stats()
+            stats["persistent_total"] = pstats.get("total_entries", 0)
+            stats["persistent_active"] = pstats.get("active_entries", 0)
+            stats["persistent_db_size_mb"] = pstats.get("db_size_mb", 0)
+        except Exception:
+            pass
+        return stats
 
     async def clear_cache(self) -> None:
-        """Clear all cached data."""
+        """Clear all cached data (L1 + SQLite single source)."""
         async with self._cache_lock:
             self._cache.clear()
-        logger.info("Data cache cleared")
+        try:
+            self._persistent_cache.clear()
+        except Exception:
+            logger.exception("Persistent cache clear failed")
+        logger.info("Data cache cleared (L1 + SQLite)")
 
     async def close_all(self) -> None:
         """Close all providers and release resources."""
@@ -532,3 +566,7 @@ class DataProviderManager:
             except Exception as e:
                 logger.warning(f"Error closing provider {name}: {e}")
         await self.clear_cache()
+        try:
+            self._persistent_cache.close()
+        except Exception:
+            pass

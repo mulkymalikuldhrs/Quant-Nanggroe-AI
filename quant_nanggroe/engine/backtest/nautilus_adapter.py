@@ -526,7 +526,7 @@ class PurePythonSimulationAdapter(TradingAdapter):
                 open_commission = self._calc_commission(abs(size), exec_price)
 
                 if self._portfolio.can_open_position(exec_price, size, open_commission):
-                    trade = self._portfolio.open_position(
+                    self._portfolio.open_position(
                         symbol=symbol,
                         direction=target_direction,
                         size=size,

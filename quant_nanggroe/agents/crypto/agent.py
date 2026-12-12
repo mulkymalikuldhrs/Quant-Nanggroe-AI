@@ -1,5 +1,5 @@
 """
-Crypto Agent for Quant Nanggroe AI Trading Framework.
+Crypto Agent for Quant Nanggroe Algorithmics Trading Framework.
 
 Provides specialized cryptocurrency analysis including on-chain data,
 DEX monitoring, and smart contract risk assessment.

@@ -16,10 +16,12 @@ import pandas as pd
 
 from quant_nanggroe.engine.strategies.base import (
     SignalAction,
+    SignalDirection,
     Strategy,
     StrategyParameters,
     StrategySignal,
     StrategyType,
+    coerce_parameters,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
 
@@ -44,11 +46,14 @@ class VolumeDeltaStrategy(Strategy):
     and tracks cumulative volume delta to detect accumulation/distribution
     phases.
     """
+    required_indicators = ["close", "high", "low", "volume"]
 
     name = "volume_delta"
 
     def __init__(self, parameters: Optional[VolumeDeltaParameters] = None) -> None:
-        self._params = parameters or VolumeDeltaParameters()
+        params = coerce_parameters(parameters, VolumeDeltaParameters)
+        super().__init__(parameters=params)
+        self._params = params
 
     @property
     def strategy_type(self) -> StrategyType:
@@ -64,7 +69,7 @@ class VolumeDeltaStrategy(Strategy):
             return StrategySignal(
                 strategy_name=self.name,
                 symbol=symbol,
-                action=SignalAction.HOLD,
+                direction=SignalDirection.HOLD,
                 confidence=0.0,
                 reasoning="Insufficient data for volume delta analysis",
             )
@@ -85,7 +90,7 @@ class VolumeDeltaStrategy(Strategy):
             return StrategySignal(
                 strategy_name=self.name,
                 symbol=symbol,
-                action=SignalAction.HOLD,
+                direction=SignalDirection.HOLD,
                 confidence=0.0,
                 reasoning="No volume data",
             )
@@ -166,14 +171,14 @@ class VolumeDeltaStrategy(Strategy):
         return StrategySignal(
             strategy_name=self.name,
             symbol=symbol,
-            action=action,
+            direction=SignalDirection(action.value),
             confidence=confidence,
             entry_price=current_price,
             stop_loss=stop_loss,
             take_profit=take_profit,
             risk_reward_ratio=rr_ratio,
             reasoning="; ".join(reasons) if reasons else "No volume delta signal",
-            metadata={
+            indicators={
                 "buying_pressure": buying_pressure,
                 "selling_pressure": selling_pressure,
                 "cumulative_delta": cumulative_delta,

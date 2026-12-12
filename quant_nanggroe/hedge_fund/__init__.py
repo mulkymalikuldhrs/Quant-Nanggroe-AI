@@ -2,7 +2,7 @@
 Quant Nanggroe — Hedge Fund v3 Module
 ======================================
 Re-exports from submodules: utils/, signals/, risk/, execution/, portfolio/.
-Legacy mtf.py / multipair.py are excluded (they import E:/trading deps
+Legacy mtf.py / multipair.py are excluded (they import trading-tree deps
 and numpy C-extensions that are not required by the core run_once path).
 """
 

@@ -11,7 +11,9 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { LoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { ErrorBoundary } from "@/components/shared/error-boundary";
-import { apiRequest } from "@/lib/api-client";
+import { RiskCheckPanel } from "@/components/control/OpsPanels";
+import { ProfileSwitcher } from "@/components/control/ProfileSwitcher";
+import { apiRequest, ApiError } from "@/lib/api-client";
 import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import {
@@ -38,24 +40,79 @@ interface RiskData {
   cvar95: number;
   maxDrawdown: number;
   currentDrawdown: number;
-  kellyFraction: number;
-  riskScore: number;
+  // Backend PortfolioRiskResponse (schemas.py:311-323) sends no risk_score and
+  // no kelly_fraction, so both are undefined unless a future response carries
+  // them. Undefined is a DIFFERENT state from 0 and must render "—", never "0".
+  kellyFraction?: number;
+  riskScore?: number;
   checks: RiskCheck[];
   correlationMatrix: number[][];
   correlationLabels: string[];
-  sharpe: number;
-  sortino: number;
-  winRate: number;
-  profitFactor: number;
+  sharpe?: number;
+  sortino?: number;
+  winRate?: number;
+  profitFactor?: number;
 }
 
 interface LiveRiskConfig {
   maxRiskPerTrade?: number;
   maxDailyLoss?: number;
+  maxDailyTrades?: number;
   maxWeeklyLoss?: number;
   maxDrawdown?: number;
   maxLeverage?: number;
   maxPositionSize?: number;
+  minRiskReward?: number;
+  maxCorrelatedPositions?: number;
+}
+
+/**
+ * RiskGauge derives its own axis from `maxValue = value * 3`, which is
+ * degenerate at 0: `maxValue` of 0 is falsy, so the component silently falls
+ * into percentage mode and prints "0%" under a sublabel that says "dollars" —
+ * a percent number wearing a currency label.
+ *
+ * So the scale is only handed over when it is a real, positive, non-zero
+ * measurement. A measured 0 is still a measurement and is reported as 0, with
+ * the unit spelled out and no invented axis. An absent value is not a
+ * measurement and gets an explicit "not measured" cell instead of a gauge that
+ * would draw an empty arc — an empty arc is indistinguishable from a perfect
+ * score to anyone glancing at it.
+ */
+function MeasuredGauge({
+  value,
+  label,
+  unit,
+  variant,
+}: {
+  value: number | null;
+  label: string;
+  unit: string;
+  variant: string;
+}) {
+  const frame = "flex flex-col items-center text-center";
+
+  if (value == null) {
+    return (
+      <div className={cn(frame, "py-2")}>
+        <span className="text-sm font-mono font-bold text-white/30">—</span>
+        <p className="text-[10px] text-white/30 mt-0.5">{label}</p>
+        <p className="text-[11px] text-white/50 mt-0.5">not measured</p>
+      </div>
+    );
+  }
+
+  if (value === 0) {
+    return (
+      <div className={cn(frame, "py-2")}>
+        <span className="text-sm font-mono font-bold text-white/70">0 {unit}</span>
+        <p className="text-[10px] text-white/30 mt-0.5">{label}</p>
+        <p className="text-[11px] text-white/50 mt-0.5">measured zero — no scale to plot</p>
+      </div>
+    );
+  }
+
+  return <RiskGauge value={value} maxValue={value * 3} label={label} sublabel={unit} variant={variant} />;
 }
 
 function RiskContent() {
@@ -70,10 +127,51 @@ function RiskContent() {
     setLoading(true);
     setError(null);
     try {
-      const data = await apiRequest<RiskData>("/api/portfolio/risk");
-      setRiskData(data);
-    } catch {
-      setError("Risk data unavailable — backend /api/portfolio/risk unreachable");
+      // ponytail: backend omits perf fields -> leave undefined, render "—"
+      //
+      // The raw payload is mapped HERE rather than through portfolioApi.getRisk()
+      // because that helper's `num()` maps an absent field to 0. risk_score and
+      // kelly_fraction are absent from PortfolioRiskResponse, so `num()` would
+      // hand this page a real-looking 0 for both — the exact "failure rendered as
+      // good news" shape. Presence is decided by whether the KEY is in the
+      // response, so a genuine 0 and a missing field stay distinguishable.
+      const raw = await apiRequest<Record<string, unknown>>("/api/portfolio/risk");
+      const present = (v: unknown): number | undefined =>
+        typeof v === "number" && Number.isFinite(v) ? v : undefined;
+      // Fields declared float = 0.0 in the schema: the backend always sends
+      // them, so a 0 here IS a measurement and stays 0.
+      const declared = (v: unknown): number => present(v) ?? 0;
+      const numArray = (v: unknown): number[][] =>
+        Array.isArray(v) ? v.filter((row): row is number[] => Array.isArray(row) && row.every((n) => typeof n === "number")) : [];
+      const strArray = (v: unknown): string[] =>
+        Array.isArray(v) ? v.filter((s): s is string => typeof s === "string") : [];
+      setRiskData({
+        var95: declared(raw.var_95),
+        var99: declared(raw.var_99),
+        cvar95: declared(raw.cvar_95),
+        maxDrawdown: declared(raw.max_drawdown),
+        currentDrawdown: declared(raw.current_drawdown),
+        // Real measurements — the schema declares both as float.
+        sharpe: declared(raw.sharpe_ratio),
+        sortino: declared(raw.sortino_ratio),
+        kellyFraction: present(raw.kelly_fraction),
+        riskScore: present(raw.risk_score),
+        // Not in PortfolioRiskResponse — left empty so the panels below render
+        // their explicit "not measured" state rather than an empty list that
+        // reads like a gate that evaluated and found nothing to report.
+        checks: Array.isArray(raw.checks) ? (raw.checks as RiskCheck[]) : [],
+        correlationMatrix: numArray(raw.correlation_matrix),
+        correlationLabels: strArray(raw.correlation_labels),
+      });
+    } catch (err) {
+      // A 503 here is a refusal with a reason ("REAL-ONLY mode: no MT5
+      // account connected"). Reporting that as "unreachable" replaces a
+      // precise refusal with a network story the operator cannot act on.
+      const detail =
+        err instanceof ApiError && err.body && typeof err.body === "object" && "detail" in err.body
+          ? String((err.body as { detail: unknown }).detail)
+          : null;
+      setError(detail ? `Risk data unavailable — ${detail}` : "Risk data unavailable — backend /api/portfolio/risk unreachable");
     }
     // Live constitutional limits — independent of risk payload so one failure doesn't block the other
     try {
@@ -112,6 +210,9 @@ function RiskContent() {
     }
   };
 
+  const pct = (v: number | undefined, digits = 1) =>
+    v != null && isFinite(v) ? `${(v * 100).toFixed(digits)}%` : "—";
+
   if (loading && !riskData) {
     return (
       <div className="space-y-4 animate-slide-up">
@@ -127,10 +228,70 @@ function RiskContent() {
   }
 
   if (!riskData) {
+    // A disconnected broker removes the MEASURED risk panels (VaR, drawdown
+    // utilisation). It does not remove the constitutional limits: those come
+    // from /api/risk-config, an independent read. Hiding them behind the
+    // portfolio failure made an armed policy look absent.
+    const limitRows: { name: string; value: string }[] = riskConfig
+      ? [
+          { name: "Max Risk Per Trade", value: pct(riskConfig.maxRiskPerTrade) },
+          { name: "Max Daily Loss", value: pct(riskConfig.maxDailyLoss) },
+          { name: "Max Weekly Loss", value: pct(riskConfig.maxWeeklyLoss) },
+          { name: "Max Drawdown", value: pct(riskConfig.maxDrawdown, 0) },
+          { name: "Max Leverage", value: riskConfig.maxLeverage != null ? `${riskConfig.maxLeverage.toFixed(1)}x` : "—" },
+          { name: "Max Daily Trades", value: riskConfig.maxDailyTrades != null ? String(riskConfig.maxDailyTrades) : "—" },
+          { name: "Min Risk / Reward", value: riskConfig.minRiskReward != null ? `${riskConfig.minRiskReward.toFixed(1)} : 1` : "—" },
+          { name: "Max Correlated Positions", value: riskConfig.maxCorrelatedPositions != null ? String(riskConfig.maxCorrelatedPositions) : "—" },
+        ]
+      : [];
     return (
       <div className="space-y-4 animate-slide-up">
+        <div className="flex items-start gap-3">
+          <Shield className="w-5 h-5 text-cyan-400 mt-0.5" />
+          <div>
+            <h2 className="text-xl font-bold text-white">Risk</h2>
+            <p className="text-sm text-white/40 mt-0.5">
+              Constitutional limits remain in force; broker-measured exposure is unavailable.
+            </p>
+          </div>
+        </div>
+
         <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/20">
           <p className="text-sm text-red-400">{error || "No risk data available"}</p>
+          <p className="text-xs text-white/40 mt-1">
+            VaR, CVaR and drawdown utilisation are not measured without an MT5
+            account. They are shown as unavailable — not as zero.
+          </p>
+        </div>
+
+        <ChartCard
+          title="Constitutional Limits"
+          subtitle={
+            riskConfig
+              ? "Live from /api/risk-config • usage is NOT measured — no endpoint reports realised risk, loss or leverage"
+              : "limits not measured (backend /api/risk-config unreachable)"
+          }
+        >
+          {riskConfig ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
+              {limitRows.map((row) => (
+                <div key={row.name} className="flex items-center justify-between border-b border-white/[0.04] pb-2">
+                  <span className="text-xs text-white/50">{row.name}</span>
+                  <span className="font-mono text-sm text-white/80">{row.value}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="py-6 text-center text-sm text-white/40">
+              Limits could not be read. Nothing is asserted.
+            </p>
+          )}
+        </ChartCard>
+
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" onClick={loadRiskData} disabled={loading}>
+            <RefreshCw className={cn("w-3.5 h-3.5 mr-1.5", loading && "animate-spin")} />Retry
+          </Button>
         </div>
       </div>
     );
@@ -138,37 +299,77 @@ function RiskContent() {
 
   const data = riskData;
 
-  const riskScore = data.riskScore;
+  // risk_score is NOT in PortfolioRiskResponse (schemas.py:311-323) — it arrives
+  // undefined on every response, so `undefined` must flow all the way to the UI.
+  // Coercing it to 0 here is what made the headline gauge read "Low Risk" and the
+  // card read a green "0/100": a missing field dressed as a perfect score.
+  const riskScore = typeof data.riskScore === "number" && Number.isFinite(data.riskScore)
+    ? data.riskScore
+    : null;
   const var95 = Math.abs(data.var95);
   const cvar95 = Math.abs(data.cvar95);
   const drawdown = data.maxDrawdown;
 
-  // Live constitutional limits from /api/risk-config (fractions, e.g. 0.005 = 0.5%).
-  // Usage currents/bars have no backend source → static placeholders, disclosed in subtitle.
-  const pct = (v: number | undefined, digits = 1) =>
-    v != null && isFinite(v) ? `${(v * 100).toFixed(digits)}%` : "—";
-  const limitRows = [
-    { name: "Max Risk Per Trade", current: "0.5%", limit: pct(riskConfig?.maxRiskPerTrade), used: 50 },
-    { name: "Max Daily Loss", current: "0.8%", limit: pct(riskConfig?.maxDailyLoss), used: 80 },
-    { name: "Max Weekly Loss", current: "2.5%", limit: pct(riskConfig?.maxWeeklyLoss), used: 83 },
-    { name: "Max Drawdown", current: `${(data.maxDrawdown || 0).toFixed(1)}%`, limit: pct(riskConfig?.maxDrawdown, 0), used: Math.min(100, Math.round(((data.maxDrawdown || 0) / ((riskConfig?.maxDrawdown ?? 0.10) * 100)) * 100)) },
-    { name: "Max Leverage", current: "3.0x", limit: riskConfig?.maxLeverage != null ? `${riskConfig.maxLeverage.toFixed(1)}x` : "—", used: 33 },
+  // kelly_fraction is likewise absent from PortfolioRiskResponse.
+  const kellyFraction = typeof data.kellyFraction === "number" && Number.isFinite(data.kellyFraction)
+    ? data.kellyFraction
+    : null;
+
+  // Only `limit` has a backend source. `current` and `used` do not: no endpoint
+  // reports realised per-trade risk, realised daily/weekly loss, or realised
+  // leverage, so those rows are null and render "—" with NO bar. A fabricated
+  // `used: 83` previously painted a RED "Max Weekly Loss" alarm out of nothing.
+  const drawdownLimit = riskConfig?.maxDrawdown;
+  const drawdownUsed =
+    riskConfig?.maxDrawdown != null && riskConfig.maxDrawdown > 0 && Number.isFinite(data.maxDrawdown)
+      ? Math.min(100, Math.round((data.maxDrawdown / (riskConfig.maxDrawdown * 100)) * 100))
+      : null;
+
+  // Utilisation of the WORST drawdown ever seen. Requires a non-zero denominator:
+  // 0/0 is NaN, and `Math.max(maxDrawdown, 1)` would quietly floor a genuinely
+  // small max drawdown at 1% and understate how much of it has been used.
+  // null means "there is no denominator", which the bar must not render.
+  const ddUtilization =
+    Number.isFinite(data.currentDrawdown) &&
+    Number.isFinite(data.maxDrawdown) &&
+    data.maxDrawdown > 0
+      ? data.currentDrawdown / data.maxDrawdown
+      : null;
+  const limitRows: { name: string; current: string | null; limit: string; used: number | null }[] = [
+    { name: "Max Risk Per Trade", current: null, limit: pct(riskConfig?.maxRiskPerTrade), used: null },
+    { name: "Max Daily Loss", current: null, limit: pct(riskConfig?.maxDailyLoss), used: null },
+    { name: "Max Weekly Loss", current: null, limit: pct(riskConfig?.maxWeeklyLoss), used: null },
+    {
+      name: "Max Drawdown",
+      // max_drawdown IS measured (RiskManager drawdown state) and maxDrawdown IS
+      // configured, so this row is the one real current/limit/utilisation pair.
+      current: Number.isFinite(data.maxDrawdown) ? `${data.maxDrawdown.toFixed(1)}%` : null,
+      limit: pct(drawdownLimit, 0),
+      used: drawdownUsed,
+    },
+    // Realised leverage needs a broker position feed; risk-config only states the cap.
+    { name: "Max Leverage", current: null, limit: riskConfig?.maxLeverage != null ? `${riskConfig.maxLeverage.toFixed(1)}x` : "—", used: null },
   ];
 
-  // Kelly sizing base: live equity from /api/portfolio/summary, static $25k fallback labeled as such.
-  const equityBase = liveEquity ?? 25000;
+  // Kelly sizing base: live equity from /api/portfolio/summary. When that fetch
+  // fails there is NO base — a hardcoded $25k would size a real order off a
+  // number the operator never configured, so the dollar figure renders "—".
+  const recommendedSize =
+    kellyFraction != null && liveEquity != null
+      ? `$${Math.round(kellyFraction * liveEquity).toLocaleString()}`
+      : "—";
 
   return (
     <div className="space-y-4 animate-slide-up">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-white flex items-center gap-2">
+          <h2 className="text-xl font-bold text-white flex items-center gap-2">
             <Shield className="w-5 h-5 text-amber-400" />
             Risk Management
-          </h1>
+          </h2>
           <p className="text-sm text-white/40 mt-0.5">
-            VaR • CVaR • Kelly Criterion • 9-checkpoint gate • Kill Switch
+            VaR • CVaR • Kelly Criterion • 9-checkpoint gate • Kill Switch • limit USAGE and CURRENT figures are not measured (no backend source) — shown as &quot;—&quot;, not as 0
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -189,10 +390,14 @@ function RiskContent() {
             ) : loadingStates.killSwitch.error ? (
               <span className="text-[10px] text-red-400/70" title={loadingStates.killSwitch.error}>!</span>
             ) : null}
+            {/* A binary switch has no third position, so an unmeasured
+                state cannot be rendered as one. `null` disables the control
+                instead of resolving it either way -- forcing it to `false`
+                would display "not halted" over a halt nobody has read yet. */}
             <Switch
-              checked={killSwitch}
+              checked={killSwitch === true}
               onCheckedChange={toggleKillSwitch}
-              disabled={loadingStates.killSwitch.loading}
+              disabled={loadingStates.killSwitch.loading || killSwitch === null}
             />
           </div>
         </div>
@@ -239,38 +444,59 @@ function RiskContent() {
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <StatusCard
           title="Risk Score"
-          value={`${riskScore}/100`}
-          variant={riskScore > 60 ? "danger" : riskScore > 35 ? "warning" : "success"}
-          trend={riskScore > 50 ? "down" : "up"}
+          value={riskScore == null ? "—" : `${riskScore}/100`}
+          // info, never success: a null score means the backend sent no
+          // risk_score field, which is not a good score — it is no score.
+          variant={riskScore == null ? "info" : riskScore > 60 ? "danger" : riskScore > 35 ? "warning" : "success"}
+          subtitle={riskScore == null ? "not reported by /api/portfolio/risk" : undefined}
+          trend={riskScore == null ? "neutral" : riskScore > 50 ? "down" : "up"}
         />
         <StatusCard
           title="Sharpe Ratio"
-          value={data.sharpe.toFixed(2)}
-          variant={data.sharpe > 2 ? "success" : data.sharpe > 1 ? "info" : "warning"}
+          value={data.sharpe == null ? "—" : data.sharpe.toFixed(2)}
+          variant={data.sharpe == null ? "info" : data.sharpe > 2 ? "success" : data.sharpe > 1 ? "info" : "warning"}
         />
         <StatusCard
           title="Sortino Ratio"
-          value={data.sortino.toFixed(2)}
-          variant={data.sortino > 2 ? "success" : "info"}
+          value={data.sortino == null ? "—" : data.sortino.toFixed(2)}
+          variant={data.sortino == null ? "info" : data.sortino > 2 ? "success" : "info"}
         />
         <StatusCard
           title="Win Rate"
-          value={`${data.winRate}%`}
-          variant={data.winRate > 60 ? "success" : "warning"}
+          value={data.winRate == null ? "—" : `${data.winRate}%`}
+          variant={data.winRate == null ? "info" : data.winRate > 60 ? "success" : "warning"}
         />
         <StatusCard
           title="Profit Factor"
-          value={data.profitFactor.toFixed(2)}
-          variant={data.profitFactor > 2 ? "success" : data.profitFactor > 1.5 ? "info" : "warning"}
+          value={data.profitFactor == null ? "—" : data.profitFactor.toFixed(2)}
+          variant={data.profitFactor == null ? "info" : data.profitFactor > 2 ? "success" : data.profitFactor > 1.5 ? "info" : "warning"}
         />
       </div>
 
       {/* Risk Gauges */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <RiskGauge value={riskScore} label="Overall Risk" sublabel="/100" variant={riskScore > 60 ? "danger" : riskScore > 35 ? "warning" : "success"} />
-        <RiskGauge value={var95} maxValue={var95 * 3} label="VaR (95%)" sublabel="dollars" variant="warning" />
-        <RiskGauge value={cvar95} maxValue={cvar95 * 3} label="CVaR (95%)" sublabel="dollars" variant="danger" />
-        <RiskGauge value={drawdown} maxValue={drawdown * 3} label="Max Drawdown" sublabel="percent" variant="danger" />
+        {/* Overall Risk: RiskGauge's own label asserts "Low Risk" from a
+            threshold comparison (risk-gauge.tsx:49). With no risk_score in the
+            response that comparison would be made against a value that does
+            not exist, so the gauge is withheld entirely rather than shown
+            asserting a risk level nobody measured. */}
+        {riskScore == null ? (
+          <div className="flex flex-col items-center text-center py-2">
+            <span className="text-sm font-mono font-bold text-white/30">—</span>
+            <p className="text-[10px] text-white/30 mt-0.5">Overall Risk</p>
+            <p className="text-[11px] text-white/50 mt-0.5">not measured — no risk_score in /api/portfolio/risk</p>
+          </div>
+        ) : (
+          <RiskGauge
+            value={riskScore}
+            label="Overall Risk"
+            sublabel="/100"
+            variant={riskScore > 60 ? "danger" : riskScore > 35 ? "warning" : "success"}
+          />
+        )}
+        <MeasuredGauge value={var95} label="VaR (95%)" unit="dollars" variant="warning" />
+        <MeasuredGauge value={cvar95} label="CVaR (95%)" unit="dollars" variant="danger" />
+        <MeasuredGauge value={drawdown} label="Max Drawdown" unit="percent" variant="danger" />
       </div>
 
       <Tabs defaultValue="checks">
@@ -284,70 +510,125 @@ function RiskContent() {
 
         <TabsContent value="checks">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-3">
-            <ChartCard title="9-Checkpoint Risk Gate" subtitle="Constitutional risk checks" glow="amber">
+            {/* PortfolioRiskResponse (schemas.py:311-323) has no `checks` field, so
+                this list is empty on every successful response. An empty list is
+                not a passing gate — it renders an explicit unmeasured state
+                rather than an empty success-looking panel. */}
+            <ChartCard
+              title="9-Checkpoint Risk Gate"
+              subtitle={
+                data.checks.length === 0
+                  ? "not measured — /api/portfolio/risk sends no checks array"
+                  : "Constitutional risk checks"
+              }
+            >
               <div className="space-y-2">
-                {data.checks.map((check) => (
-                  <div
-                    key={check.id}
-                    className={cn(
-                      "flex items-center justify-between p-3 rounded-lg border transition-colors",
-                      check.status === "pass"
-                        ? "bg-emerald-500/[0.03] border-emerald-500/10"
-                        : check.status === "warning"
-                          ? "bg-amber-500/[0.05] border-amber-500/15"
-                          : "bg-red-500/[0.05] border-red-500/15",
-                    )}
-                  >
-                    <div className="flex items-center gap-3">
-                      {checkIcon(check.status)}
-                      <div>
-                        <p className="text-xs font-medium text-white/70">{check.name}</p>
-                        <p className="text-[10px] text-white/30">
-                          Value: <span className="text-white/50">{check.value}</span> • Limit: <span className="text-white/50">{check.limit}</span>
-                        </p>
-                      </div>
-                    </div>
-                    <Badge
-                      variant={check.status === "pass" ? "success" : check.status === "warning" ? "warning" : "danger"}
-                      className="text-[10px]"
+                {data.checks.length === 0 ? (
+                  <p className="text-xs text-white/35 leading-relaxed border border-dashed border-white/10 rounded-lg px-3 py-3">
+                    No per-check evaluation is reported. Reporting pass/warn/fail
+                    per constitutional checkpoint would require the risk endpoint to
+                    return a <span className="font-mono">checks[]</span> array; it
+                    does not, so this gate cannot be shown as passing.
+                  </p>
+                ) : (
+                  data.checks.map((check) => (
+                    <div
+                      key={check.id}
+                      className={cn(
+                        "flex items-center justify-between p-3 rounded-lg border transition-colors",
+                        check.status === "pass"
+                          ? "bg-emerald-500/[0.03] border-emerald-500/10"
+                          : check.status === "warning"
+                            ? "bg-amber-500/[0.05] border-amber-500/15"
+                            : "bg-red-500/[0.05] border-red-500/15",
+                      )}
                     >
-                      {check.status.toUpperCase()}
-                    </Badge>
-                  </div>
-                ))}
+                      <div className="flex items-center gap-3">
+                        {checkIcon(check.status)}
+                        <div>
+                          <p className="text-xs font-medium text-white/70">{check.name}</p>
+                          <p className="text-[10px] text-white/30">
+                            Value: <span className="text-white/50">{check.value}</span> • Limit: <span className="text-white/50">{check.limit}</span>
+                          </p>
+                        </div>
+                      </div>
+                      <Badge
+                        variant={check.status === "pass" ? "success" : check.status === "warning" ? "warning" : "danger"}
+                        className="text-[10px]"
+                      >
+                        {check.status.toUpperCase()}
+                      </Badge>
+                    </div>
+                  ))
+                )}
               </div>
             </ChartCard>
 
+            {/* M3 (uiux-audit 2026-10-26): the chart above is permanently empty
+                because /api/portfolio/risk sends no checks[] (see its subtitle).
+                The actionable verdict ("which gate rejects?") lives in the
+                read-only risk-check probe — surfaced here so the operator does
+                not have to hunt for it in /ops. */}
+            <div className="mt-4">
+              <ProfileSwitcher />
+            </div>
+            <div className="mt-4">
+              <RiskCheckPanel />
+            </div>
+
             <div className="space-y-4">
-              <ChartCard title="Constitutional Limits" subtitle={riskConfig ? "Live limits from /api/risk-config • usage bars static reference — not live" : "static reference — not live (backend /api/risk-config unreachable)"}>
+              <ChartCard
+                title="Constitutional Limits"
+                subtitle={
+                  riskConfig
+                    ? "Limits are live from /api/risk-config • current usage is NOT measured — no endpoint reports realised risk, loss or leverage, so it shows —"
+                    : "limits not measured (backend /api/risk-config unreachable) • current usage is NOT measured either — no endpoint reports it"
+                }
+              >
                 <div className="space-y-3">
                   {limitRows.map((item, i) => (
                     <div key={i}>
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-xs text-white/50">{item.name}</span>
                         <span className="text-[10px] text-white/30">
-                          {item.current} / {item.limit}
+                          {item.current ?? "—"} / {item.limit}
                         </span>
                       </div>
-                      <div className="h-1.5 bg-white/5 rounded-full overflow-hidden">
-                        <div
-                          className={cn(
-                            "h-full rounded-full transition-all",
-                            item.used > 80 ? "bg-red-400" : item.used > 60 ? "bg-amber-400" : "bg-emerald-400",
-                          )}
-                          style={{ width: `${item.used}%` }}
-                        />
-                      </div>
+                      {/* No bar at all when `used` has no backend source. A zero-width
+                          bar still reads as "a measurement came back and it was 0%",
+                          which is exactly the failure this page must not commit. */}
+                      {item.used == null ? (
+                        <p className="text-[11px] text-white/50">usage not measured</p>
+                      ) : (
+                        <div className="h-1.5 bg-white/5 rounded-full overflow-hidden">
+                          <div
+                            className={cn(
+                              "h-full rounded-full transition-[width]",
+                              item.used > 80 ? "bg-red-400" : item.used > 60 ? "bg-amber-400" : "bg-emerald-400",
+                            )}
+                            style={{ width: `${item.used}%` }}
+                          />
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
               </ChartCard>
 
               <ChartCard title="Emotional Lockout" subtitle="Trading psychology monitor">
-                <div className="p-4 rounded-lg bg-emerald-500/[0.05] border border-emerald-500/15 text-center">
-                  <Brain className="w-8 h-8 text-emerald-400 mx-auto mb-2" />
-                  <p className="text-sm font-medium text-emerald-400">Autonomous Mode</p>
-                  <p className="text-xs text-white/30 mt-1">Emotional lockout not applicable — system trades algorithmically</p>
+                {/* No endpoint reports per-agent emotional/psychological state, so
+                    this card cannot say the system is in "Autonomous Mode" — that
+                    emerald badge asserted a healthy operating mode with zero
+                    fetches behind it. It now states the measurement is absent. */}
+                <div className="p-4 rounded-lg bg-white/[0.02] border border-white/[0.06] text-center">
+                  <Brain className="w-8 h-8 text-white/30 mx-auto mb-2" />
+                  <p className="text-sm font-medium text-white/60">Not measured</p>
+                  <p className="text-xs text-white/30 mt-1">
+                    No backend endpoint reports agent emotional state or lockout
+                    status, so neither &quot;Autonomous Mode&quot; nor a lockout can be
+                    asserted here. An endpoint returning per-agent lockout state
+                    would be required before this card says anything.
+                  </p>
                 </div>
               </ChartCard>
             </div>
@@ -355,7 +636,24 @@ function RiskContent() {
         </TabsContent>
 
         <TabsContent value="correlation">
-          <ChartCard title="Correlation Matrix" subtitle="Asset correlation heatmap" className="mt-3">
+          <ChartCard
+            title="Correlation Matrix"
+            subtitle={
+              data.correlationMatrix.length === 0
+                ? "not measured — /api/portfolio/risk sends no correlation matrix"
+                : "Asset correlation heatmap"
+            }
+            className="mt-3"
+          >
+            {data.correlationMatrix.length === 0 ? (
+              <p className="text-xs text-white/35 leading-relaxed border border-dashed border-white/10 rounded-lg px-3 py-3">
+                No correlation matrix is returned by the risk endpoint, so no
+                pairwise relationship is plotted. A correlation matrix would
+                require the risk response (or a dedicated endpoint) to carry
+                <span className="font-mono"> correlation_matrix</span> plus its
+                asset labels.
+              </p>
+            ) : (
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
@@ -405,6 +703,7 @@ function RiskContent() {
                 </tbody>
               </table>
             </div>
+            )}
           </ChartCard>
         </TabsContent>
 
@@ -416,13 +715,13 @@ function RiskContent() {
                   <div className="p-3 rounded-lg bg-white/[0.02] border border-white/[0.04] text-center">
                     <p className="text-xs text-white/40 mb-1">Kelly Fraction</p>
                     <p className="text-2xl font-mono font-bold text-amber-400">
-                      {(data.kellyFraction * 100).toFixed(1)}%
+                      {kellyFraction == null ? "—" : `${(kellyFraction * 100).toFixed(1)}%`}
                     </p>
                   </div>
                   <div className="p-3 rounded-lg bg-white/[0.02] border border-white/[0.04] text-center">
                     <p className="text-xs text-white/40 mb-1">Half-Kelly</p>
                     <p className="text-2xl font-mono font-bold text-emerald-400">
-                      {(data.kellyFraction * 50).toFixed(1)}%
+                      {kellyFraction == null ? "—" : `${(kellyFraction * 50).toFixed(1)}%`}
                     </p>
                   </div>
                 </div>
@@ -431,22 +730,29 @@ function RiskContent() {
                   <div className="space-y-2">
                     <div className="flex justify-between">
                       <span className="text-xs text-white/40">Win Probability</span>
-                      <span className="text-xs font-mono text-white/70">{data.winRate}%</span>
+                      <span className="text-xs font-mono text-white/70">{data.winRate == null ? "—" : `${data.winRate}%`}</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-xs text-white/40">Win/Loss Ratio</span>
-                      <span className="text-xs font-mono text-white/70">{data.profitFactor.toFixed(2)}</span>
+                      <span className="text-xs font-mono text-white/70">{data.profitFactor == null ? "—" : data.profitFactor.toFixed(2)}</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-xs text-white/40">Recommended Size</span>
-                      <span className="text-xs font-mono text-emerald-400">
-                        ${Math.round(data.kellyFraction * equityBase).toLocaleString()}
+                      <span
+                        className={cn(
+                          "text-xs font-mono",
+                          recommendedSize === "—" ? "text-white/30" : "text-emerald-400",
+                        )}
+                      >
+                        {recommendedSize}
                       </span>
                     </div>
                     <p className="text-[10px] text-white/25">
-                      {liveEquity != null
-                        ? `of live equity $${liveEquity.toLocaleString()} (via /api/portfolio/summary)`
-                        : "of static $25k fallback — summary unavailable"}
+                      {kellyFraction == null
+                        ? "not measured — /api/portfolio/risk sends no kelly_fraction"
+                        : liveEquity != null
+                          ? `of live equity $${liveEquity.toLocaleString()} (via /api/portfolio/summary)`
+                          : "not measured — equity base unavailable from /api/portfolio/summary, so no size is computed (no fallback equity is assumed)"}
                     </p>
                   </div>
                 </div>
@@ -518,11 +824,22 @@ function RiskContent() {
                 </div>
               ))}
             </div>
+            {/* The weights above are a static reference, not a measurement, so no
+                weight deviation can be computed from them. A success badge here
+                would be a verdict derived from invented numbers: it could never
+                read anything but "Balanced". Parity would need live per-symbol
+                weights (e.g. positions[].weight from /api/portfolio/summary) and
+                each symbol's volatility to become a real verdict. */}
             <div className="mt-4 p-2 rounded-lg bg-white/[0.03] border border-white/[0.04]">
               <div className="flex items-center justify-between">
                 <span className="text-xs text-white/40">Risk Parity Status</span>
-                <Badge variant="success" className="text-[10px]">Balanced</Badge>
+                <Badge variant="info" className="text-[10px]">Not measured</Badge>
               </div>
+              <p className="text-[10px] text-white/25 mt-1">
+                No backend source reports live per-symbol weights or volatility, so
+                weight deviation cannot be computed. Weights above are a static
+                reference, not a measurement.
+              </p>
             </div>
           </ChartCard>
         </TabsContent>
@@ -534,22 +851,28 @@ function RiskContent() {
                 {[
                   { label: "Sharpe Ratio", value: data.sharpe, max: 3, color: "bg-blue-400" },
                   { label: "Sortino Ratio", value: data.sortino, max: 3, color: "bg-emerald-400" },
-                  { label: "Win Rate", value: data.winRate / 100, max: 1, color: "bg-purple-400", pct: true },
-                  { label: "Profit Factor", value: Math.min(data.profitFactor / 3, 1), max: 1, color: "bg-amber-400" },
+                  { label: "Win Rate", value: data.winRate == null ? null : data.winRate / 100, max: 1, color: "bg-purple-400", pct: true },
+                  { label: "Profit Factor", value: data.profitFactor == null ? null : Math.min(data.profitFactor / 3, 1), max: 1, color: "bg-amber-400" },
                 ].map((item) => (
                   <div key={item.label}>
                     <div className="flex items-center justify-between mb-1">
                       <span className="text-xs text-white/50">{item.label}</span>
                       <span className="text-xs font-mono text-white/70">
-                        {item.pct ? `${(item.value * 100).toFixed(1)}%` : item.value.toFixed(2)}
+                        {item.value == null ? "—" : item.pct ? `${(item.value * 100).toFixed(1)}%` : item.value.toFixed(2)}
                       </span>
                     </div>
-                    <div className="h-2 bg-white/5 rounded-full overflow-hidden">
-                      <div
-                        className={`h-full rounded-full ${item.color}/60 transition-all`}
-                        style={{ width: `${(item.value / item.max) * 100}%` }}
-                      />
-                    </div>
+                    {/* No bar when unmeasured: a zero-width fill still renders as
+                        "a measurement arrived and it was 0.00". */}
+                    {item.value == null ? (
+                      <p className="text-[11px] text-white/50">not measured</p>
+                    ) : (
+                      <div className="h-2 bg-white/5 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${item.color}/60 transition-[width]`}
+                          style={{ width: `${(item.value / item.max) * 100}%` }}
+                        />
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -573,23 +896,44 @@ function RiskContent() {
                 </div>
                 <div className="p-3 rounded-lg bg-white/[0.02] border border-white/[0.04]">
                   <p className="text-xs text-white/40 mb-2">Drawdown Utilization</p>
-                  <div className="h-3 bg-white/5 rounded-full overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all ${
-                        data.currentDrawdown / data.maxDrawdown > 0.7
-                          ? "bg-red-400"
-                          : data.currentDrawdown / data.maxDrawdown > 0.4
-                            ? "bg-amber-400"
-                            : "bg-emerald-400"
-                      }`}
-                      style={{ width: `${Math.min(100, (data.currentDrawdown / Math.max(data.maxDrawdown, 1)) * 100)}%` }}
-                    />
-                  </div>
-                  <div className="flex justify-between mt-1">
-                    <span className="text-[10px] text-white/30">0%</span>
-                    <span className="text-[10px] text-white/30">{((data.currentDrawdown / Math.max(data.maxDrawdown, 1)) * 100).toFixed(0)}% used</span>
-                    <span className="text-[10px] text-white/30">100%</span>
-                  </div>
+                  {/* Two defects in one bar.
+
+                      (a) When max drawdown is 0 the ratio is 0/0 = NaN, and both
+                          `NaN > 0.7` and `NaN > 0.4` are FALSE — so the "low
+                          risk" branch painted a GREEN bar and a "0% used" label
+                          for a comparison that was never made. There is no
+                          denominator, so there is no utilisation.
+
+                      (b) `Math.max(data.maxDrawdown, 1)` silently substituted a
+                          denominator of 1 for any real max drawdown below 1%,
+                          so a book that HAD drawn down 0.5% of its 1% worst
+                      case reported "50% used" when it was at 100%. That
+                      understates realised drawdown on a risk page. */}
+                  {ddUtilization == null ? (
+                    <p className="text-xs text-white/30">
+                      not measured — max drawdown has no non-zero value, so utilisation against it is undefined
+                    </p>
+                  ) : (
+                    <>
+                      <div className="h-3 bg-white/5 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-[width] ${
+                            ddUtilization > 0.7
+                              ? "bg-red-400"
+                              : ddUtilization > 0.4
+                                ? "bg-amber-400"
+                                : "bg-emerald-400"
+                          }`}
+                          style={{ width: `${Math.min(100, ddUtilization * 100)}%` }}
+                        />
+                      </div>
+                      <div className="flex justify-between mt-1">
+                        <span className="text-[10px] text-white/30">0%</span>
+                        <span className="text-[10px] text-white/30">{Math.round(ddUtilization * 100)}% used</span>
+                        <span className="text-[10px] text-white/30">100%</span>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             </ChartCard>

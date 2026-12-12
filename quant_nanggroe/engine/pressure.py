@@ -381,11 +381,6 @@ class PressureNormalizationResult:
     raw_sell: float = 0.0
 
 
-# ── Convenience alias ──────────────────────────────────────────────────────
-
-PressureResult = PressureNormalizationResult
-
-
 # ── PressureNormalizationEngine ────────────────────────────────────────────
 
 
@@ -557,7 +552,7 @@ class PressureNormalizationEngine:
         """Return the last compiled pressure result."""
         return self._last_result
 
-    def get_pressure_state(self) -> "PressureState":
+    def get_pressure_state(self) -> "PressureState":  # noqa: F821
         """Return a PressureState model from the last result.
 
         Falls back to default (all zeros) if no compilation yet.

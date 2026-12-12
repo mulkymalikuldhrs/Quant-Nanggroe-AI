@@ -19,14 +19,12 @@ logger = logging.getLogger(__name__)
 # ── symbol maps ────────────────────────────────────────────────────────
 # All symbols the strategy trades
 TRADED: Dict[str, str] = {
-    "BTC": "BTC-USD",
-    "ETH": "ETH-USD",
     "EURUSD": "EURUSD=X",
     "GBPUSD": "GBPUSD=X",
     "USDJPY": "USDJPY=X",
     "AUDUSD": "AUDUSD=X",
     "XAUUSD": "GC=F",
-    "SPY": "SPY",
+    "DXY": "DX-Y.NYB",
     "US10Y": "^TNX",
 }
 
@@ -264,6 +262,3 @@ def demo() -> None:
 
     print("\n✓ done")
 
-
-if __name__ == "__main__":
-    demo()

@@ -45,12 +45,21 @@ class ExecutionSimulator:
     - Futures: Contract multiplier, exchange fees
     """
 
-    # Market-specific default configurations
+    # Market-specific default configurations.
+    # "valetax" = live broker calibration (ValetaxIntl): 0.3 pip commission,
+    # ~0.1 pip base slippage, no ticket minimum, sqrt impact coeff 0.05.
+    # Pair with apply_slippage_atr(price, direction, atr) for 0.1xATR slip.
     MARKET_DEFAULTS: Dict[str, Dict] = {
-        "equity": {"commission_rate": 0.001, "slippage_bps": 5.0, "min_commission": 1.0},
-        "crypto": {"commission_rate": 0.002, "slippage_bps": 10.0, "min_commission": 0.5},
-        "forex": {"commission_rate": 0.0002, "slippage_bps": 2.0, "min_commission": 0.1},
-        "futures": {"commission_rate": 0.0005, "slippage_bps": 3.0, "min_commission": 0.5},
+        "equity": {"commission_rate": 0.001, "slippage_bps": 5.0, "min_commission": 1.0,
+                   "market_impact_coeff": 0.0},
+        "crypto": {"commission_rate": 0.002, "slippage_bps": 10.0, "min_commission": 0.5,
+                   "market_impact_coeff": 0.0},
+        "forex": {"commission_rate": 0.0002, "slippage_bps": 2.0, "min_commission": 0.1,
+                  "market_impact_coeff": 0.0},
+        "futures": {"commission_rate": 0.0005, "slippage_bps": 3.0, "min_commission": 0.5,
+                    "market_impact_coeff": 0.0},
+        "valetax": {"commission_rate": 0.00003, "slippage_bps": 1.0, "min_commission": 0.0,
+                    "market_impact_coeff": 0.05},
     }
 
     def __init__(self, config: Optional[ExecutionConfig] = None) -> None:
@@ -71,6 +80,28 @@ class ExecutionSimulator:
             self._slippage_bps = defaults.get("slippage_bps", config.slippage_bps)
         else:
             self._slippage_bps = config.slippage_bps
+
+        # Same "explicit wins" rule for the remaining cost fields (previously
+        # min_commission/impact silently ignored the market table).
+        _base = ExecutionConfig()
+        if config.min_commission == _base.min_commission and config.market != "equity":
+            self._min_commission = defaults.get("min_commission", config.min_commission)
+        else:
+            self._min_commission = config.min_commission
+        if config.market_impact_coeff == _base.market_impact_coeff and config.market != "equity":
+            self._impact_coeff = defaults.get("market_impact_coeff", config.market_impact_coeff)
+        else:
+            self._impact_coeff = config.market_impact_coeff
+
+    @property
+    def commission_rate(self) -> float:
+        """Commission rate actually applied, after market-default resolution."""
+        return self._commission_rate
+
+    @property
+    def slippage_bps(self) -> float:
+        """Slippage (bps) actually applied, after market-default resolution."""
+        return self._slippage_bps
 
     def apply_slippage(self, price: float, direction: int) -> float:
         """Apply slippage to execution price.
@@ -93,6 +124,21 @@ class ExecutionSimulator:
             return price * (1.0 - slippage_factor)
         return price
 
+    def apply_slippage_atr(self, price: float, direction: int, atr: float,
+                           mult: float = 0.1) -> float:
+        """Adverse slippage as a fraction of ATR (live-calibrated: 0.1xATR).
+
+        Falls back to bps slippage when ATR is missing/non-positive.
+        """
+        if not atr or atr <= 0:
+            return self.apply_slippage(price, direction)
+        slip = mult * float(atr)
+        if direction > 0:
+            return price + slip
+        elif direction < 0:
+            return price - slip
+        return price
+
     def calc_commission(
         self,
         size: float,
@@ -113,9 +159,10 @@ class ExecutionSimulator:
             Commission amount in currency.
         """
         trade_value = abs(size * price)
-        commission = max(self.config.min_commission, self._commission_rate * trade_value)
-        if is_closing:
-            commission = commission * 0.5  # closing trades get 50% commission discount
+        commission = max(self._min_commission, self._commission_rate * trade_value)
+        # No closing discount: live venues (Valetax/MT5) charge full commission
+        # on both legs. A discount here would understate round-trip costs and
+        # make backtest PnL diverge from live (T6).
         return commission
 
     def calc_market_impact(
@@ -137,11 +184,11 @@ class ExecutionSimulator:
         Returns:
             Market impact cost in price terms.
         """
-        if self.config.market_impact_coeff <= 0 or avg_volume <= 0:
+        if self._impact_coeff <= 0 or avg_volume <= 0:
             return 0.0
 
         participation_rate = abs(size) / avg_volume
-        impact = self.config.market_impact_coeff * np.sqrt(participation_rate) * price
+        impact = self._impact_coeff * np.sqrt(participation_rate) * price
         return impact
 
     def simulate_fill(

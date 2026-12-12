@@ -50,7 +50,7 @@ def make_ohlcv(n: int = 500) -> pd.DataFrame:
 
 
 def main() -> int:
-    from quant_nanggroe.engine.strategy.strategies import create_strategy
+    from quant_nanggroe.engine.strategies import create_strategy
 
     df = make_ohlcv(500)
     failures = 0

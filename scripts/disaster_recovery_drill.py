@@ -233,10 +233,10 @@ def main() -> int:
         log("  WARN: %s", msg)
 
     # 3e. Strategy smoke test
-    log("  3e. Strategy smoke test (Momentum) ...")
+    log("  3e. Strategy smoke test (dxy_momentum) ...")
     strat_script = (
-        "from quant_nanggroe.engine.strategy.strategies import create_strategy; "
-        "s = create_strategy('Momentum', {'symbol': 'BTC'}); "
+        "from quant_nanggroe.engine.strategies.registry import create_strategy; "
+        "s = create_strategy('dxy_momentum', symbol='BTC'); "
         "print('strategy OK:', s is not None)"
     )
     r = run([sys.executable, "-c", strat_script], cwd=str(_REPO_ROOT))

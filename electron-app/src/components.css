@@ -1,0 +1,19 @@
+.app-header { display:flex;justify-content:space-between;align-items:center;padding:12px 24px;background:#1a1e2e;border-bottom:2px solid #00d4aa;}
+.app-header h1 { color:#00d4aa;margin:0;font-size:22px;}
+.status-indicator { font-size:14px;font-weight:bold;}
+.app-main { padding:24px;}
+.grid-4 { display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-bottom:24px;}
+.strategy-card { background:#1a1e2e;border-radius:8px;padding:20px;border:1px solid #2a2e3e;text-align:center;}
+.strategy-card h3 { color:#888;font-size:12px;text-transform:uppercase;margin-bottom:8px;}
+.strategy-card .value { font-size:32px;font-weight:bold;color:#00d4aa;}
+.strategy-card .subtitle { color:#555;font-size:11px;margin-top:4px;}
+.chart-section { background:#1a1e2e;border-radius:8px;padding:20px;border:1px solid #2a2e3e;}
+.trade-panel { background:#1a1e2e;border-radius:8px;padding:20px;border:1px solid #2a2e3e;}
+.trade-form { display:flex;gap:12px;align-items:center;}
+.trade-form select,.trade-form input { background:#0a0e17;color:#e0e0e0;border:1px solid #2a2e3e;border-radius:4px;padding:8px 12px;}
+.trade-btn { background:#00d4aa;color:#0a0e17;border:none;border-radius:4px;padding:10px 24px;font-weight:bold;cursor:pointer;font-size:16px;}
+.trade-btn:hover { background:#00b894;}
+.risk-gauge .gauge-circle { width:100px;height:100px;border-radius:50%;border:4px solid #00d4aa;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:bold;color:#00d4aa;margin:16px auto;}
+.lers-alert .signal-badge { padding:8px 16px;border-radius:4px;font-weight:bold;display:inline-block;}
+.signal-short { background:#ff4444;color:#fff;}
+.signal-long { background:#00d4aa;color:#0a0e17;}

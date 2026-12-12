@@ -99,15 +99,37 @@ class AutoTuner:
         self.backtester = Backtester(BacktestConfig(bars_per_year=_bpy))
 
     def _create_walk_forward_windows(self) -> List[Tuple[pd.DataFrame, pd.DataFrame]]:
-        """Create train/val windows for walk-forward validation."""
+        """Create train/val windows for walk-forward validation.
+
+        Each fold contributes a DISJOINT validation window: fold i validates on
+        `[i*window_size, (i+1)*window_size)` and trains on everything before
+        it. Validation windows must not overlap, or the same bars are scored
+        under several different parameter sets and the folds are not
+        independent.
+
+        The previous stride was
+        `int((i+1) * window_size * train_pct / (1 - train_pct + train_pct))`.
+        The divisor contains `- train_pct + train_pct`, which cancel to exactly
+        1.0 -- so `train_end` advanced by a FULL `window_size` per fold while
+        the validation window was also `window_size` wide. Measured on 400
+        bars with 4 windows: fold 0 validated 2026-01-03 22:00 through
+        2026-01-08 01:00, and fold 1 validated from 2026-01-06 20:00 -- an
+        overlap of more than a day, every fold.
+
+        The stride is now simply `i * window_size`, which is what advancing
+        one validation window per fold means.
+        """
         windows = []
         n = len(self.data)
         window_size = n // self.n_windows
+        if window_size <= 0:
+            return windows
         for i in range(self.n_windows - 1):
-            train_end = int((i + 1) * window_size * self.train_pct / (1 - self.train_pct + self.train_pct))
-            val_start = train_end
+            val_start = i * window_size
             val_end = min(val_start + window_size, n)
-            train = self.data.iloc[:train_end]
+            if val_end <= val_start:
+                break
+            train = self.data.iloc[:val_start]
             val = self.data.iloc[val_start:val_end]
             if len(train) > 20 and len(val) > 10:
                 windows.append((train, val))
@@ -123,9 +145,21 @@ class AutoTuner:
         all_results = []
         for train, val in windows:
             strategy = create_strategy(self.strategy_name, params=params)
-            all_data = pd.concat([train, val])
+            # Score the parameters on the VALIDATION fold alone.
+            #
+            # This was `pd.concat([train, val])` fed to a single backtest, so
+            # the objective was computed over training and validation data
+            # together -- the selection saw exactly the data it was scored on,
+            # and no held-out window existed at all. `scripts/run_walkforward.py`
+            # documents this pattern as the bug it replaced; AutoTuner was
+            # still doing it. Every parameter set chosen this way is fitted to
+            # its own evaluation data, so the reported Sharpe is not an
+            # out-of-sample estimate of anything.
+            #
+            # The training fold is still built and returned, so the caller can
+            # inspect it; it simply no longer contributes to the score.
             try:
-                results = self.backtester.run_single(strategy, all_data)
+                results = self.backtester.run_single(strategy, val.copy())
                 if results and results.get("num_trades", 0) >= self.min_trades:
                     avg_sharpes.append(results.get("sharpe", -999))
                     all_results.append(results)

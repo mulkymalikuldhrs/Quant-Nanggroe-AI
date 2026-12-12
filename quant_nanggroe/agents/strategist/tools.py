@@ -1,4 +1,4 @@
-"""Strategist Agent Tools for Quant Nanggroe AI Trading Framework.
+"""Strategist Agent Tools for Quant Nanggroe Algorithmics Trading Framework.
 
 PRODUCTION: Wired to real engine components:
 - compute_indicators: Uses TechnicalAnalysisTool for real indicator calculations

@@ -43,6 +43,7 @@ def load_mt5_accounts(em) -> List[str]:
     if not accounts:
         return []
 
+    from quant_nanggroe.engine.execution.account_policy import evaluate_account
     from quant_nanggroe.exchange.factory import ExchangeFactory
 
     registered: List[str] = []
@@ -51,6 +52,19 @@ def load_mt5_accounts(em) -> List[str]:
         if not name:
             continue
         if name in em._registrations:
+            continue
+        # Fail-closed: a config-yaml account is a SECOND entry point, so it
+        # must pass the same identity policy as terminal discovery. Without this
+        # gate a funded/analysis-only account listed in yaml would be registered
+        # and traded. (Regression pin: tests/test_account_policy.py.)
+        _cfg_server = str(acc.get("server") or "")
+        try:
+            _verdict = evaluate_account(int(acc.get("login")), _cfg_server)
+        except (TypeError, ValueError):
+            logger.warning("build_execution_manager: skipping account %r — login is not a valid integer", acc.get("login"))
+            continue
+        if not _verdict.may_trade:
+            logger.warning("ACCOUNT POLICY REFUSAL (config yaml): %s", _verdict)
             continue
         try:
             broker = ExchangeFactory().create(

@@ -4,8 +4,8 @@
 Run once to populate the journal with the full trading history.
 After this, the autonomous cycle handles incremental sync automatically.
 
-Usage:
-  C:\\Python314\\python.exe scripts/backfill_journal.py
+Usage (invoke with the same interpreter that runs QNA, i.e. ``sys.executable``):
+  python scripts/backfill_journal.py
 """
 from __future__ import annotations
 

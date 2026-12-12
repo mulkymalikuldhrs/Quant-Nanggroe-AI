@@ -15,6 +15,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class ElderTripleScreenStrategy(Strategy):
     """Elder Triple Screen — multi-timeframe trend + oscillator."""
+    required_indicators = ["close", "high", "low"]
 
     name = "elder_triple_screen"
     description = "Elder Triple Screen: multi-TF trend + oscillator"

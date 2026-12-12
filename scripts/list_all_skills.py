@@ -1,15 +1,13 @@
 import os
+import sys
 
-skills_dirs = [
-    'D:/Obsidian/DhaherLabs/_full_skills/skills',
-    'D:/Obsidian/DhaherLabs/_full_e/gstack',
-    'D:/repositories/blackhornet/skills',
-    'D:/repositories/skills',
-    'E:/AI-Trader/skills',
-    'E:/ai-market-maker/src/agents',
-    'E:/ai-job-search',
-    'C:/Users/Hi/.opencode/skill',
-]
+_raw = os.environ.get("QNA_SKILL_DIRS")
+if not _raw:
+    sys.exit(
+        "QNA_SKILL_DIRS is not set. Provide one or more skill directories "
+        "separated by os.pathsep (e.g. '/opt/skills:/home/me/skills')."
+    )
+skills_dirs = _raw.split(os.pathsep)
 all_skills = set()
 for d in skills_dirs:
     if os.path.exists(d):

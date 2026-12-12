@@ -117,9 +117,9 @@ class ExchangeConfig(BaseModel):
     """
 
     exchange_id: str = Field(..., min_length=1, description="Unique exchange identifier")
-    api_key: Optional[str] = None
-    api_secret: Optional[str] = None
-    passphrase: Optional[str] = None
+    api_key: Optional[str] = Field(default=None, repr=False)
+    api_secret: Optional[str] = Field(default=None, repr=False)
+    passphrase: Optional[str] = Field(default=None, repr=False)
     sandbox: bool = False
     rate_limit: float = Field(default=5.0, gt=0, description="Max requests per second")
     timeout: int = Field(default=30, gt=0, description="HTTP timeout in seconds")
@@ -429,13 +429,30 @@ class ExchangeInterface(ABC):
         """List all tradable symbols on the exchange.
 
         Returns:
-            List of symbol strings (e.g. ``["BTC/USDT", "ETH/USDT"]``).
+            List of symbol strings (e.g. ["BTC/USDT", "ETH/USDT"]).
         """
+
+    async def discover_accounts(self) -> List[Dict[str, Any]]:
+        """Discover all available accounts on this exchange/broker.
+
+        Returns:
+            List of account dicts with keys: login, server, name, currency, balance, tradable.
+            Empty list if discovery not supported or no accounts found.
+        """
+        return []
+
+    async def discover_symbols(self) -> List[str]:
+        """Discover all tradable symbols on this exchange/broker.
+
+        Returns:
+            List of symbol strings. Falls back to get_markets() if not overridden.
+        """
+        return await self.get_markets()
 
     @abstractmethod
     async def health_check(self) -> bool:
         """Verify that the exchange connection is healthy.
 
         Returns:
-            ``True`` if the exchange is responsive.
+            True if the exchange is responsive.
         """

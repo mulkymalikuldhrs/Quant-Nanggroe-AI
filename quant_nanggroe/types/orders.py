@@ -1,4 +1,4 @@
-"""Order types for Quant Nanggroe AI.
+"""Order types for Quant Nanggroe Algorithmics.
 
 Defines all order types, sides, and statuses used in the execution layer.
 Orders are the primary interface between agents and broker implementations.
@@ -69,6 +69,7 @@ class Order(BaseModel):
     strategy_name: Optional[str] = None
     agent_name: Optional[str] = None
     notes: Optional[str] = None
+    magic: Optional[int] = None  # MT5 magic number for strategy attribution
 
     model_config = {"from_attributes": True}
 

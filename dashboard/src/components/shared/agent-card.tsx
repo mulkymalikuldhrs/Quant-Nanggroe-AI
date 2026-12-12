@@ -38,7 +38,7 @@ export function AgentCard({
   return (
     <Card
       className={cn(
-        "cursor-pointer transition-all duration-300 hover:scale-[1.02] hover:border-white/10 group",
+        "cursor-pointer transition-[transform,background-color,border-color,color] duration-300 hover:scale-[1.02] hover:border-white/10 group",
         status === "active" && "border-emerald-500/10",
         status === "warning" && "border-amber-500/10",
         className,

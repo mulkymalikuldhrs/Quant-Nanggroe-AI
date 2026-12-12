@@ -13,7 +13,7 @@ def start_api():
     print(f"Starting API on port {PORT_API}...")
     return subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "quant_nanggroe.api.app:app",
-         "--host", "0.0.0.0", "--port", str(PORT_API)],
+         "--host", os.environ.get("QNA_BIND_HOST", "127.0.0.1"), "--port", str(PORT_API)],
         cwd=ROOT, env={**os.environ, "PYTHONPATH": ROOT}
     )
 

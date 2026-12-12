@@ -1,0 +1,25 @@
+# Normalization and EOL policy, per-file-class.
+#
+# Why this file exists: the repo had NO .gitattributes while relying on each
+# developer's `core.autocrlf`. Measured on this tree: 21 of 27 shell/bat files
+# appear CRLF in a Windows worktree, but 0 of 27 have CRLF committed in the git
+# index. So the files a Linux clone checks out are LF and run correctly; the
+# CRLF is purely a local checkout artifact of autocrlf=true. That is luck, not
+# policy — a developer with autocrlf=false (the git default) who edited a .sh
+# and committed would push CRLF into the index, and then every POSIX host gets
+# `/bin/sh: \r: command not found` on that script. This file makes the intent
+# explicit so the accident cannot recur.
+
+# Default: commit LF, check out LF. No autocrlf translation for anything not
+# named below.
+* text=auto eol=lf
+
+# Windows batch files MUST be CRLF — cmd.exe cannot parse LF-only .bat.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# POSIX shell scripts and shebang'd scripts MUST be LF: a CR in the shebang
+# line makes the kernel fail to find the interpreter ("bad interpreter"), and
+# a CR mid-script yields "\r: command not found" under /bin/sh.
+*.sh text eol=lf
+scripts/qnai text eol=lf

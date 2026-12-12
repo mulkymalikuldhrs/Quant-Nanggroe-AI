@@ -19,9 +19,11 @@ Usage:
 
 from __future__ import annotations
 
+import calendar as _cal
 import logging
+import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
@@ -264,6 +266,92 @@ class EconomicCalendarProvider:
 
     # ── Scheduling ─────────────────────────────────────────────
 
+    _WEEKDAYS = {"monday": 0, "tuesday": 1, "wednesday": 2,
+                 "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6}
+    _ORDINALS = {"first": 0, "second": 1, "third": 2, "fourth": 3}
+
+    def _next_release_time(
+        self, ind: EconomicIndicator, now: datetime
+    ) -> Optional[datetime]:
+        """Next expected release datetime from typical_release_day.
+
+        Day-level estimate only (no exact hour): defaults to 12:30 UTC.
+        Returns None for non-discrete schedules ("Daily", FOMC) — a
+        wrong-day blackout is false confidence, better to skip.
+        """
+        day = (ind.typical_release_day or "").strip().lower()
+        if not day:
+            return None
+        m = re.match(r"^(first|second|third|fourth|last)\s+(monday|tuesday|wednesday|thursday|friday)$", day)
+        if m:
+            ordinal, weekday = m.group(1), m.group(2)
+            return self._nth_weekday(now, ordinal, weekday)
+        if day == "thursday":  # weekly release
+            return self._next_weekday(now, "thursday")
+        if day == "mid-month":
+            return self._month_day(now, 15)
+        if day == "second week":
+            return self._month_day(now, 10)
+        if day == "fourth week":
+            return self._month_day(now, 25)
+        if day == "third week of quarter month":
+            return self._quarter_month_day(now, 20)
+        return None
+
+    def _nth_weekday(self, now: datetime, ordinal: str, weekday: str) -> Optional[datetime]:
+        wd = self._WEEKDAYS[weekday]
+        for y, m in self._iter_months(now):
+            days = [d for d in range(1, _cal.monthrange(y, m)[1] + 1)
+                    if datetime(y, m, d).weekday() == wd]
+            if not days:
+                continue
+            cand = days[-1] if ordinal == "last" else (
+                days[self._ORDINALS[ordinal]] if ordinal in self._ORDINALS and self._ORDINALS[ordinal] < len(days) else None)
+            if cand is None:
+                continue
+            dt = datetime(y, m, cand, 12, 30, tzinfo=timezone.utc)
+            if dt > now:
+                return dt
+        return None
+
+    def _next_weekday(self, now: datetime, weekday: str) -> Optional[datetime]:
+        wd = self._WEEKDAYS[weekday]
+        for offset in range(1, 8):
+            dt = now + timedelta(days=offset)
+            if dt.weekday() == wd:
+                return dt.replace(hour=12, minute=30, second=0, microsecond=0)
+        return None
+
+    def _month_day(self, now: datetime, day: int) -> Optional[datetime]:
+        for y, m in self._iter_months(now):
+            if day > _cal.monthrange(y, m)[1]:
+                continue
+            dt = datetime(y, m, day, 12, 30, tzinfo=timezone.utc)
+            if dt > now:
+                return dt
+        return None
+
+    def _quarter_month_day(self, now: datetime, day: int) -> Optional[datetime]:
+        for y, m in self._iter_months(now):
+            if m not in (1, 4, 7, 10):
+                continue
+            if day > _cal.monthrange(y, m)[1]:
+                continue
+            dt = datetime(y, m, day, 12, 30, tzinfo=timezone.utc)
+            if dt > now:
+                return dt
+        return None
+
+    @staticmethod
+    def _iter_months(now: datetime, count: int = 14):
+        y, m = now.year, now.month
+        for _ in range(count):
+            yield y, m
+            m += 1
+            if m > 12:
+                m = 1
+                y += 1
+
     def get_upcoming(
         self, days_ahead: int = 7
     ) -> list[dict[str, Any]]:
@@ -271,7 +359,9 @@ class EconomicCalendarProvider:
 
         Since exact release dates aren't available without a dedicated
         economic calendar API, this provides a best-effort schedule
-        based on typical release patterns.
+        based on typical release patterns. Each event carries a
+        ``time`` (next expected occurrence, day-level estimate) and
+        ``time_estimated: True`` so consumers can widen their window.
 
         Args:
             days_ahead: How many days to look ahead (default: 7).
@@ -309,6 +399,17 @@ class EconomicCalendarProvider:
                     "estimated_window": f"Next {days_ahead} days",
                     "description": ind.description,
                 })
+
+        # Attach next-occurrence datetimes so the context gate can veto
+        # around real (estimated) release windows instead of skipping all.
+        for ev in upcoming:
+            ind = self._index_by_fred.get(ev["fred_id"])
+            if ind is None:
+                continue
+            t = self._next_release_time(ind, now)
+            if t is not None:
+                ev["time"] = t.isoformat()
+                ev["time_estimated"] = True
 
         return upcoming
 

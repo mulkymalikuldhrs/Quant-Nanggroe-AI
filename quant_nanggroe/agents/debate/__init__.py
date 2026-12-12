@@ -12,4 +12,4 @@ __all__ = [
 ]
 
 from . import council_logger, engine, graph, reflection, research_debate, risk_debate
-from .engine import AgentOpinion, DebateEngine, DebateResult, RiskManager, RiskMetrics, Signal
+from .engine import AgentOpinion, DebateEngine, DebateResult, DebateRiskManager, RiskMetrics, Signal

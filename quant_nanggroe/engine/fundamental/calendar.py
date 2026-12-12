@@ -1,47 +1,73 @@
-"""Economic Calendar — thin wrapper around engine/data/economic_calendar.
+"""Fundamental calendar lookup shim.
 
-Provides economic event data, impact scoring, and pre-event analysis.
+Thin compatibility layer exposing :class:`EconomicCalendar` with
+``get_indicator_value`` returning a dict-shaped snapshot, so downstream
+position sizing can consume fundamental state without depending on the
+adapter directly.
 """
-
 from __future__ import annotations
 
 import logging
 from typing import Any, Dict, List
 
+from quant_nanggroe.data.providers.fundamental_adapter import (
+    MISSING,
+    FundamentalAdapter,
+)
+from quant_nanggroe.engine.macro.economic_calendar import (
+    ECONOMIC_INDICATORS_REGISTRY,
+    EconomicCalendarProvider,
+)
+
 logger = logging.getLogger(__name__)
+
+__all__ = ["EconomicCalendar"]
+
+
+def _MISSING_SENTINEL():
+    # Re-exported so tests can compare identity with the real MISSING.
+    return MISSING
 
 
 class EconomicCalendar:
-    """Economic calendar for fundamental event awareness."""
+    """Facade over :class:`EconomicCalendarProvider` + :class:`FundamentalAdapter`."""
 
-    def __init__(self):
-        self._provider = None
+    def __init__(
+        self,
+        provider: EconomicCalendarProvider | None = None,
+        adapter: FundamentalAdapter | None = None,
+    ) -> None:
+        self.provider = provider or EconomicCalendarProvider()
+        self.adapter = adapter or FundamentalAdapter()
 
-    def _get_provider(self):
-        if self._provider is None:
-            try:
-                # FINDING #12 fix: real provider lives in engine/macro/ — the
-                # old import targeted engine/data/economic_calendar.py which
-                # does not exist, so this wrapper silently returned [] forever.
-                from quant_nanggroe.engine.macro.economic_calendar import (
-                    EconomicCalendarProvider,
-                )
-                self._provider = EconomicCalendarProvider()
-            except ImportError:
-                return None
-        return self._provider
+    @property
+    def registry(self):
+        return ECONOMIC_INDICATORS_REGISTRY
 
+    def get_indicator_value(self, name: str) -> Dict[str, object]:
+        """Return ``{state, value, source, error}`` for a named indicator.
+
+        Fail-closed: an unavailable indicator yields ``state == "UNKNOWN"``
+        with ``value`` equal to the :data:`MISSING` sentinel.
+        """
+        snap = self.adapter.get_macro_series(name)
+        return {
+            "state": snap.state,
+            "value": snap.value,
+            "source": snap.source,
+            "error": snap.error,
+        }
+
+    # ------------------------------------------------------------------
+    # Preserved from the original canonical calendar
+    # ------------------------------------------------------------------
     def get_today_events(self) -> List[Dict[str, Any]]:
-        provider = self._get_provider()
-        if provider is None:
-            return []
-        return provider.get_upcoming(days_ahead=1)
+        """Return economic events scheduled for today (fail-closed: ``[]``)."""
+        return self.provider.get_upcoming(days_ahead=1)
 
     def get_high_impact_events(
         self, days_ahead: int = 3
     ) -> List[Dict[str, Any]]:
-        provider = self._get_provider()
-        if provider is None:
-            return []
-        upcoming = provider.get_upcoming(days_ahead=days_ahead)
+        """Return high-importance upcoming economic events (fail-closed: ``[]``)."""
+        upcoming = self.provider.get_upcoming(days_ahead=days_ahead)
         return [e for e in upcoming if e.get("importance") == "high"]

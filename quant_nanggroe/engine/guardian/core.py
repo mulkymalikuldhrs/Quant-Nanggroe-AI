@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
-from .checks import CheckResult, Severity, all_checks
+from .checks import CheckResult, Severity, all_checks_timed
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +126,7 @@ class Guardian:
         self.log_path = os.path.join(self.cfg.log_dir, "guardian.log")
         self.run_count = 0
         self.last_results: List[CheckResult] = []
+        self.last_timings_ms: dict[str, float] = {}
         # dedup: don't re-dispatch the same failing check every tick
         self._recent_dispatched: dict = {}
         self._init_logger()
@@ -141,8 +142,9 @@ class Guardian:
 
     def run_once(self) -> List[CheckResult]:
         self.run_count += 1
-        results = all_checks(self.cfg.project_root)
+        results, timings = all_checks_timed(self.cfg.project_root)
         self.last_results = results
+        self.last_timings_ms = timings
         dispatched = 0
         now = time.time()
         for r in results:
@@ -173,6 +175,7 @@ class Guardian:
             "total": len(self.last_results),
             "healthy": len(self.last_results) - len(fails),
             "failing": [r.name for r in fails],
+            "timings_ms": dict(self.last_timings_ms),
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
 
@@ -218,6 +221,3 @@ def _main() -> None:
         sys.exit(0 if not s["failing"] else 1)
     g.loop(max_iterations=args.max_iter)
 
-
-if __name__ == "__main__":
-    _main()

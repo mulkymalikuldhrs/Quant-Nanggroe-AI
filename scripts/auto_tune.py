@@ -24,7 +24,8 @@ if _REPO_ROOT not in sys.path:
 import numpy as np
 import pandas as pd
 
-from quant_nanggroe.engine.strategy.strategies import create_strategy, list_strategies
+from quant_nanggroe.engine.data.csv_loader import read_ohlcv_csv
+from quant_nanggroe.engine.strategies import create_strategy, list_strategies
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
 logger = logging.getLogger(__name__)
@@ -75,7 +76,7 @@ def _load_real_ohlcv(symbol: str = "BTC", max_bars: int = 500) -> pd.DataFrame |
     path = os.path.join(_REPO_ROOT, "data", "cached_ohlcv", f"{symbol}.csv")
     if not os.path.isfile(path):
         return None
-    df = pd.read_csv(path, parse_dates=["date"])
+    df = read_ohlcv_csv(path)
     if len(df) < 200:
         return None
     df = df.iloc[-max_bars:]

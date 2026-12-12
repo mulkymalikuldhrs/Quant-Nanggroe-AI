@@ -1,7 +1,7 @@
 """Shared adapter for Hedge-Fund DataFrame strategies -> QNA Strategy contract.
 
 Why this exists (root-cause fix, not a symptom patch):
-    The Hedge-Fund strategies migrated from /e/trading implement the
+    The legacy Hedge-Fund strategies migrated into this repository implement the
     ``generate_signals(df) -> pd.DataFrame`` interface (columns: 'entry'
     with 1/-1/0, plus optional 'sl'/'tp'). QNA's ``engine/strategies``
     registry requires the QNA ``Strategy`` contract:

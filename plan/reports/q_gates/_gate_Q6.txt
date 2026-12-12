@@ -1,0 +1,4 @@
+Q6 GATE: FAIL
+  - Q6.3: status=blocked is not done/deferred
+  - Q6.3: no done_evidence
+  - Q6: gate evidence missing: plan/reports/q_gates/Q6_READINESS.md

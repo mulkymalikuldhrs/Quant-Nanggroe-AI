@@ -60,7 +60,7 @@ class Settings(BaseSettings):
     )
 
     # Application
-    app_name: str = "Quant Nanggroe AI"
+    app_name: str = "Quant Nanggroe Algorithmics"
     version: str = "0.1.0"
     debug: bool = False
 
@@ -119,8 +119,8 @@ class Settings(BaseSettings):
         le=2.0,
     )
     risk_max_daily_loss: float = Field(
-        default=1.0,
-        description="Maximum daily loss percentage. Constitutional limit.",
+        default=2.0,
+        description="Maximum daily loss percentage. Constitutional limit. User override: 2%.",
         ge=0.5,
         le=5.0,
     )

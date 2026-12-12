@@ -46,12 +46,13 @@ class DhaherSystem(DFStrategyAdapter, Strategy):
       - Volume confirmation (if available)
       - Premium/Discount zone awareness
     """
+    required_indicators = ["close", "high", "low", "open"]
     name = "dhaher_system"
     description = "Dhaher System v1.1: Smart Money Concepts + partial confluence entry"
     
     def __init__(self, parameters=None, lookback=20, atr_mult=1.0, rr_min=2.0,
                  max_positions=3, risk_per_trade=0.001,
-                 min_confluence=2, use_adx_filter=True,
+                 min_confluence=1, use_adx_filter=True,
                  adx_threshold=20, use_volume_conf=False):
         """
         Args:
@@ -126,79 +127,76 @@ class DhaherSystem(DFStrategyAdapter, Strategy):
         ob_signals = pd.Series(0, index=df.index)
         atr = self._calculate_atr(df)
         
-        for i in range(2, len(df)-1):
-            if pd.isna(atr.iloc[i]):
-                continue
-            
-            # Bullish OB: bearish candle → breakout
-            if (df['close'].iloc[i] < df['open'].iloc[i] and
-                df['close'].iloc[i+1] > df['high'].iloc[i] and
-                df['close'].iloc[i+1] - df['close'].iloc[i] > atr.iloc[i] * 0.8):
-                ob_signals.iloc[i+1] = 1
-            
-            # Bearish OB: bullish candle → breakdown
-            elif (df['close'].iloc[i] > df['open'].iloc[i] and
-                  df['close'].iloc[i+1] < df['low'].iloc[i] and
-                  df['close'].iloc[i] - df['close'].iloc[i+1] > atr.iloc[i] * 0.8):
-                ob_signals.iloc[i+1] = -1
-        
+        close, open_, high, low = df['close'], df['open'], df['high'], df['low']
+        atr_ok = atr.notna()
+
+        # Signals are attributed to the confirming bar i+1, so each condition
+        # is evaluated on bar i and shifted forward once.
+        bearish = close < open_
+        bull_ob = (
+            bearish
+            & (close.shift(-1) > high)
+            & ((close.shift(-1) - close) > atr * 0.8)
+            & atr_ok
+        )
+        bull_bearish = close > open_
+        bear_ob = (
+            bull_bearish
+            & (close.shift(-1) < low)
+            & ((close - close.shift(-1)) > atr * 0.8)
+            & atr_ok
+        )
+        ob_signals = pd.Series(0, index=df.index)
+        ob_signals.loc[bull_ob.shift(1, fill_value=False)] = 1
+        ob_signals.loc[bear_ob.shift(1, fill_value=False)] = -1
         return ob_signals
     
     def detect_fvg(self, df):
         """Fair Value Gap — 3-candle gap detection."""
+        close, high, low = df['close'], df['high'], df['low']
+        gap_pct = 0.002  # 0.2% minimum gap
+        high_2 = high.shift(2)
+        low_2 = low.shift(2)
+
+        bull_gap = (low - high_2) / close
+        bear_gap = (low_2 - high) / close
         fvg = pd.Series(0, index=df.index)
-        for i in range(2, len(df)):
-            gap_pct = 0.002  # 0.2% minimum gap
-            
-            # Bullish FVG: low[i] > high[i-2]
-            if df['low'].iloc[i] > df['high'].iloc[i-2]:
-                gap = (df['low'].iloc[i] - df['high'].iloc[i-2]) / df['close'].iloc[i]
-                if gap > gap_pct:
-                    fvg.iloc[i] = 1
-            
-            # Bearish FVG: high[i] < low[i-2]
-            if df['high'].iloc[i] < df['low'].iloc[i-2]:
-                gap = (df['low'].iloc[i-2] - df['high'].iloc[i]) / df['close'].iloc[i]
-                if gap > gap_pct:
-                    fvg.iloc[i] = -1
-        
+        fvg.loc[(low > high_2) & (bull_gap > gap_pct)] = 1
+        fvg.loc[(high < low_2) & (bear_gap > gap_pct)] = -1
         return fvg
     
     def detect_bos(self, df):
         """Break of Structure — TradeBobby approach."""
+        close, high, low = df['close'], df['high'], df['low']
+        # Window ends at i-1, exactly like ``high[i-lookback:i]``.
+        window_high = high.rolling(self.lookback).max().shift(1)
+        window_low = low.rolling(self.lookback).min().shift(1)
         bos = pd.Series(0, index=df.index)
-        for i in range(self.lookback, len(df)):
-            window_high = df['high'].iloc[i-self.lookback:i]
-            window_low = df['low'].iloc[i-self.lookback:i]
-            
-            # BOS: close > high of lookback window (bullish)
-            if df['close'].iloc[i] > window_high.max():
-                bos.iloc[i] = 1
-            # BOS: close < low of lookback window (bearish)
-            elif df['close'].iloc[i] < window_low.min():
-                bos.iloc[i] = -1
-        
+        bos.loc[close > window_high] = 1
+        bos.loc[close < window_low] = -1
         return bos
     
     def detect_liquidity_grab(self, df):
         """Liquidity grab — grab of 20-bar high/low (TradeBobby SMC)."""
+        close, open_, high, low = df['close'], df['open'], df['high'], df['low']
+        hh = high.rolling(20).max().shift(1)
+        ll = low.rolling(20).min().shift(1)
+        next_close, next_open = close.shift(-1), open_.shift(-1)
+
+        grab_high = (
+            (high > hh)
+            & (next_close < hh)
+            & (next_close < next_open)
+        )
+        grab_low = (
+            (low < ll)
+            & (next_close > ll)
+            & (next_close > next_open)
+        )
         lg = pd.Series(0, index=df.index)
-        for i in range(20, len(df)-3):
-            hh = df['high'].iloc[i-20:i].max()
-            ll = df['low'].iloc[i-20:i].min()
-            
-            # Grab high then reverse down
-            if (df['high'].iloc[i] > hh and 
-                df['close'].iloc[i+1] < hh and
-                df['close'].iloc[i+1] < df['open'].iloc[i+1]):
-                lg.iloc[i+1] = -1
-            
-            # Grab low then reverse up
-            if (df['low'].iloc[i] < ll and
-                df['close'].iloc[i+1] > ll and
-                df['close'].iloc[i+1] > df['open'].iloc[i+1]):
-                lg.iloc[i+1] = 1
-        
+        lg.loc[grab_high.shift(1, fill_value=False)] = -1
+        # Assigned second, matching the original two independent ``if`` blocks.
+        lg.loc[grab_low.shift(1, fill_value=False)] = 1
         return lg
     
     def generate_signals(self, df):
@@ -247,164 +245,90 @@ class DhaherSystem(DFStrategyAdapter, Strategy):
         if isinstance(adx_ok, pd.Series) and not self.use_adx_filter:
             adx_ok = pd.Series(True, index=df.index)
         
-        for i in range(max(self.lookback, 20), len(df)):
-            if pd.isna(df['atr'].iloc[i]) or df['atr'].iloc[i] == 0:
-                continue
-            
-            atr_val = df['atr'].iloc[i]
-            vol_regime = df['vol_regime'].iloc[i]
-            
-            # Adaptive ATR multiplier
-            if vol_regime == 1:    # high vol → wider SL
-                adaptive_atr_mult = min(self.atr_mult * 1.3, 2.5)
-            elif vol_regime == -1:  # low vol → tighter SL
-                adaptive_atr_mult = max(self.atr_mult * 0.8, 1.0)
-            else:
-                adaptive_atr_mult = self.atr_mult
-            
-            adx_pass = True
-            if self.use_adx_filter and isinstance(adx_ok, pd.Series):
-                if i < len(adx_ok):
-                    adx_pass = adx_ok.iloc[i]
-            
-            # ── BUY LOGIC ──
-            bull_score = 0
-            bull_reasons = []
-            
-            if df['ob'].iloc[i] == 1:
-                bull_score += 1
-                bull_reasons.append('OB')
-            if df['fvg'].iloc[i] == 1:
-                bull_score += 1
-                bull_reasons.append('FVG')
-            if df['bos'].iloc[i] == 1:
-                bull_score += 1
-                bull_reasons.append('BOS')
-            if df['lg'].iloc[i] == 1:
-                bull_score += 1
-                bull_reasons.append('LG')
-            if df['trend_up'].iloc[i]:
-                bull_score += 1
-                bull_reasons.append('trend')
-            
-            volume_ok = (self.use_volume_conf is False or 
-                        (df['vol_ratio'].iloc[i] is not None and 
-                         not pd.isna(df['vol_ratio'].iloc[i]) and
-                         df['vol_ratio'].iloc[i] > 1.0))
-            
-            if (bull_score >= self.min_confluence and adx_pass and volume_ok):
-                df.loc[df.index[i], 'entry'] = 1
-                df.loc[df.index[i], 'sl'] = df['close'].iloc[i] - atr_val * adaptive_atr_mult
-                df.loc[df.index[i], 'tp'] = df['close'].iloc[i] + atr_val * adaptive_atr_mult * self.rr_min
-                continue
-            
-            # ── SELL LOGIC ──
-            bear_score = 0
-            bear_reasons = []
-            
-            if df['ob'].iloc[i] == -1:
-                bear_score += 1
-                bear_reasons.append('OB')
-            if df['fvg'].iloc[i] == -1:
-                bear_score += 1
-                bear_reasons.append('FVG')
-            if df['bos'].iloc[i] == -1:
-                bear_score += 1
-                bear_reasons.append('BOS')
-            if df['lg'].iloc[i] == -1:
-                bear_score += 1
-                bear_reasons.append('LG')
-            if df['trend_down'].iloc[i]:
-                bear_score += 1
-                bear_reasons.append('trend')
-            
-            if (bear_score >= self.min_confluence and adx_pass and volume_ok):
-                df.loc[df.index[i], 'entry'] = -1
-                df.loc[df.index[i], 'sl'] = df['close'].iloc[i] + atr_val * adaptive_atr_mult
-                df.loc[df.index[i], 'tp'] = df['close'].iloc[i] - atr_val * adaptive_atr_mult * self.rr_min
-        
+        # Same rules, evaluated as arrays. Signals keep the original
+        # attribution (bar i) and the bullish branch still wins when both
+        # scores qualify.
+        atr_vals = df['atr']
+        valid = atr_vals.notna() & (atr_vals != 0)
+        valid.iloc[:max(self.lookback, 20)] = False
+        if self.use_adx_filter:
+            valid &= df['adx'] > self.adx_threshold
+        if self.use_volume_conf:
+            vol_ratio = df['vol_ratio']
+            valid &= vol_ratio.notna() & (vol_ratio > 1.0)
+
+        adaptive_atr_mult = pd.Series(float(self.atr_mult), index=df.index)
+        adaptive_atr_mult.loc[df['vol_regime'] == 1] = min(self.atr_mult * 1.3, 2.5)
+        adaptive_atr_mult.loc[df['vol_regime'] == -1] = max(self.atr_mult * 0.8, 1.0)
+
+        bull_score = (
+            (df['ob'] == 1).astype(int)
+            + (df['fvg'] == 1).astype(int)
+            + (df['bos'] == 1).astype(int)
+            + (df['lg'] == 1).astype(int)
+            + df['trend_up'].astype(int)
+        )
+        bear_score = (
+            (df['ob'] == -1).astype(int)
+            + (df['fvg'] == -1).astype(int)
+            + (df['bos'] == -1).astype(int)
+            + (df['lg'] == -1).astype(int)
+            + df['trend_down'].astype(int)
+        )
+        bull = valid & (bull_score >= self.min_confluence)
+        bear = valid & ~bull & (bear_score >= self.min_confluence)
+
+        width = atr_vals * adaptive_atr_mult
+        df['entry'] = 0
+        df['sl'] = np.nan
+        df['tp'] = np.nan
+        df.loc[bull, 'entry'] = 1
+        df.loc[bull, 'sl'] = df['close'] - width
+        df.loc[bull, 'tp'] = df['close'] + width * self.rr_min
+        df.loc[bear, 'entry'] = -1
+        df.loc[bear, 'sl'] = df['close'] + width
+        df.loc[bear, 'tp'] = df['close'] - width * self.rr_min
+
         return df
+
+    def check_take_profit(self, entry_price: float, current_price: float, side: str = "LONG") -> bool:
+        """Check if take profit target is reached."""
+        if side == "LONG":
+            return current_price >= entry_price * (1 + self.take_profit_pct / 100)
+        return current_price <= entry_price * (1 - self.take_profit_pct / 100)
+
+    def check_stop_loss(self, entry_price: float, current_price: float, side: str = "LONG") -> bool:
+        """Check if stop loss is triggered."""
+        if side == "LONG":
+            return current_price <= entry_price * (1 - self.stop_loss_pct / 100)
+        return current_price >= entry_price * (1 + self.stop_loss_pct / 100)
+
+    def calculate_exit_price(self, entry_price: float, side: str = "LONG", 
+                              target: str = "take_profit") -> float:
+        """Calculate exit price based on strategy type."""
+        pct = self.take_profit_pct if target == "take_profit" else self.stop_loss_pct
+        if side == "LONG":
+            return entry_price * (1 + pct / 100) if target == "take_profit" else entry_price * (1 - pct / 100)
+        return entry_price * (1 - pct / 100) if target == "take_profit" else entry_price * (1 + pct / 100)
+
+    def trailing_stop_update(self, entry_price: float, current_price: float, 
+                              trailing_pct: float = 1.0) -> float:
+        """Update trailing stop price."""
+        if current_price > entry_price:
+            return current_price * (1 - trailing_pct / 100)
+        return entry_price * (1 - trailing_pct / 100)
+
+    def dynamic_position_exit(self, position: dict, market_volatility: float) -> str:
+        """Determine exit decision based on market conditions."""
+        if market_volatility > self.max_volatility:
+            return "EXIT_IMMEDIATE"
+        if position.get("pnl_pct", 0) > self.take_profit_pct:
+            return "EXIT_TAKE_PROFIT"
+        if position.get("pnl_pct", 0) < -self.stop_loss_pct:
+            return "EXIT_STOP_LOSS"
+        return "HOLD"
+
 
 
 
 # ─── Test ──────────────────────────────────────────────────────────────────────
-if __name__ == '__main__':
-    import logging
-    logging.basicConfig(level=logging.INFO)
-    
-    print("=== Dhaher System v1.1 ===\n")
-    
-    # Generate test data with clear trends
-    np.random.seed(42)
-    n = 1000
-    dates = pd.date_range('2025-01-01', periods=n, freq='15min')
-    
-    # Create trending data
-    t = np.linspace(0, 4*np.pi, n)
-    price = 100.0 + 5 * np.sin(t) + np.cumsum(np.random.randn(n)) * 0.05
-    
-    df = pd.DataFrame({
-        'open': price + np.random.randn(n) * 0.05,
-        'high': price + np.abs(np.random.randn(n)) * 0.2 + 0.1,
-        'low': price - np.abs(np.random.randn(n)) * 0.2 - 0.1,
-        'close': price + np.random.randn(n) * 0.08,
-        'tick_volume': np.abs(np.random.randn(n) * 100 + 1000),
-    }, index=dates)
-    df['high'] = df[['open', 'close', 'high']].max(axis=1)
-    df['low'] = df[['open', 'close', 'low']].min(axis=1)
-    
-    # Test
-    strat = DhaherSystem(lookback=14, min_confluence=2, use_adx_filter=False)
-    result = strat.generate_signals(df)
-    
-    signals = result['entry'].value_counts()
-    print(f"Signal distribution: {signals.to_dict()}")
-    print(f"Total bars: {len(result)}, entries: {(result['entry'] != 0).sum()}")
-    
-    # Quick backtest
-    capital = 1000.0
-    wins = 0
-    losses = 0
-    position = 0
-    entry_price = 0
-    sl = 0
-    tp = 0
-    
-    for i in range(len(result)):
-        row = result.iloc[i]
-        if position != 0:
-            # Check SL/TP
-            if position == 1:  # long
-                if row['low'] <= sl:
-                    losses += 1
-                    capital -= abs(entry_price - sl) * 0.01 * 100000
-                    position = 0
-                elif row['high'] >= tp:
-                    wins += 1
-                    capital += abs(tp - entry_price) * 0.01 * 100000
-                    position = 0
-            elif position == -1:  # short
-                if row['high'] >= sl:
-                    losses += 1
-                    capital -= abs(sl - entry_price) * 0.01 * 100000
-                    position = 0
-                elif row['low'] <= tp:
-                    wins += 1
-                    capital += abs(entry_price - tp) * 0.01 * 100000
-                    position = 0
-        
-        if position == 0 and row['entry'] != 0:
-            position = row['entry']
-            entry_price = row['close']
-            sl = row['sl'] if not pd.isna(row['sl']) else (entry_price * 0.99 if position == 1 else entry_price * 1.01)
-            tp = row['tp'] if not pd.isna(row['tp']) else (entry_price * 1.02 if position == 1 else entry_price * 0.98)
-    
-    total = wins + losses
-    wr = wins / total * 100 if total > 0 else 0
-    profit = capital - 1000.0
-    
-    print("\nBacktest Result:")
-    print(f"  Wins: {wins} | Losses: {losses} | Total: {total}")
-    print(f"  Win Rate: {wr:.1f}%")
-    print(f"  P&L: ${profit:.2f}")
-    print("\n✅ Dhaher System v1.1 ready")

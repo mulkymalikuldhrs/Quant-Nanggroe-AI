@@ -9,7 +9,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategy_lifecycle import StrategyLifecycleManager
+from quant_nanggroe.types.engine import StrategyStatus
 
 logger = logging.getLogger(__name__)
 
@@ -23,11 +24,13 @@ class StrategyDisabler:
         min_win_rate: float = 0.40,
         min_trades: int = 10,
         max_drawdown: float = 15.0,
+        lifecycle: StrategyLifecycleManager | None = None,
     ) -> None:
         self.min_sharpe = min_sharpe
         self.min_win_rate = min_win_rate
         self.min_trades = min_trades
         self.max_drawdown = max_drawdown
+        self._lifecycle = lifecycle or StrategyLifecycleManager()
 
     def evaluate(
         self, performance_results: list[dict[str, Any]]
@@ -69,34 +72,55 @@ class StrategyDisabler:
 
         return to_disable
 
-    def disable(self, strategy_name: str) -> bool:
-        """Mark a strategy as disabled via StrategyRegistry.
+    def disable(self, strategy_name: str, reason: str = "") -> bool:
+        """Kill a strategy through the canonical lifecycle manager.
 
-        This uses the lifecycle approach: updates evolved params with
-        a '__disabled__' sentinel. StrategyRegistry.create() will skip
-        strategies whose lifecycle state isn't ACTIVE.
+        The old implementation wrote a disable key into the evolved defaults,
+        creating a second lifecycle store that could disagree with
+        ``StrategyLifecycleManager``: the registry honoured the sentinel while
+        the lifecycle file still reported ACTIVE. A strategy with no lifecycle
+        record is refused rather than silently registered, because a disable
+        without a state history is not auditable.
 
-        Returns True if acknowledged.
+        Returns True only when the strategy is KILLED after the transition.
         """
-        # Persist a disabled marker via update_params so future create()
-        # can check it.  The StrategyLifecycleManager is the canonical
-        # place for lifecycle transitions; we record intent here.
-        existing = StrategyRegistry.get_evolved_params(strategy_name)
-        existing["__disabled__"] = True
-        StrategyRegistry.update_params(strategy_name, existing)
-        logger.warning("Strategy '%s' marked disabled", strategy_name)
-        return True
+        if strategy_name not in self._lifecycle.strategies:
+            logger.warning(
+                "REFUSING disable of unknown strategy '%s': no lifecycle record",
+                strategy_name,
+            )
+            return False
+        state = self._lifecycle.mark_killed(
+            strategy_name,
+            reason or "StrategyDisabler: performance below threshold",
+            attributable=True,
+        )
+        disabled = state.state != StrategyStatus.ACTIVE
+        if disabled:
+            logger.warning("Strategy '%s' marked disabled via lifecycle", strategy_name)
+        return disabled
 
     def enable(self, strategy_name: str) -> bool:
-        """Re-enable a previously disabled strategy."""
-        existing = StrategyRegistry.get_evolved_params(strategy_name)
-        existing.pop("__disabled__", None)
-        StrategyRegistry.update_params(strategy_name, existing)
-        logger.info("Strategy '%s' re-enabled", strategy_name)
-        return True
+        """Return a KILLED/HIBERNATING strategy to ACTIVE via the lifecycle.
+
+        ARCHIVED remains absorbing: the manager refuses the transition and
+        this method reports the strategy as not re-enabled.
+        """
+        if strategy_name not in self._lifecycle.strategies:
+            logger.warning(
+                "REFUSING enable of unknown strategy '%s': no lifecycle record",
+                strategy_name,
+            )
+            return False
+        state = self._lifecycle.mark_active(
+            strategy_name, "StrategyDisabler: explicit re-enable"
+        )
+        enabled = state.state == StrategyStatus.ACTIVE
+        if enabled:
+            logger.info("Strategy '%s' re-enabled via lifecycle", strategy_name)
+        return enabled
 
     def is_disabled(self, strategy_name: str) -> bool:
-        """Check if a strategy has the disabled marker."""
-        return StrategyRegistry.get_evolved_params(strategy_name).get(
-            "__disabled__", False
-        )
+        """True when the lifecycle says the strategy is not ACTIVE."""
+        state = self._lifecycle.strategies.get(strategy_name)
+        return state is not None and state.state != StrategyStatus.ACTIVE

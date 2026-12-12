@@ -1,4 +1,4 @@
-"""AIHF Bridge - Interface to E:/ai-hedge-fund (20 AI Agents)."""
+"""AIHF Bridge - Interface to the ai-hedge-fund project (20 AI Agents)."""
 from __future__ import annotations
 
 import asyncio

@@ -1,5 +1,5 @@
 """
-Multi-Pair Scanner — ported from E:\\trading\\multi_pair_scanner.py
+Multi-Pair Scanner — ported from trading/multi_pair_scanner.py
 Live MT5 pair data for Valetax broker integration.
 
 Scans 53 forex pairs, commodities, metals, energies, and indices.

@@ -43,6 +43,7 @@ class FibonacciStrategy(Strategy):
     - Extension targets at 127.2%, 161.8%, 261.8%
     - Confluence with other levels strengthens signals
     """
+    required_indicators = ["close", "high", "low"]
 
     name = "fibonacci"
     description = "Fibonacci retracement and extension levels"

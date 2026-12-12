@@ -1,0 +1,139 @@
+ M .gitignore
+ M AGENTS.md
+ M CHANGELOG.md
+ M CLAUDE.md
+ M P4_JOURNAL_VERDICT.md
+ M README.md
+ M STATUS_INDEX.md
+ M TRADING_CAPITAL_VERDICT.md
+ M TRUTH.md
+ M dashboard/clean_c_drive.sh
+ M docs/AUTHORITY.md
+ M docs/SHIP_REVIEW.md
+ M plan/README.md
+ M plan/UNIFIED_MASTER_PLAN.md
+ M plan/qna_plan.json
+ M plan/reports/r0_baseline.json
+ M scripts/run_wf_validation.py
+?? QNA_AUTONOMOUS_EXECUTION_CHARTER.md
+?? docs/T15_E_REPO_FEATURE_INTEGRATION.md
+?? local/
+?? plan/agent_prompts/
+?? plan/reports/EVIDENCE_REHOME_AUDIT.md
+?? plan/reports/clean_c_round2_2026-11-25.md
+?? plan/reports/clean_c_round2_2026-11-25.txt
+?? plan/reports/q_gates/
+?? scripts/t15_catalogue_gate.py
+!! .pytest_cache/
+!! .venv/
+!! __pycache__/
+!! archive/root-2026-11-24/runtime-state/
+!! dashboard/next-env.d.ts
+!! dashboard/tsconfig.tsbuildinfo
+!! data/agentic.db
+!! data/cached_ohlcv/
+!! data/cot_cache/
+!! data/council/
+!! data/daemons/
+!! data/execution_audit.jsonl
+!! data/news/
+!! data/oos_evidence/
+!! data/readiness.json
+!! data/readiness_baseline.json
+!! data/self_eval_state.json
+!! data/self_improvement_state.json
+!! data/strategy_eval.db
+!! data/strategy_stats_prefix_fix/
+!! data/walk_forward_registry_prefix_fix.json
+!! docs/FILE-INDEX.md
+!! docs/file-index.json
+!! graphify-out/
+!! guardian_issues/
+!! logs/
+!! paper_state/
+!! plan/reports/OMP_Q0_ORCHESTRATION.log
+!! plan/reports/acceptance_full_suite_2026-11-25.log
+!! plan/reports/acceptance_full_suite_2026-11-25_final.log
+!! plan/reports/backups/
+!! quant_nanggroe/__pycache__/
+!! quant_nanggroe/agents/__pycache__/
+!! quant_nanggroe/api/__pycache__/
+!! quant_nanggroe/api/routes/__pycache__/
+!! quant_nanggroe/config/__pycache__/
+!! quant_nanggroe/connectors/__pycache__/
+!! quant_nanggroe/core/__pycache__/
+!! quant_nanggroe/core/advisory/__pycache__/
+!! quant_nanggroe/core/config/__pycache__/
+!! quant_nanggroe/core/scoring/__pycache__/
+!! quant_nanggroe/data/__pycache__/
+!! quant_nanggroe/data/evolution_journal.db
+!! quant_nanggroe/data/lessons.json
+!! quant_nanggroe/data/nonexistent.db
+!! quant_nanggroe/data/providers/__pycache__/
+!! quant_nanggroe/data/qna_trade_journal.db
+!! quant_nanggroe/engine/__pycache__/
+!! quant_nanggroe/engine/agentic/__pycache__/
+!! quant_nanggroe/engine/agentic/committee/__pycache__/
+!! quant_nanggroe/engine/agentic/tests/__pycache__/
+!! quant_nanggroe/engine/analytics/__pycache__/
+!! quant_nanggroe/engine/api/__pycache__/
+!! quant_nanggroe/engine/api/ws/__pycache__/
+!! quant_nanggroe/engine/backtest/__pycache__/
+!! quant_nanggroe/engine/backtest/engines/__pycache__/
+!! quant_nanggroe/engine/backtest/loaders/__pycache__/
+!! quant_nanggroe/engine/backtest/optimizers/__pycache__/
+!! quant_nanggroe/engine/causal/__pycache__/
+!! quant_nanggroe/engine/colony/__pycache__/
+!! quant_nanggroe/engine/core/__pycache__/
+!! quant_nanggroe/engine/cot/__pycache__/
+!! quant_nanggroe/engine/data/__pycache__/
+!! quant_nanggroe/engine/evolution/__pycache__/
+!! quant_nanggroe/engine/execution/__pycache__/
+!! quant_nanggroe/engine/execution/brokers/__pycache__/
+!! quant_nanggroe/engine/execution/guards/__pycache__/
+!! quant_nanggroe/engine/factors/__pycache__/
+!! quant_nanggroe/engine/fundamental/__pycache__/
+!! quant_nanggroe/engine/kelly/__pycache__/
+!! quant_nanggroe/engine/macro/__pycache__/
+!! quant_nanggroe/engine/monitoring/__pycache__/
+!! quant_nanggroe/engine/regime/__pycache__/
+!! quant_nanggroe/engine/risk/__pycache__/
+!! quant_nanggroe/engine/risk/causal_engine_pkg/__pycache__/
+!! quant_nanggroe/engine/risk/optim/__pycache__/
+!! quant_nanggroe/engine/risk/orderflow_monitor_pkg/__pycache__/
+!! quant_nanggroe/engine/risk/profile_mapper_pkg/__pycache__/
+!! quant_nanggroe/engine/risk/quantlib/__pycache__/
+!! quant_nanggroe/engine/risk/quick_veto_pkg/__pycache__/
+!! quant_nanggroe/engine/risk/tests/__pycache__/
+!! quant_nanggroe/engine/risk/vix_gate_pkg/__pycache__/
+!! quant_nanggroe/engine/scanner/__pycache__/
+!! quant_nanggroe/engine/smc/__pycache__/
+!! quant_nanggroe/engine/strategies/__pycache__/
+!! quant_nanggroe/engine/strategies/archive/__pycache__/
+!! quant_nanggroe/engine/strategies/ml/__pycache__/
+!! quant_nanggroe/engine/strategies/quantmuse/__pycache__/
+!! quant_nanggroe/engine/strategies/tests/__pycache__/
+!! quant_nanggroe/engine/strategy/__pycache__/
+!! quant_nanggroe/engine/strategy/strategies/__pycache__/
+!! quant_nanggroe/exchange/__pycache__/
+!! quant_nanggroe/exchange/clients/__pycache__/
+!! quant_nanggroe/hedge_fund/__pycache__/
+!! quant_nanggroe/hedge_fund/execution/__pycache__/
+!! quant_nanggroe/hedge_fund/portfolio/__pycache__/
+!! quant_nanggroe/hedge_fund/risk/__pycache__/
+!! quant_nanggroe/hedge_fund/signals/__pycache__/
+!! quant_nanggroe/hedge_fund/tools/data/context_cache/
+!! quant_nanggroe/hedge_fund/tools/data/risk_guard/decisions_20261124.jsonl
+!! quant_nanggroe/hedge_fund/tools/data/risk_guard/decisions_20261125.jsonl
+!! quant_nanggroe/hedge_fund/utils/__pycache__/
+!! quant_nanggroe/memory/__pycache__/
+!! quant_nanggroe/scheduler.lock.lck
+!! quant_nanggroe/security/__pycache__/
+!! quant_nanggroe/strategies/__pycache__/
+!! quant_nanggroe/tests/__pycache__/
+!! quant_nanggroe/types/__pycache__/
+!! quant_nanggroe/utils/__pycache__/
+!! scripts/__pycache__/
+!! scripts/phantom_import_report.json
+!! tests/__pycache__/
+!! unused

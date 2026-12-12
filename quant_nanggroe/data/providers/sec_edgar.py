@@ -339,10 +339,10 @@ class SECEdgarProvider(DataProvider):
         """
         try:
             await self._rate_limited_request(TICKER_URL)
-            self.is_available = True
+            self._is_available = True
             return True
         except SECEdgarError as e:
-            self.is_available = False
+            self._is_available = False
             self.mark_error(str(e))
             return False
 
@@ -353,6 +353,7 @@ class SECEdgarProvider(DataProvider):
     # --- DataProvider interface stubs (not applicable to EDGAR) ---
 
     async def get_ohlcv(self, symbol: str) -> List:
+        # EDGAR carries filings, not market data — empty lets callers fail over.
         return []
 
     async def get_ticker(self, symbol: str) -> None:

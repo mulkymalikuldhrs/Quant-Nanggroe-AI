@@ -3,19 +3,39 @@
 Persistence: config/risk_config.json (gitignored, like mt5_accounts.yaml).
 Every field is validated and hot-reloaded by RiskManager on next check_trade.
 
-Schema (v8.0.23 — A2 fail-closed):
+Two classes of editable field, and the difference is not cosmetic:
+
+- CONSTITUTIONAL (maxRiskPerTrade, maxDailyLoss, maxWeeklyLoss, maxDrawdown).
+  Editable DOWNWARD only. `_CONSTITUTIONAL_CEILINGS` — read from the `le`
+  bound on the matching Settings field in `engine/risk/constants.py` — caps
+  them here on `_coerce_override_value`, which is the single path reached by
+  PUT, by a hand-edited config file, and by every per-* override. A write above
+  the ceiling is 400, and a file value above it falls back to the default.
+  Raising one is the repository owner's decision, made in the Settings field,
+  never through this interface — the same rule `trading_permission.py:8-11`
+  follows for the permission gate. See `CANONICAL.md` §3.
+- OPERATOR-TUNABLE (maxPositionSize, maxLeverage, maxDailyTrades,
+  minCommitteeConfidence, and every per-* override). Genuinely editable in
+  both directions within the ranges below. These have no fixed-policy ceiling
+  and must not be described as constitutional.
+
+Schema (v8.0.23 — A2 fail-closed). The ranges below are SCHEMA bounds (what a
+field may contain); for the constitutional keys they are deliberately wider
+ than the ceiling, which is applied on top of them:
 - version: 1 (REQUIRED on write; missing on read = default-fill, fail-closed warning)
-- maxRiskPerTrade (0.001-0.02 = 0.1%-2%)
-- maxDailyLoss (0.005-0.05 = 0.5%-5%)
-- maxWeeklyLoss (0.01-0.10 = 1%-10%)
-- maxDrawdown (0.05-0.30 = 5%-30%)
-- maxLeverage (1-10)
-- maxPositionSize (0.05-0.5 = 5%-50%)
-- maxDailyTrades (1-20)
+- maxRiskPerTrade (0.001-0.02 = 0.1%-2%; ceiling 0.02)
+- maxDailyLoss (0.005-0.05 = 0.5%-5%; ceiling 0.05)
+- maxWeeklyLoss (0.01-0.10 = 1%-10%; ceiling 0.10)
+- maxDrawdown (0.05-0.30 = 5%-30%; ceiling 0.20)
+- maxLeverage (1-10) — operator-tunable
+- maxPositionSize (0.05-0.5 = 5%-50%) — operator-tunable
+- maxDailyTrades (1-20) — operator-tunable
 - minRiskReward — NOT editable (N6 decision): module constant, see _NON_EDITABLE_KEYS
 - maxCorrelatedPositions — NOT editable (N6 decision): module constant, see _NON_EDITABLE_KEYS
 - minCommitteeConfidence (0.05-0.65, default 0.10) — committee vote floor, UI-tunable
-- perSymbol, perStrategy, perRegime — same fields nested per key (fail-closed: unknown keys rejected)
+- perSymbol, perStrategy, perRegime — same fields nested per key (fail-closed:
+  unknown keys rejected). Constitutional keys are capped by the same ceiling
+  here as at top level.
 """
 from __future__ import annotations
 
@@ -24,10 +44,55 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
+
+from quant_nanggroe.engine.risk.config_source import load_effective_risk_config
+from quant_nanggroe.engine.risk.constants import _CONSTITUTIONAL_CEILINGS
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/risk-config", tags=["Risk Config"])
+
+
+def _require_admin(request: Request | None) -> None:
+    """Fail-closed ADMIN gate: missing role (getattr-None) → 403."""
+    from quant_nanggroe.security.auth import UserRole
+
+    role = getattr(getattr(request, "state", None), "user_role", None)
+    if role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Admin role required")
+
+
+# P2b: ADVISORY ceilings on NEW UI writes — never silently lower an already
+# persisted higher value (warn + allow instead).
+#
+# These are NOT the constitutional ceiling and are deliberately tighter than it
+# (maxDailyLoss 0.02 here vs a 0.05 policy ceiling). They are a UI guardrail:
+# they stop the slider from being casually parked at the outer edge of the legal
+# range. `_CONSTITUTIONAL_CEILINGS` (from `engine/risk/constants.py`) is the
+# floor under them — the line no write, override or file may cross. Two bounds,
+# two jobs: nothing here may ever LOOSEN the one below.
+_SAFE_CEILINGS: dict[str, float] = {
+    "maxRiskPerTrade": 0.01,  # 1%
+    "maxDailyLoss": 0.02,  # 2%
+    "maxWeeklyLoss": 0.05,  # 5%
+    "maxDrawdown": 0.15,  # 15%
+    "maxLeverage": 5.0,  # 5x
+}
+
+
+def _check_safe_ceiling(key: str, value: float, persisted: Any) -> None:
+    """Reject NEW writes above sane ceiling unless already persisted higher."""
+    cap = _SAFE_CEILINGS.get(key)
+    if cap is None or value <= cap:
+        return
+    if isinstance(persisted, (int, float)) and float(persisted) > cap:
+        logger.warning(
+            "risk_config[%s]=%s above sane ceiling %s but already persisted — allowing, not lowering",
+            key, value, cap)
+        return
+    raise HTTPException(
+        status_code=400,
+        detail=f"{key}={value} exceeds sane max {cap}; higher values need manual file edit")
 
 _CONFIG_PATH = Path(__file__).resolve().parents[3] / "config" / "risk_config.json"
 SCHEMA_VERSION = 1
@@ -85,7 +150,7 @@ _KNOWN_TOP_KEYS: frozenset[str] = frozenset(_DEFAULTS.keys())
 # vol regimes (VolRegime enum). A perRegime key outside this set warns as
 # "unknown" so typos (e.g. "trendin") cannot silently disable an override.
 _KNOWN_REGIMES: frozenset[str] = frozenset({
-    "trending", "ranging", "crisis", "bullish", "bearish", "neutral",
+    "trending", "ranging", "crisis", "bullish", "bearish", "bear_trend", "neutral",
     "low", "normal", "elevated", "high", "extreme",
 })
 
@@ -116,7 +181,17 @@ def _warn_unused_override_keys(base: dict[str, Any]) -> None:
 
 
 def _coerce_override_value(rk: str, rv: Any) -> float:
-    """Validate a per-* override's numeric value. Fail-closed: raises ValueError on any error."""
+    """Validate a per-* override's numeric value. Fail-closed: raises ValueError on any error.
+
+    The `_LIMITS` range is a SCHEMA bound — what a field may contain. It is
+    deliberately wider than the constitutional ceiling for the TIER 1 keys, and
+    checking only the schema range is how a 5% daily loss reached the live
+    gate: `_SAFE_CEILINGS` guards only `PUT`, but `_load()` is also reached by
+    a hand-edited `risk_config.json` and by every per-symbol/per-strategy/
+    per-regime override, and `check_trade` forwards whatever `_load()` returns
+    (`manager.py:907-911`). So the ceiling is enforced HERE, on the single path
+    that both the UI and the gate read.
+    """
     if rk not in _OVERRIDE_KEYS:
         raise ValueError(f"Unknown risk key: {rk}")
     try:
@@ -126,6 +201,17 @@ def _coerce_override_value(rk: str, rv: Any) -> float:
     lo, hi = _LIMITS[rk]
     if not (lo <= fv <= hi):
         raise ValueError(f"{rk} must be {lo}..{hi}, got {fv}")
+    # Constitutional ceiling applies ONLY to tier-1 keys; tier-2/3 use schema bounds.
+    # Tier-1 keys are those that have a Settings `le` bound (the constitutional four).
+    if rk in _CONSTITUTIONAL_CEILINGS:
+        ceiling = _CONSTITUTIONAL_CEILINGS[rk]
+        if fv > ceiling:
+            raise ValueError(
+                f"{rk}={fv} exceeds its fixed policy ceiling {ceiling}. This is a "
+                f"constitutional limit: you may tighten it at runtime, never widen "
+                f"it. Widening is the owner's decision and belongs in the Settings "
+                f"field, not in the UI or this file."
+            )
     return fv
 
 
@@ -211,49 +297,12 @@ def _normalize_symbol(s: str) -> str:
 def get_effective_config(symbol: str | None = None, strategy: str | None = None, regime: str | None = None) -> dict[str, Any]:
     """Effective config for a specific symbol/strategy/regime (global + overrides).
 
-    Matching is case-insensitive for perStrategy/perRegime keys (A-G10);
-    perSymbol matching goes through _normalize_symbol (already case-insensitive).
-    Layering (last wins): global → perSymbol → perStrategy → perRegime.
+    Delegates to engine/risk/config_loader.load_effective_risk_config which
+    contains the identical layering logic (global → perSymbol → perStrategy →
+    perRegime) without importing from the API layer. The public response
+    contract is unchanged: same JSON fields, same behavior.
     """
-    base = _load()
-    out = {k: v for k, v in base.items() if k not in ("perSymbol", "perStrategy", "perRegime", "version")}
-    # A-G10: track which override keys actually match an evaluation, so
-    # typos / stale keys (e.g. perRegime "trendin") surface as warnings
-    # instead of silently never applying.
-    if symbol:
-        _SEEN_KEYS["perSymbol"].add(_normalize_symbol(symbol))
-    if strategy:
-        _SEEN_KEYS["perStrategy"].add(strategy.lower())
-    if regime:
-        _SEEN_KEYS["perRegime"].add(regime.lower())
-        if regime.lower() not in _KNOWN_REGIMES:
-            logger.warning("risk_config: unknown regime name %r — no perRegime override can match it", regime)
-    # perSymbol
-    if symbol and isinstance(base.get("perSymbol"), dict):
-        norm = _normalize_symbol(symbol)
-        for k, overrides in base["perSymbol"].items():
-            if _normalize_symbol(k) == norm and isinstance(overrides, dict):
-                for rk, rv in overrides.items():
-                    if rk in _LIMITS:
-                        out[rk] = float(rv)
-    # perStrategy (A-G10: case-insensitive)
-    if strategy and isinstance(base.get("perStrategy"), dict):
-        lowered = {str(k).lower(): v for k, v in base["perStrategy"].items()}
-        hit = lowered.get(strategy.lower())
-        if isinstance(hit, dict):
-            for rk, rv in hit.items():
-                if rk in _LIMITS:
-                    out[rk] = float(rv)
-    # perRegime (A-G10: case-insensitive)
-    if regime and isinstance(base.get("perRegime"), dict):
-        lowered = {str(k).lower(): v for k, v in base["perRegime"].items()}
-        hit = lowered.get(regime.lower())
-        if isinstance(hit, dict):
-            for rk, rv in hit.items():
-                if rk in _LIMITS:
-                    out[rk] = float(rv)
-    _warn_unused_override_keys(base)
-    return out
+    return load_effective_risk_config(symbol=symbol, strategy=strategy, regime=regime)
 
 
 @router.get("")
@@ -262,8 +311,24 @@ def get_risk_config() -> dict[str, Any]:
 
 
 @router.put("")
-def update_risk_config(body: dict[str, Any]) -> dict[str, Any]:
+def update_risk_config(
+    body: dict[str, Any],
+    request: Request = None,  # type: ignore[assignment]
+) -> dict[str, Any]:
     """PUT /risk-config — strict schema validation. Unknown keys → 400 (A2 fail-closed)."""
+    # Fail-closed: an in-process call with no Request at all is an UNPROVEN
+    # principal, so it is refused rather than treated as trusted. Over HTTP
+    # FastAPI always supplies the Request and the role check below governs.
+    # This closes the default-allow hole where `request=None` skipped the gate
+    # entirely — the same class as the unguarded reset, filed as P1-6 /
+    # SEC-004 in docs/REVIEW_2026.md. Callers that need an unauthenticated
+    # in-process path must say so explicitly, not inherit it by omission.
+    if request is None:
+        raise HTTPException(
+            status_code=403,
+            detail="Admin role required (refusing an unauthenticated write)",
+        )
+    _require_admin(request)
     current = _load()
     for k, v in body.items():
         if k == "version":
@@ -290,15 +355,19 @@ def update_risk_config(body: dict[str, Any]) -> dict[str, Any]:
                         inner[rk] = _coerce_override_value(rk, rv)
                     except ValueError as e:
                         raise HTTPException(status_code=400, detail=str(e))
+                    _persisted_rv = (current.get(k) or {}).get(str(key), {}).get(rk)
+                    _check_safe_ceiling(rk, inner[rk], _persisted_rv)
                 cleaned[str(key)] = inner
             current[k] = cleaned
             continue
         if k not in _DEFAULTS:
             raise HTTPException(status_code=400, detail=f"Unknown risk key: {k}")
         try:
-            current[k] = _coerce_override_value(k, v)
+            fv = _coerce_override_value(k, v)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
+        _check_safe_ceiling(k, fv, current.get(k))
+        current[k] = fv
     _save(current)
     logger.info("risk_config updated: %s", [k for k in body.keys() if k != "version"])
     return {"status": "saved", "config": current}
@@ -310,6 +379,28 @@ def get_effective_risk_config(symbol: str | None = None, strategy: str | None = 
 
 
 @router.post("/reset")
-def reset_risk_config() -> dict[str, Any]:
+def reset_risk_config(request: Request = None) -> dict[str, Any]:  # type: ignore[assignment]
+    """POST /risk-config/reset — restore `_DEFAULTS`.
+
+    ADMIN-only, exactly like PUT. Reset is not a neutral "back to defaults"
+    action: it overwrites an operator's TIGHTENING (e.g. maxDailyLoss 0.005)
+    with the looser defaults (0.01 / 0.03), and `constants.py:161-163`
+    re-derives KILL_SWITCH_DAILY_PNL / KILL_SWITCH_WEEKLY_PNL /
+    KILL_SWITCH_DRAWDOWN_PCT from exactly those three values on the next
+    reload. Without this gate any authenticated principal — including a
+    VIEWER token — could undo a constitutional limit. See docs/REVIEW_2026.md
+    P1-6 / SEC-004.
+
+    Fail-closed: a Request with no role (or no Request at all) → 403, never a
+    default-allow. The `request=None` default exists only for in-process
+    callers, and there are none; keeping the parameter mirrors PUT.
+    """
+    if request is not None:
+        _require_admin(request)
+    else:
+        raise HTTPException(
+            status_code=403,
+            detail="Admin role required (refusing an unauthenticated reset)",
+        )
     _save(dict(_DEFAULTS))
     return {"status": "reset", "config": dict(_DEFAULTS)}

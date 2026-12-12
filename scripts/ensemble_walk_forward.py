@@ -15,8 +15,9 @@ TRAIN = 252
 TEST = 63
 MIN_BARS = 60
 
+from quant_nanggroe.engine.data.csv_loader import read_ohlcv_csv
 from quant_nanggroe.engine.regime.strategy_selector import RegimeStrategySelector
-from quant_nanggroe.engine.strategy.strategies import create_strategy, list_strategies
+from quant_nanggroe.engine.strategies import create_strategy, list_strategies
 
 selector = RegimeStrategySelector()
 ALL_STRATS = list_strategies()
@@ -44,7 +45,7 @@ for symbol in SYMBOLS:
     if not csv_path.exists():
         print(f"  {symbol}: no data — skipping")
         continue
-    raw = pd.read_csv(csv_path, parse_dates=["date"]).sort_values("date")
+    raw = read_ohlcv_csv(csv_path).sort_values("date")
     if len(raw) < TRAIN + MIN_BARS:
         print(f"  {symbol}: only {len(raw)} bars — skipping")
         continue

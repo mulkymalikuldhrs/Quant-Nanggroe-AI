@@ -15,6 +15,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class ChoppinessIndexStrategy(Strategy):
     """Choppiness Index — trending vs choppy regime detection."""
+    required_indicators = ["close", "high", "low"]
 
     name = "choppiness_index"
     description = "Choppiness index: trending vs choppy market"

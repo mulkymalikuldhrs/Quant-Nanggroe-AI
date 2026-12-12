@@ -57,7 +57,11 @@ class Backtester:
         warmup = max(warmup, 10)
 
         # Normalise column names to lowercase
-        df = data.rename(columns={c: c.lower() for c in data.columns})
+        df = data.copy()
+        if isinstance(df.columns, pd.MultiIndex):
+            df.columns = [str(c[0]).lower() for c in df.columns]
+        else:
+            df = df.rename(columns={c: str(c).lower() for c in df.columns})
 
         for i in range(len(df)):
             data_slice = df.iloc[max(0, i - warmup):i + 1]

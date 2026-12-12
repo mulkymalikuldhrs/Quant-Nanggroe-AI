@@ -1,0 +1,12 @@
+{
+  "name": "amihud_reversal",
+  "description": "Amihud Reversal strategy that identifies reversal points based on liquidity and price movement.",
+  "status": "unvalidated",
+  "folds": 0,
+  "description_details": "Not validated on BTC-USD daily (Yahoo): 0 OOS folds measured, status=ERROR_UNMEASURED",
+  "experiment_type": "walk-forward",
+  "data_source": "Yahoo Finance",
+  "timeframe": "1d",
+  "strategy_type": "amihud_reversal",
+  "version": "1.0"
+}

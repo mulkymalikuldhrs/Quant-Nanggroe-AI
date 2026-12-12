@@ -1,15 +1,14 @@
-"""QNA System Tray — Windows tray control for the Quant-Nanggroe-AI daemon.
+"""QNA System Tray — online/offline indicator + quick actions (GATE-5).
 
-Menu: Start/Stop daemon · Status · Open Dashboard/API · Quit.
-Daemon lifecycle is managed via qna.py CLI in a child process; status comes
-from the PID file written by the daemon itself.
+Shows a green/red/amber tray icon reflecting backend /health, with menu:
+Open Dashboard, Open API Docs, Show Logs, Restart Backend, Exit.
 
 Run:  python qna_tray.py
+Deps: pystray + Pillow + requests (venv).
 """
 from __future__ import annotations
 
 import os
-import signal
 import subprocess
 import sys
 import threading
@@ -17,154 +16,129 @@ import time
 import webbrowser
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent
-PYTHON = sys.executable
-PID_FILE = PROJECT_ROOT / "data" / "daemons" / "qna_daemon.pid"
-DASHBOARD_URL = os.environ.get("QNA_DASHBOARD_URL", "http://localhost:3000")
-API_URL = os.environ.get("QNA_API_URL", "http://localhost:8000")
+ROOT = Path(__file__).resolve().parent
+API_URL = os.environ.get("QNA_API_URL", "http://127.0.0.1:8000")
+DASHBOARD_URL = os.environ.get("QNA_UI_URL", "http://localhost:3000")
+LOG_FILE = ROOT / "logs" / "live-engine.log"
+BACKEND_CMD = [sys.executable, str(ROOT / "qna.py"), "api"]
 
-_daemon_proc: subprocess.Popen | None = None
+try:
+    import pystray
+except ImportError:
+    print("pystray missing — pip install pystray")
+    sys.exit(1)
 
-
-def _daemon_running() -> bool:
-    """Broker-truth check: PID file exists AND process alive."""
-    try:
-        pid = int(PID_FILE.read_text().strip())
-        os.kill(pid, 0)  # raises if dead (Windows: validates handle)
-        return True
-    except FileNotFoundError:
-        pass
-    except (ProcessLookupError, PermissionError, ValueError):
-        pass
-    # fall back to our own child process handle
-    return _daemon_proc is not None and _daemon_proc.poll() is None
+import requests  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
 
 
-def _start_daemon() -> str:
-    global _daemon_proc
-    if _daemon_running():
-        return "Daemon already running"
-    env = dict(os.environ)
-    env["PYTHONPATH"] = ""  # mandatory: Hermes venv leak guard
-    _daemon_proc = subprocess.Popen(
-        [PYTHON, str(PROJECT_ROOT / "qna.py"), "daemon"],
-        cwd=str(PROJECT_ROOT), env=env,
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
-    return f"Daemon started (pid {_daemon_proc.pid})"
-
-
-def _stop_daemon() -> str:
-    global _daemon_proc
-    stopped = False
-    try:
-        pid = int(PID_FILE.read_text().strip())
-        os.kill(pid, signal.SIGTERM)
-        stopped = True
-    except Exception:
-        pass
-    if not stopped and _daemon_proc is not None and _daemon_proc.poll() is None:
-        _daemon_proc.terminate()
-        stopped = True
-    if not stopped:
-        return "Daemon not running"
-    # wait briefly for clean exit
-    deadline = time.time() + 8
-    while time.time() < deadline:
-        if not _daemon_running():
-            break
-        time.sleep(0.5)
-    else:
-        try:
-            pid = int(PID_FILE.read_text().strip())
-            os.kill(pid, signal.SIGKILL)
-        except Exception:
-            pass
-    _daemon_proc = None
-    return "Daemon stopped"
-
-
-# ── Tray UI ──────────────────────────────────────────────────────────────
-
-def _make_image(running: bool):
-    from PIL import Image, ImageDraw
-
-    color = (16, 185, 129) if running else (239, 68, 68)  # emerald / red
-    img = Image.new("RGB", (64, 64), (12, 17, 29))
+def _icon_image(color: str) -> Image.Image:
+    img = Image.new("RGB", (64, 64), (10, 10, 14))
     d = ImageDraw.Draw(img)
-    d.ellipse([10, 10, 54, 54], fill=color)
-    d.ellipse([24, 24, 40, 40], fill=(12, 17, 29))
+    d.ellipse([12, 12, 52, 52], fill=color)
+    d.text((22, 26), "Q", fill=(255, 255, 255))
     return img
 
 
-def _menu_items(icon, item=None):
-    import pystray
-
-    running = _daemon_running()
-
-    def _run(fn):
-        def wrapper(icon_, item_):
-            def job():
-                fn()
-                icon.update_menu()
-            threading.Thread(target=job, daemon=True).start()
-        return wrapper
-
-    def _status(icon_, item_):
-        pass  # dynamic text item
-
-    def _open(url):
-        def wrapper(icon_, item_):
-            webbrowser.open(url)
-        return wrapper
-
-    def _quit(icon_, item_):
-        icon.stop()
-
-    yield pystray.MenuItem(
-        lambda item: f"QNA v8.0.6 — {'RUNNING' if running else 'STOPPED'}",
-        None, enabled=False)
-    yield pystray.Menu.SEPARATOR
-    if running:
-        yield pystray.MenuItem("Stop Daemon", _run(_stop_daemon))
-    else:
-        yield pystray.MenuItem("Start Daemon", _run(_start_daemon))
-    yield pystray.Menu.SEPARATOR
-    yield pystray.MenuItem("Open Dashboard", _open(DASHBOARD_URL))
-    yield pystray.MenuItem("Open API Docs", _open(f"{API_URL}/docs"))
-    yield pystray.Menu.SEPARATOR
-    yield pystray.MenuItem("Quit", _quit)
+COLORS = {
+    "online": (0, 224, 158),
+    "offline": (90, 90, 100),
+    "error": (255, 59, 48),
+}
 
 
-def main() -> int:
-    import pystray
+class QNATray:
+    def __init__(self) -> None:
+        self.state = "offline"
+        self._backend_proc: subprocess.Popen | None = None
+        self.icon = pystray.Icon(
+            "QNA",
+            icon=_icon_image(COLORS["offline"]),
+            title="QNA: checking…",
+            menu=pystray.Menu(
+                pystray.MenuItem("Open Dashboard",
+                                 lambda *_: webbrowser.open(DASHBOARD_URL), default=True),
+                pystray.MenuItem("Open API Docs",
+                                 lambda *_: webbrowser.open(f"{API_URL}/docs")),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("Start Backend", self._start_backend),
+                pystray.MenuItem("Restart Backend", self._restart_backend),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("Show Logs", self._show_logs),
+                pystray.MenuItem(lambda item: f"Status: {self.state}", None, enabled=False),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("Exit", self._exit),
+            ),
+        )
 
-    icon = pystray.Icon(
-        name="QuantNanggroeAI",
-        icon=_make_image(False),
-        title="Quant Nanggroe AI",
-        menu=pystray.Menu(lambda icon, item: list(_menu_items(icon, item))),
-    )
+    # ── actions ──────────────────────────────────────────────────────
+    def _start_backend(self, *_):
+        if self._backend_proc and self._backend_proc.poll() is None:
+            return
+        env = dict(os.environ)
+        env["PYTHONPATH"] = ""
+        self._backend_proc = subprocess.Popen(
+            BACKEND_CMD, cwd=str(ROOT), env=env,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
 
-    def _icon_refresher():
-        last = None
-        while True:
-            try:
-                running = _daemon_running()
-                if running != last:
-                    last = running
-                    icon.icon = _make_image(running)
-                    icon.title = f"Quant Nanggroe AI — {'RUNNING' if running else 'STOPPED'}"
-                    icon.update_menu()
-            except Exception:
-                pass
-            time.sleep(3)
+    def _restart_backend(self, *_):
+        if self._backend_proc and self._backend_proc.poll() is None:
+            self._backend_proc.terminate()
+            time.sleep(2)
+        self._start_backend()
 
-    threading.Thread(target=_icon_refresher, daemon=True).start()
-    icon.run()
-    return 0
+    def _show_logs(self, *_):
+        LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        if not LOG_FILE.exists():
+            LOG_FILE.touch()
+        os.startfile(str(LOG_FILE))  # noqa: S606
+
+    def _exit(self, *_):
+        if self._backend_proc and self._backend_proc.poll() is None:
+            self._backend_proc.terminate()
+        self.icon.stop()
+
+    # ── health loop ──────────────────────────────────────────────────
+    def _poll_health(self) -> str:
+        try:
+            r = requests.get(f"{API_URL}/health", timeout=4)
+            data = r.json() if r.status_code == 200 else {}
+            ks = data.get("kill_switch_active")
+            # Show real P&L in tray tooltip
+            j = data.get("journal", {})
+            pnl = j.get("net_pnl")
+            trades = j.get("total_trades", 0)
+            if pnl is not None:
+                self._pnl_label = f"P&L: ${pnl:+.2f} ({trades} trades)"
+            else:
+                self._pnl_label = ""
+            return "online" if not ks else "error"
+        except Exception:
+            self._pnl_label = ""
+            proc_alive = self._backend_proc and self._backend_proc.poll() is None
+            return "error" if proc_alive else "offline"
+
+    _pnl_label = ""
+
+    def _health_loop(self) -> None:
+        while self.icon.visible or True:
+            new = self._poll_health()
+            if new != self.state:
+                self.state = new
+                self.icon.icon = _icon_image(COLORS[new])
+            label = {
+                "online": f"QNA: ONLINE — trading live{(' | ' + self._pnl_label) if self._pnl_label else ''}",
+                "error": f"QNA: ERROR — kill switch active / degraded{(' | ' + self._pnl_label) if self._pnl_label else ''}",
+                "offline": "QNA: OFFLINE — backend down",
+            }[new]
+            self.icon.title = label
+            time.sleep(5)
+
+    def run(self) -> None:
+        threading.Thread(target=self._health_loop, daemon=True).start()
+        self.icon.run()
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    QNATray().run()

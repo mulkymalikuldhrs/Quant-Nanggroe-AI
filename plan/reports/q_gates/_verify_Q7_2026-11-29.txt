@@ -1,0 +1,5 @@
+Q7 GATE: FAIL
+  - Q7.1: status=blocked is not done/deferred
+  - Q7.1: no done_evidence
+  - Q7.2: status=blocked is not done/deferred
+  - Q7.2: no done_evidence

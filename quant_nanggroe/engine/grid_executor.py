@@ -1,126 +1,282 @@
-"""Grid Executor Quant — Coordinate Grid Matrix 0.05 + Eigenvector Hedged (Klip 00:16-00:23).
+"""Grid Executor — 0.05σ eigenvector grid execution (Klip 00:15-00:23).
 
-Video: kisi 0.05 0.10 0.15, limit mesh x,y,z, eigenvector merah-hijau hedged.
-Eksekusi: bukan SL/TP konvensional, tapi jaring limit di koordinat proyeksi.
-
-Real-trade-ready: mesh via ExecutionManager, risk 0.5%, fail-closed.
+Real-trade-ready: consumes manifold points + euclidean mispricing,
+executes grid levels around P0 with fail-closed risk integration.
 """
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
-from typing import List, Tuple
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
+from quant_nanggroe.engine.euclidean_mispricing import MispricingSignal, build_p0, check_mispricing
+from quant_nanggroe.engine.vector_manifold import Point, build_manifold
+
 logger = logging.getLogger(__name__)
+
+SIGMA = 0.05  # 5% box
+GRID_LEVELS = 3  # P0 ± 1σ, ±2σ, ±3σ
+
 
 @dataclass
 class GridLevel:
+    """Single grid level around P0."""
+    label: str
+    level: int  # -3, -2, -1, 0, +1, +2, +3
     price: float
-    side: str  # buy/sell
-    lot: float
-    coordinate: Tuple[float, float, float]  # x,y,z
+    distance: float  # in σ units
+    is_trigger: bool
+    signal: MispricingSignal
 
-def build_grid(origin: np.ndarray, eigenvector: np.ndarray, sigma: float = 0.05, levels: int = 5, lot: float = 0.01, atr: float | None = None, account_balance: float | None = None) -> List[GridLevel]:
-    """Bangun jaring limit di sepanjang eigenvector dari origin.
 
-    Risk-aware: if account_balance and atr provided, lot is recomputed via
-    constitutional 0.5% risk (Kelly-capped), otherwise 0.01 is capped by max_position.
-    Sigma is ATR-aware when atr is supplied (sigma = ATR/price).
+@dataclass
+class GridExecutionPlan:
+    """Complete grid execution plan for a symbol."""
+    symbol: str
+    p0: np.ndarray
+    p_current: np.ndarray
+    base_price: float
+    levels: List[GridLevel] = field(default_factory=list)
+    active_level: Optional[int] = None
+    mispricing: Optional[MispricingSignal] = None
+
+
+def build_grid_from_mispricing(
+    mispricing: MispricingSignal,
+    base_price: float,
+    sigma: float = SIGMA,
+    grid_levels: int = GRID_LEVELS,
+) -> GridExecutionPlan:
+    """Build grid execution plan from mispricing signal.
+
+    Grid levels: P0 ± n*σ where n = 1, 2, 3
+    Price mapping: assumes log-scale coordinates, maps distance to price ratio.
     """
-    # ATR-aware sigma
-    if atr is not None and atr > 0 and origin[2] > 0:
-        sigma = min(max(atr / origin[2], 0.001), 0.02)
-    # Risk-aware lot (0.5% per level, cap 0.10, min 0.01)
-    if account_balance is not None and atr is not None and atr > 0:
-        try:
-            risk_amount = account_balance * 0.005
-            # pip value approx $10 for 1 lot forex, sl = sigma*price
-            sl_dist = sigma * (origin[2] or 1.0)
-            pip_dist = sl_dist / 0.0001 if origin[2] < 100 else sl_dist / 0.01
-            if pip_dist > 0:
-                lot = max(0.01, min(0.10, round(risk_amount / (pip_dist * 10.0), 2)))
-        except Exception:
-            pass
-    # eigenvector normalized
-    ev = eigenvector / (np.linalg.norm(eigenvector) or 1)
-    grid: List[GridLevel] = []
-    for i in range(1, levels + 1):
-        dist = sigma * i
-        coord = origin + ev * dist
-        # price proxy = z (EURUSD) + x (USD) blend
-        price = float(coord[2] + coord[0] * 0.01)
-        grid.append(GridLevel(price=price, side="buy" if i % 2 == 0 else "sell", lot=lot, coordinate=tuple(coord)))
-        # mirror hedged side
-        coord_m = origin - ev * dist
-        price_m = float(coord_m[2] + coord_m[0] * 0.01)
-        grid.append(GridLevel(price=price_m, side="sell" if i % 2 == 0 else "buy", lot=lot, coordinate=tuple(coord_m)))
-    return grid
+    if mispricing.p0 is None or mispricing.p_current is None:
+        logger.warning("GridExecutor: missing P0 or P_current for %s", mispricing.label)
+        return GridExecutionPlan(
+            symbol=mispricing.label,
+            p0=np.zeros(3),
+            p_current=np.zeros(3),
+            base_price=base_price,
+        )
 
-def compute_eigenvector(manifold_points: List[np.ndarray]) -> np.ndarray:
-    """Eigenvector arah utama variansi (PCA 1st component)."""
-    if not manifold_points:
-        return np.array([1, 1, 1]) / np.sqrt(3)
-    data = np.stack(manifold_points)
-    data_centered = data - data.mean(axis=0)
-    cov = np.cov(data_centered, rowvar=False)
-    vals, vecs = np.linalg.eig(cov)
-    idx = int(np.argmax(vals))
-    return vecs[:, idx]
+    # Project 3D distance onto price dimension (x-axis = log price)
+    distance_sigma = mispricing.d / (sigma * np.sqrt(3))  # normalize by 3D sigma
+    direction = 1.0 if mispricing.p_current[0] > mispricing.p0[0] else -1.0
 
-async def execute_grid(symbol: str, grid: List[GridLevel]) -> int:
-    """Eksekusi grid via MT5 limit orders, hedged. Return count placed."""
-    try:
-        from quant_nanggroe.engine.risk.kill_switch import KillSwitch
-        if not KillSwitch().can_trade():
-            logger.warning("Grid blocked by KillSwitch %s", symbol)
-            return 0
-    except Exception:
-        return 0
-    placed = 0
-    try:
-        import MetaTrader5 as mt5  # type: ignore
-        if not mt5.initialize():
-            return 0
-        # One-position + pending guard (max 5)
-        try:
-            poss = mt5.positions_get()
-            if poss:
-                base = symbol.split(".")[0].upper()
-                if any(p.symbol.split(".")[0].upper() == base for p in poss):
-                    logger.warning("Grid blocked by one-position %s", symbol)
-                    return 0
-            ords = mt5.orders_get()
-            if ords:
-                base = symbol.split(".")[0].upper()
-                cnt = sum(1 for o in ords if o.symbol.split(".")[0].upper() == base)
-                if cnt >= 5:
-                    logger.warning("Grid blocked by pending %s %d", symbol, cnt)
-                    return 0
-        except Exception:
-            pass
-        for lvl in grid:
-            side = mt5.ORDER_TYPE_BUY_LIMIT if lvl.side == "buy" else mt5.ORDER_TYPE_SELL_LIMIT
-            tick = mt5.symbol_info_tick(symbol)
-            if not tick:
-                continue
-            req = {
-                "action": mt5.TRADE_ACTION_PENDING,
-                "symbol": symbol,
-                "volume": lvl.lot,
-                "type": side,
-                "price": lvl.price,
-                "deviation": 10,
-                "magic": 20260719,
-                "comment": f"GRID {lvl.coordinate}",
-                "type_time": mt5.ORDER_TIME_GTC,
-                "type_filling": mt5.ORDER_FILLING_IOC,
-            }
-            res = mt5.order_send(req)
-            if res and res.retcode == mt5.TRADE_RETCODE_DONE:
-                placed += 1
-                logger.info("Grid %s %s @ %.5f", lvl.side, symbol, lvl.price)
-    except Exception as e:
-        logger.warning("Grid execute failed %s: %s", symbol, e)
-    return placed
+    levels: List[GridLevel] = []
+
+    # Center level (P0)
+    center_signal = check_mispricing(mispricing.p0, mispricing.p0, sigma)
+    center_signal.label = mispricing.label
+    levels.append(GridLevel(
+        label=mispricing.label,
+        level=0,
+        price=base_price,
+        distance=0.0,
+        is_trigger=False,
+        signal=center_signal,
+    ))
+
+    # Build ± levels
+    for n in range(1, grid_levels + 1):
+        for sign in [1, -1]:
+            level_n = sign * n
+            # Price at this grid level
+            price_ratio = np.exp(sign * n * sigma)
+            level_price = base_price * price_ratio
+
+            # Construct synthetic P at this level
+            p_level = mispricing.p0.copy()
+            p_level[0] = mispricing.p0[0] + sign * n * sigma  # shift log price
+
+            sig = check_mispricing(p_level, mispricing.p0, sigma)
+            sig.label = mispricing.label
+
+            levels.append(GridLevel(
+                label=mispricing.label,
+                level=level_n,
+                price=level_price,
+                distance=float(level_n),
+                is_trigger=sig.is_trigger,
+                signal=sig,
+            ))
+
+    # Find active level (closest to current price with trigger)
+    active = None
+    for level in sorted(levels, key=lambda x: abs(x.level)):
+        if level.is_trigger and level.level != 0:
+            active = level.level
+            break
+
+    return GridExecutionPlan(
+        symbol=mispricing.label,
+        p0=mispricing.p0,
+        p_current=mispricing.p_current,
+        base_price=base_price,
+        levels=levels,
+        active_level=active,
+        mispricing=mispricing,
+    )
+
+
+def build_grid_from_rates(
+    rates: Dict[str, float],
+    symbol: str,
+    sigma: float = SIGMA,
+) -> Optional[GridExecutionPlan]:
+    """Build grid execution plan directly from live rates.
+
+    1. Build manifold from rates
+    2. Get point for symbol
+    3. Build P0 as rolling mean (needs history - use current as P0 for now)
+    4. Check mispricing
+    5. Build grid
+    """
+    if symbol not in rates or rates[symbol] <= 0:
+        return None
+
+    manifold = build_manifold(rates)
+    if symbol not in manifold:
+        return None
+
+    point = manifold[symbol]
+    p_current = point.to_array()
+    base_price = rates[symbol]
+
+    # Use current as P0 (warming up) — in production, P0 comes from history
+    p0 = p_current.copy()
+
+    mispricing = check_mispricing(p_current, p0, sigma)
+    mispricing.label = symbol
+
+    return build_grid_from_mispricing(mispricing, base_price, sigma)
+
+
+def scan_all_grids(
+    manifold: Dict[str, Point],
+    rates: Dict[str, float],
+    p0_history: Dict[str, List[np.ndarray]],
+    sigma: float = SIGMA,
+) -> Dict[str, GridExecutionPlan]:
+    """Scan all symbols and build grid execution plans.
+
+    Args:
+        manifold: Current manifold points
+        rates: Live rates
+        p0_history: History of manifold arrays for P0 calculation
+        sigma: Grid sigma
+
+    Returns:
+        Dict of symbol -> GridExecutionPlan
+    """
+    p0_map = build_p0(p0_history)
+    plans: Dict[str, GridExecutionPlan] = {}
+
+    for label, point in manifold.items():
+        if label not in rates:
+            continue
+
+        p_current = point.to_array()
+        p0 = p0_map.get(label, p_current)
+        base_price = rates[label]
+
+        mispricing = check_mispricing(p_current, p0, sigma)
+        mispricing.label = label
+
+        plan = build_grid_from_mispricing(mispricing, base_price, sigma)
+        plans[label] = plan
+
+        if plan.active_level is not None:
+            logger.info(
+                "Grid %s: active level %d (price=%.5f, d=%.4f, trigger=%s)",
+                label, plan.active_level, plan.levels[plan.active_level + GRID_LEVELS].price,
+                mispricing.d, plan.active_level is not None
+            )
+
+    return plans
+
+
+class GridExecutor:
+    """Grid execution engine — integrates with risk manager for order placement."""
+
+    def __init__(self, sigma: float = SIGMA, grid_levels: int = GRID_LEVELS):
+        self.sigma = sigma
+        self.grid_levels = grid_levels
+        self._history: Dict[str, List[np.ndarray]] = {}
+
+    def update_history(self, manifold: Dict[str, Point], max_history: int = 100) -> None:
+        """Update rolling history for P0 calculation."""
+        for label, point in manifold.items():
+            arr = point.to_array()
+            if label not in self._history:
+                self._history[label] = []
+            self._history[label].append(arr)
+            if len(self._history[label]) > max_history:
+                self._history[label].pop(0)
+
+    def get_execution_plans(self, rates: Dict[str, float]) -> Dict[str, GridExecutionPlan]:
+        """Get current grid execution plans for all symbols."""
+        manifold = build_manifold(rates)
+        self.update_history(manifold)
+        return scan_all_grids(manifold, rates, self._history, self.sigma)
+
+    def get_active_signals(self, plans: Dict[str, GridExecutionPlan]) -> List[Tuple[str, GridLevel]]:
+        """Extract actionable grid signals (triggered levels)."""
+        signals: List[Tuple[str, GridLevel]] = []
+        for symbol, plan in plans.items():
+            if plan.active_level is not None:
+                active_level = next(l for l in plan.levels if l.level == plan.active_level)
+                signals.append((symbol, active_level))
+        return signals
+
+
+def integrate_with_risk(
+    plan: GridExecutionPlan,
+    risk_config: Dict,
+    current_equity: float,
+) -> Optional[Dict]:
+    """Integrate grid plan with risk config to produce execution order.
+
+    Returns order dict if grid triggers and risk allows, else None.
+    """
+    if plan.active_level is None:
+        return None
+
+    active = next(l for l in plan.levels if l.level == plan.active_level)
+    if not active.is_trigger:
+        return None
+
+    # Risk checks
+    max_risk = risk_config.get("maxRiskPerTrade", 0.005)
+    max_position = risk_config.get("maxPositionSize", 0.10)
+
+    # Position size from Kelly / fixed risk
+    risk_amount = current_equity * max_risk
+    # Simplified: 1 lot per 100k equity at 0.5% risk
+    position_size = risk_amount / (plan.base_price * 100000)  # approximate
+
+    # Cap at max position
+    max_notional = current_equity * max_position
+    notional = position_size * plan.base_price * 100000
+    if notional > max_notional:
+        position_size = max_notional / (plan.base_price * 100000)
+
+    if position_size <= 0:
+        return None
+
+    # Direction from grid level
+    direction = "buy" if plan.active_level > 0 else "sell"
+
+    return {
+        "symbol": plan.symbol,
+        "direction": direction,
+        "volume": round(position_size, 2),
+        "price": active.price,
+        "grid_level": plan.active_level,
+        "sigma_distance": abs(plan.active_level) * plan.sigma,
+        "strategy": "grid_executor",
+    }

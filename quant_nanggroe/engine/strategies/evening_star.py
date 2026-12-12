@@ -12,6 +12,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class EveningStarStrategy(Strategy):
     """Evening Star — bearish reversal candle pattern."""
+    required_indicators = ["close", "open"]
 
     name = "evening_star"
     description = "Evening star: bearish reversal candlestick pattern"

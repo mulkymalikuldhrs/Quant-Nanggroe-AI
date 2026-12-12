@@ -1,4 +1,4 @@
-"""Input validation utilities for Quant Nanggroe AI.
+"""Input validation utilities for Quant Nanggroe Algorithmics.
 
 Validates trading symbols, timeframes, quantities, and other inputs
 before they enter the system.

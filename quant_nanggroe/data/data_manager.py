@@ -1,4 +1,4 @@
-"""Data Manager — Unified data interface for Quant Nanggroe AI.
+"""Data Manager — Unified data interface for Quant Nanggroe Algorithmics.
 
 Provides multi-provider data access with automatic failover,
 in-memory caching with TTL, and real-time data subscription

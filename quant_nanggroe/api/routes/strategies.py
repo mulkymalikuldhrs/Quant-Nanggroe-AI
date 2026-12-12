@@ -6,13 +6,14 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from quant_nanggroe.engine.strategies import (
     create_strategy,
     list_strategies,
 )
+from quant_nanggroe.types.engine import StrategyStatus
 
 # Metadata with REAL backtest results — verified 2026-07-14.
 # Sources: QNAI standalone backtest (BTC-USD, EURUSD) + TradingView MCP (10 symbols, 2y daily).
@@ -100,6 +101,38 @@ _STRATEGY_META = {
 }
 
 
+# Repo-relative paths; a drive letter is never assumed (AGENTS.md).
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_BACKTEST_RESULTS_PATH = _REPO_ROOT / "data" / "backtest_all_results.md"
+# The constants above were transcribed from a 2026-07-14 external run. They
+# cannot be reproduced from this repository, so they are served as unverified
+# metadata and never as evidence.
+_STATIC_META_AS_OF = "2026-07-14"
+_STATIC_META_SOURCE = "static_metadata"
+
+
+def _backtest_payload(name: str, meta: dict, file_results: dict) -> dict:
+    """Merge one strategy's backtest block and label where it came from."""
+    if name in file_results:
+        bt = dict(file_results[name])
+        bt["provenance"] = {
+            "source": "file",
+            "path": str(_BACKTEST_RESULTS_PATH),
+            "verified": False,
+        }
+        return bt
+    static = meta.get("backtest") or {}
+    if static:
+        bt = dict(static)
+        bt["provenance"] = {
+            "source": _STATIC_META_SOURCE,
+            "as_of": _STATIC_META_AS_OF,
+            "verified": False,
+        }
+        return bt
+    return {"verdict": "UNTESTED", "provenance": {"source": "none", "verified": False}}
+
+
 def get_strategy_metadata(name: str) -> dict:
     """Get metadata for a strategy by name."""
     meta = _STRATEGY_META.get(name, None)
@@ -120,11 +153,22 @@ def get_strategy_metadata(name: str) -> dict:
     elif any(x in name for x in ["carry_trade", "trend_following_cta", "mean_reversion_stat"]): cat = "trend"
     elif any(x in name for x in ["options_straddle", "macro_rates", "macro_fx"]): cat = "macro"
     return {"description": name.replace("_", " ").title(), "category": cat, "asset_classes": [], "timeframes": []}
+
+# Regime-based strategy selection. This previously imported
+# `engine.strategy.strategy_selector.StrategySelector`, a module and class that
+# exist nowhere in the tree, so `_HAS_SELECTOR` was permanently False and the
+# /selector/strategies endpoint below could only ever answer
+# {"selected": [], "note": "selector unavailable"}.
+#
+# The real selector is RegimeStrategyFilter: it scores every registered
+# strategy against a regime and returns them ranked. It ships in this tree and
+# is already used by engine/agentic/autonomous.py.
 try:
-    from quant_nanggroe.engine.strategy.strategy_selector import StrategySelector
+    from quant_nanggroe.engine.regime.strategy_filter import RegimeStrategyFilter
+
     _HAS_SELECTOR = True
-except ImportError:
-    StrategySelector = None  # type: ignore
+except ImportError:  # pragma: no cover - only if the regime module is removed
+    RegimeStrategyFilter = None  # type: ignore
     _HAS_SELECTOR = False
 
 router = APIRouter()
@@ -143,19 +187,57 @@ class BacktestRequest(BaseModel):
     days: int = 365
 
 
-# In-memory strategy config (toggles, params)
-_strategy_config: Dict[str, StrategyToggle] = {}
+# Strategy toggle/param state. Persisted so a restart does not silently
+# re-enable a strategy the operator disabled. This is display/selection state,
+# not execution authority — runtime disable still goes through the lifecycle
+# manager.
+_STRATEGY_CONFIG_PATH = Path(__file__).resolve().parents[3] / "data" / "strategy_config.json"
+
+def _load_strategy_config() -> Dict[str, StrategyToggle]:
+    try:
+        raw = json.loads(_STRATEGY_CONFIG_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    loaded: Dict[str, StrategyToggle] = {}
+    for name, cfg in raw.items():
+        try:
+            loaded[name] = StrategyToggle.model_validate({"name": name, **cfg})
+        except Exception:
+            continue
+    return loaded
+
+def _save_strategy_config() -> None:
+    _STRATEGY_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        name: cfg.model_dump()
+        for name, cfg in _strategy_config.items()
+    }
+    tmp = _STRATEGY_CONFIG_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
+    tmp.replace(_STRATEGY_CONFIG_PATH)
+
+_strategy_config: Dict[str, StrategyToggle] = _load_strategy_config()
+
+
+@router.get("")
+async def list_all_strategies_root():
+    """List all registered strategies with metadata and backtest results.
+
+    Root of the strategies router: GET /api/strategies returns the same
+    shape as GET /api/strategies/list, so callers can use either path.
+    """
+    return await list_all_strategies()
 
 
 @router.get("/list")
 async def list_all_strategies():
     """List all registered strategies with metadata and backtest results."""
-    import os
-    
-    # Load backtest results from file
+    # Repo-relative, never a drive letter: the previous absolute path pointed
+    # at a retired external volume, was dead on every checkout, and silently
+    # fell through to the static table below.
+    results_path = _BACKTEST_RESULTS_PATH
     bt_results = {}
-    results_path = os.path.join("D:", os.sep, "repositories", "Quant-Nanggroe-AI-worktree", "backtest_all_results.md")
-    if os.path.exists(results_path):
+    if results_path.is_file():
         with open(results_path, "r", encoding="utf-8") as f:
             for line in f:
                 if line.startswith("|") and not line.startswith("|--") and not line.startswith("| Strategy"):
@@ -182,12 +264,8 @@ async def list_all_strategies():
         config = _strategy_config.get(
             name, StrategyToggle(name=name, enabled=True)
         )
-        # Merge backtest results (from file or hardcoded metadata)
-        bt = meta.get("backtest", {})
-        if name in bt_results:
-            bt = bt_results[name]
-        elif not bt:
-            bt = {"verdict": "UNTESTED"}
+        # Merge backtest results (file first, then labelled static metadata)
+        bt = _backtest_payload(name, meta, bt_results)
         
         result.append({
             "name": name,
@@ -201,14 +279,79 @@ async def list_all_strategies():
     return {"strategies": result, "total": len(result)}
 
 
+def _get_strategy_disabler():
+    """Return the runtime disabler (the same one the evolver uses).
+
+    Deliberately not a display-only write: a toggle that only edits
+    data/strategy_config.json lets the UI say "disabled" while the strategy
+    keeps trading.
+    """
+    from quant_nanggroe.engine.evolution.strategy_disabler import StrategyDisabler
+
+    return StrategyDisabler()
+
+
 @router.post("/{name}/toggle")
-async def toggle_strategy(name: str, toggle: StrategyToggle):
-    """Enable or disable a strategy."""
+async def toggle_strategy(name: str, toggle: StrategyToggle, http_request: Request):
+    """Enable or disable a strategy. ADMIN only; runtime effect + display state.
+
+    Disable goes through StrategyDisabler/StrategyLifecycleManager first; the
+    config flag is persisted only after the lifecycle accepted the transition.
+    Enable never resurrects a KILLED/HIBERNATING/ARCHIVED (or unregistered)
+    strategy: mark_active bypasses the validated re-fit evidence the evolver
+    produces, so re-enable is refused with 409.
+    """
+    from quant_nanggroe.security.auth import UserRole, require_role
+
+    require_role(http_request, UserRole.ADMIN)
     valid = list_strategies()
     if name not in valid:
         raise HTTPException(status_code=404, detail=f"Strategy '{name}' not found")
-    _strategy_config[name] = toggle
-    return {"name": name, "enabled": toggle.enabled, "params": toggle.params or {}}
+
+    disabler = _get_strategy_disabler()
+    lifecycle = disabler._lifecycle
+    state = lifecycle.strategies.get(name)
+    stage = state.state if state is not None else None
+
+    if toggle.enabled:
+        if stage != StrategyStatus.ACTIVE:
+            current = stage.value if stage is not None else "not registered in the lifecycle"
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Strategy '{name}' is {current}; re-enable requires a validated "
+                    "re-fit through the evolver. mark_active would bypass that evidence."
+                ),
+            )
+        applied_enabled = True
+    else:
+        if not disabler.disable(name, reason="Operator disabled via strategy API"):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Runtime refused to disable '{name}' (no lifecycle transition); "
+                    "the config flag was not changed."
+                ),
+            )
+        stage = lifecycle.strategies[name].state
+        if stage == StrategyStatus.ACTIVE:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Strategy '{name}' is still ACTIVE after disable; config not changed.",
+            )
+        applied_enabled = False
+
+    _strategy_config[name] = StrategyToggle(
+        name=name, enabled=applied_enabled, params=toggle.params
+    )
+    _save_strategy_config()
+    return {
+        "name": name,
+        "enabled": applied_enabled,
+        "runtime_state": stage.value if stage is not None else None,
+        "applied": True,
+        "params": toggle.params or {},
+    }
 
 
 class CompareRequest(BaseModel):
@@ -258,8 +401,11 @@ def _wf_summary(name: str, entry: Dict[str, Any]) -> Dict[str, Any]:
 
 
 @router.put("/{name}/params")
-async def update_strategy_params(name: str, params: Dict[str, Any]):
-    """Update stored params for a strategy; returns merged params + real param schema."""
+async def update_strategy_params(name: str, params: Dict[str, Any], http_request: Request):
+    """Update stored params for a strategy. ADMIN only; persisted."""
+    from quant_nanggroe.security.auth import UserRole, require_role
+
+    require_role(http_request, UserRole.ADMIN)
     canonical = _resolve_strategy(name)
     if canonical is None:
         raise HTTPException(status_code=404, detail=f"Strategy '{name}' not found")
@@ -269,12 +415,52 @@ async def update_strategy_params(name: str, params: Dict[str, Any]):
     merged.update(params or {})
     cfg.params = merged
     _strategy_config[name] = cfg
+    _save_strategy_config()
     schema: Dict[str, Any] = {}
     try:
         schema = dict(create_strategy(name).params or {})
     except Exception:
         schema = {}
-    return {"name": name, "enabled": cfg.enabled, "params": merged, "schema": schema}
+    return {
+        "name": name,
+        "enabled": cfg.enabled,
+        "params": merged,
+        "schema": schema,
+        "runtime_applied": False,
+        "note": (
+            "Params are persisted for display/config only; they do not reach the "
+            "engine until the evolver admits a validated re-fit."
+        ),
+    }
+
+
+@router.get("/performance")
+async def get_all_performance():
+    """Batch walk-forward performance for all strategies (one call, not N).
+
+    ponytail: dashboard rendered 180 rows x 1 request each and tripped the
+    60/min limiter. Missing entries map to null; client skips them.
+    """
+    from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+
+    wf = _load_wf_registry()
+    out: Dict[str, Any] = {}
+    for raw in StrategyRegistry.list_strategies():
+        canonical = _resolve_strategy(raw) or raw
+        entry = wf.get(canonical)
+        if not entry:
+            out[raw] = None
+            continue
+        summary = _wf_summary(canonical, entry)
+        out[raw] = {
+            "winRate": summary["win_rate_pct"],
+            "sharpe": summary["avg_oos_sharpe"],
+            "totalPnl": summary["total_oos_return"],
+            "trades": summary["n_windows"],
+            "period": "walk-forward",
+            "name": canonical,
+        }
+    return out
 
 
 @router.get("/{name}/performance")
@@ -342,12 +528,22 @@ async def compare_strategies(body: CompareRequest):
 
 @router.get("/backtest-results")
 async def get_backtest_results():
-    """Read live backtest results from backtest_all_results.md."""
-    import os
-    results_path = os.path.join("D:", os.sep, "repositories", "Quant-Nanggroe-AI-worktree", "backtest_all_results.md")
-    if not os.path.exists(results_path):
-        return {"strategies": [], "summary": {}}
-    
+    """Read live backtest results from the repository artifact.
+
+    The artifact is generated, not shipped: on a checkout that has never run
+    the backtest campaign it is absent. Absence is reported as unavailable with
+    the path that was checked, never as an empty successful measurement.
+    """
+    results_path = _BACKTEST_RESULTS_PATH
+    if not results_path.is_file():
+        return {
+            "strategies": [],
+            "summary": {},
+            "available": False,
+            "path": str(results_path),
+            "note": "backtest artifact not present; no campaign has written it in this checkout",
+        }
+
     with open(results_path, "r", encoding="utf-8") as f:
         content = f.read()
     
@@ -379,9 +575,55 @@ async def get_backtest_results():
     return {
         "strategies": strategies,
         "summary": {"total": len(strategies), "keep": keep, "eliminate": eliminate, "marginal": marginal},
+        "available": True,
+        "path": str(results_path),
     }
 
 
+@router.get("/selector/strategies")
+async def get_selected_strategies(regime: str = "ranging", top_n: int = 3):
+    """Get top N strategies for a given market regime.
+
+    Ranked by real per-strategy regime compatibility. When no strategy clears
+    the compatibility floor for the requested regime the response says so
+    explicitly rather than implying the selector itself is broken.
+    """
+    if not _HAS_SELECTOR:
+        return {
+            "regime": regime,
+            "selected": [],
+            "note": "regime selector module unavailable",
+        }
+    available = list_strategies()
+    top_n = max(1, min(int(top_n), len(available)))
+    ranked = RegimeStrategyFilter().filter_strategies(available, regime)
+    selected = [{"name": n, "score": s} for n, s in ranked[:top_n]]
+    response = {
+        "regime": regime,
+        "selected": selected,
+        "compatible_count": len(ranked),
+        "strategies_considered": len(available),
+    }
+    if not selected:
+        response["note"] = f"no strategy is compatible with regime {regime!r}"
+    return response
+
+
+@router.get("/toggles")
+async def get_all_toggles():
+    """Get all strategy toggle states."""
+    return {
+        name: {
+            "enabled": cfg.enabled,
+            "params": cfg.params or {},
+        }
+        for name, cfg in _strategy_config.items()
+    }
+
+
+# Registered last: this catch-all would otherwise shadow every literal route
+# declared below it. FastAPI matches in declaration order, so `/toggles` and
+# `/selector/strategies` returned 404 "Strategy 'toggles' not found".
 @router.get("/{name}")
 async def get_strategy_detail(name: str):
     """Get detailed info about a specific strategy."""
@@ -401,31 +643,6 @@ async def get_strategy_detail(name: str):
         "warmup_period": strategy.warmup_period(),
         "required_columns": strategy.required_columns(),
         "params": strategy.params,
-    }
-
-
-@router.get("/selector/strategies")
-async def get_selected_strategies(regime: str = "ranging", top_n: int = 3):
-    """Get top N strategies for a given market regime."""
-    if not _HAS_SELECTOR:
-        return {"regime": regime, "selected": [], "note": "selector unavailable"}
-    selector = StrategySelector(top_n=top_n)
-    selected = selector.select(regime)
-    return {
-        "regime": regime,
-        "selected": [{"name": n, "score": s} for n, s in selected],
-    }
-
-
-@router.get("/toggles")
-async def get_all_toggles():
-    """Get all strategy toggle states."""
-    return {
-        name: {
-            "enabled": cfg.enabled,
-            "params": cfg.params or {},
-        }
-        for name, cfg in _strategy_config.items()
     }
 
 

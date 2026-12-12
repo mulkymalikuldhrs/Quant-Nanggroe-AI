@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any
 
 import numpy as np
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from quant_nanggroe.api.schemas import (
     PortfolioRiskResponse,
@@ -18,10 +18,93 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+def _journal_daily_returns(
+    current_equity: float, lookback_days: int = 252, db_path: Any = None,
+) -> list[float]:
+    """Derive daily returns from the trade journal (data/trade_history.db).
+
+    Sums closed-trade PnL per UTC day, rebuilds the equity curve backwards
+    from current equity, and returns per-day simple returns oldest-first.
+    Empty list when the journal is missing/empty — callers keep VaR at 0.0
+    (honest "no data") rather than fabricating history.
+    """
+    try:
+        import sqlite3
+        from pathlib import Path
+
+        db = Path(db_path) if db_path else Path(__file__).resolve().parents[3] / "data" / "trade_history.db"
+        if not db.exists():
+            return []
+        with sqlite3.connect(str(db)) as conn:
+            rows = conn.execute(
+                "SELECT date(timestamp) AS day, SUM(pnl) AS pnl "
+                "FROM trade_events WHERE traded = 1 "
+                "GROUP BY day ORDER BY day ASC LIMIT ?",
+                (lookback_days,),
+            ).fetchall()
+        if not rows:
+            return []
+        day_pnls = [(r[0], float(r[1] or 0.0)) for r in rows]
+        total = sum(p for _, p in day_pnls)
+        equity = float(current_equity) - total  # walk backwards from today
+        out: list[float] = []
+        for _, pnl in day_pnls:
+            if equity > 0:
+                out.append(pnl / equity)
+            equity += pnl
+        return out
+    except Exception:
+        logger.debug("journal_daily_returns_failed", exc_info=True)
+        return []
+
+
 def _get_exchange_manager(http_request: Request):
     """Retrieve the singleton ExchangeManager from services."""
     from quant_nanggroe.services import get_exchange_manager
     return get_exchange_manager(http_request.app)
+
+
+def _mt5_account() -> dict[str, Any]:
+    """Live broker account straight from the MT5 terminal (REAL-ONLY).
+
+    Returns {} when the terminal is unreachable — callers must fail
+    closed, never fabricate balance/equity.
+    """
+    try:
+        import MetaTrader5 as mt5
+        if not mt5.initialize():
+            return {}
+        info = mt5.account_info()
+        out: dict[str, Any] = {}
+        if info is not None:
+            out = {
+                "login": info.login,
+                "server": info.server,
+                "balance": float(info.balance),
+                "equity": float(info.equity),
+                "profit": float(info.profit),
+                "margin": float(info.margin),
+                "currency": info.currency,
+            }
+        mt5.shutdown()
+        return out
+    except Exception:
+        logger.debug("mt5_account_failed", exc_info=True)
+        return {}
+
+
+@router.get("/broker-account")
+async def get_broker_account() -> dict[str, Any]:
+    """Live MT5 terminal account: balance/equity/floating (REAL broker truth).
+
+    404-style empty dict when terminal unreachable — never fabricated.
+    """
+    acct = _mt5_account()
+    if not acct:
+        return {"connected": False, "source": "mt5"}
+    acct["connected"] = True
+    acct["source"] = "mt5"
+    return acct
 
 
 # ---------------------------------------------------------------------------
@@ -127,9 +210,16 @@ async def get_portfolio_summary(http_request: Request) -> PortfolioSummaryRespon
             position_count=len(positions),
             cash_balance=cash_balance,
         )
-    except Exception:
-        logger.exception("portfolio_summary_failed: returning empty response")
-        return PortfolioSummaryResponse()
+    except Exception as exc:
+        # A broker outage rendered as total_value=0.0, positions=[], pnl=0.0
+        # with HTTP 200 — a flat $0 book, which is the exact lie /risk and
+        # /stress-test in this same file were already hardened against. Live
+        # exposure must never render as an empty account.
+        logger.exception("portfolio_summary_failed: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail=f"Portfolio summary unavailable — broker read failed: {exc}",
+        )
 
 
 @router.get("/performance")
@@ -138,7 +228,7 @@ async def get_portfolio_performance(http_request: Request) -> dict[str, Any]:
     try:
         from quant_nanggroe.engine.analytics.pnl_evaluator import PnLEvaluator
 
-        evaluator = PnLEvaluator()
+        evaluator = PnLEvaluator(stats_dir="data/strategy_stats")
         # Aggregate across all strategies
         all_pnls: list[float] = []
         total_wins = 0
@@ -244,11 +334,14 @@ async def get_portfolio_risk(http_request: Request) -> PortfolioRiskResponse:
         cvar_95 = 0.0
         try:
             daily_returns = status.get("daily_returns", [])
+            portfolio_value = status.get("current_equity", 10000.0)
+            if not daily_returns:
+                # RiskManager never provides daily_returns — derive from journal.
+                daily_returns = _journal_daily_returns(float(portfolio_value))
             if daily_returns and len(daily_returns) >= 10:
                 from quant_nanggroe.engine.risk.var import VaRCalculator
 
                 var_calc = VaRCalculator(default_confidence=0.95)
-                portfolio_value = status.get("current_equity", 10000.0)
                 returns_arr = np.array(daily_returns, dtype=np.float64)
                 var_result = var_calc.calculate(
                     returns=returns_arr,
@@ -268,16 +361,39 @@ async def get_portfolio_risk(http_request: Request) -> PortfolioRiskResponse:
         elif isinstance(raw_daily, (int, float)):
             daily_pnl_pct = float(raw_daily)
 
+        # DrawdownMonitor.get_status() (engine/risk/drawdown.py:140-147) emits
+        # "max_drawdown_observed", NOT "max_drawdown". The old
+        # .get("max_drawdown", 0.0) therefore missed on every call and
+        # reported 0.0 during a real breach — the dashboard's historical
+        # max-drawdown was structurally incapable of being non-zero.
+        #
+        # A missing key is UNKNOWN, not zero. Defaulting to 0.0 here would
+        # report a healthy account to an operator staring at a constitutional
+        # drawdown halt, so an absent key raises and surfaces as 503.
+        if "max_drawdown_observed" not in dd_info:
+            raise KeyError("max_drawdown_observed missing from drawdown status")
+        if "current_drawdown" not in dd_info:
+            raise KeyError("current_drawdown missing from drawdown status")
+
         return PortfolioRiskResponse(
             var_95=var_95,
             cvar_95=cvar_95,
-            max_drawdown=float(dd_info.get("max_drawdown", 0.0)),
-            current_drawdown=float(dd_info.get("current_drawdown", 0.0)),
+            max_drawdown=float(dd_info["max_drawdown_observed"]),
+            current_drawdown=float(dd_info["current_drawdown"]),
             daily_pnl_pct=daily_pnl_pct,
             risk_status=risk_status,
         )
-    except Exception:
-        return PortfolioRiskResponse()
+    except Exception as exc:
+        # Returning PortfolioRiskResponse() here used to produce
+        # risk_status="OK" with zero drawdown and zero VaR (schemas.py:323),
+        # so a RiskManager crash was indistinguishable from a healthy account
+        # with no drawdown. A 503 lets the existing client error handling show
+        # the failure instead of fabricated zeros.
+        logger.exception("portfolio_risk_unavailable")
+        raise HTTPException(
+            status_code=503,
+            detail=f"risk metrics unavailable: {type(exc).__name__}: {exc}",
+        )
 
 
 @router.get("/stress-test")
@@ -299,14 +415,18 @@ async def run_stress_test(http_request: Request) -> dict[str, Any]:
         Dict with stress test results per scenario.
     """
     try:
+        from fastapi import HTTPException as _HTTPException
+
         from quant_nanggroe.services import get_risk_manager
 
         rm = get_risk_manager(http_request.app)
         status = rm.status()
         portfolio_value = status.get("current_equity", 100000.0)
     except Exception:
-        logger.exception("stress_test_risk_manager_failed: using hardcoded portfolio_value fallback")
-        portfolio_value = 100000.0
+        # Fail-closed: no risk manager, no fabricated $100k portfolio.
+        raise _HTTPException(
+            status_code=503, detail="Risk manager unavailable — stress test refused"
+        )
 
     # Get current portfolio positions to compute position-aware shocks
     positions: dict[str, float] = {}
@@ -315,9 +435,21 @@ async def run_stress_test(http_request: Request) -> dict[str, Any]:
         portfolio = await em.get_aggregated_portfolio()
         for symbol, pos in portfolio.positions.items():
             positions[symbol] = pos.market_value
-    except Exception:
-        # If no exchange connected, assume a single-equity portfolio
-        positions = {"EQUITY": portfolio_value}
+    except Exception as exc:
+        # A broker read that failed does not mean the book is all cash.
+        # Substituting {"EQUITY": portfolio_value} invented a real-looking
+        # holding that never existed, and then computed stress losses against
+        # it — so a total broker outage produced a confident, plausible
+        # stress report describing an account nobody has. Refuse instead.
+        logger.warning("portfolio_stress_positions_failed: %s", exc)
+        raise _HTTPException(
+            status_code=503,
+            detail=(
+                "Stress test refused: positions could not be read from the "
+                "broker. Assuming a cash-only portfolio would fabricate a "
+                "holding that may not exist."
+            ),
+        )
 
     total_position_value = sum(positions.values()) or portfolio_value
 
@@ -409,42 +541,90 @@ async def equity_curve() -> dict[str, Any]:
     """Cumulative PnL over time from the trade journal (REAL MT5 data).
 
     Returns time-series of cumulative profit after each closed trade.
+
+    Rows whose exit was never observed carry `pnl IS NULL`. They are counted
+    and returned as `unresolved_exits`; they are never folded into the curve
+    as a flat 0.0 step, which would render "we did not observe the exit" as
+    "the trade closed flat".
     """
     import sqlite3
-    from pathlib import Path as _P
 
-    db = _P(__file__).resolve().parents[2] / "data" / "qna_trade_journal.db"
+    from quant_nanggroe.engine.journal_sync import JOURNAL_DB
+
+    # Was a hand-rolled `parents[2]/"data"/...` -- the repo-root copy, which
+    # holds 0 trades. This endpoint could therefore report a permanently flat
+    # equity curve while the canonical journal held hundreds of trades.
+    db = JOURNAL_DB
     if not db.exists():
-        return {"points": [], "total_pnl": 0, "total_trades": 0}
+        return {
+            "points": [], "total_pnl": 0, "total_trades": 0,
+            "unresolved_exits": None,
+            "journal": str(db), "journal_missing": True,
+        }
 
     con = sqlite3.connect(str(db))
     try:
         rows = con.execute(
-            """SELECT close_time, pnl, strategy, symbol
+            """SELECT close_time, pnl, outcome, strategy, symbol
                FROM trades
                WHERE close_time IS NOT NULL AND pnl IS NOT NULL
-               ORDER BY close_time ASC"""
+               ORDER BY close_time ASC, ticket ASC"""
         ).fetchall()
+        unresolved = int(con.execute(
+            "SELECT COUNT(*) FROM trades"
+            " WHERE close_time IS NOT NULL AND pnl IS NULL"
+        ).fetchone()[0])
     finally:
         con.close()
 
     points: list[dict] = []
     cumulative = 0.0
-    for close_ts, pnl, strat, sym in rows:
-        cumulative += float(pnl or 0)
+    for close_ts, pnl, outcome, strat, sym in rows:
+        # `pnl` is non-NULL in this query, so `or 0` is not merely
+        # redundant: it would also swallow a genuine 0.0 into the same code
+        # path and hide a NaN. Read the float directly.
+        trade_pnl = float(pnl)
+        cumulative += trade_pnl
         ts = datetime.fromtimestamp(float(close_ts)).isoformat()[:16]
         points.append({
             "date": ts,
             "value": round(cumulative, 2),
-            "trade_pnl": round(float(pnl or 0), 2),
+            "trade_pnl": round(trade_pnl, 2),
             "strategy": strat,
             "symbol": sym,
+            "outcome": outcome,
         })
 
     return {
         "points": points,
         "total_pnl": round(cumulative, 2),
         "total_trades": len(points),
-        "start_equity": 10000.0,
-        "current_equity": round(10000.0 + cumulative, 2),
+        # Named, never implied: the count of exits excluded from the curve
+        # because the broker never reported them.
+        "unresolved_exits": unresolved,
+        "journal": str(db),
+        "journal_missing": False,
+        # ponytail: baseline anchored to LIVE broker equity, not a hardcoded
+        # 10000. start = current equity - journal cumulative. Falls back only
+        # when the terminal is unreachable (source flag tells the truth).
+        **_equity_baseline(cumulative),
+    }
+
+
+def _equity_baseline(cumulative: float) -> dict[str, Any]:
+    """Anchor the equity curve to live MT5 equity (REAL broker truth)."""
+    acct = _mt5_account()
+    if acct:
+        equity = float(acct["equity"])
+        return {
+            "start_equity": round(equity - cumulative, 2),
+            "current_equity": round(equity, 2),
+            "broker": acct,
+            "source": "mt5",
+        }
+    return {
+        "start_equity": None,
+        "current_equity": None,
+        "broker": {"connected": False},
+        "source": "mt5-unreachable",
     }

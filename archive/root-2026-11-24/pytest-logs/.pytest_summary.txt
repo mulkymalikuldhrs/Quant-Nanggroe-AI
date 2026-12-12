@@ -1,0 +1,608 @@
+........................................................................ [  4%]
+........................................................................ [  8%]
+........................................................................ [ 12%]
+........................................................................ [ 16%]
+........................................................................ [ 20%]
+........................................................................ [ 24%]
+........................................................................ [ 28%]
+........................................................................ [ 32%]
+........................................................................ [ 36%]
+........................................................................ [ 40%]
+........................................................................ [ 44%]
+........................................................................ [ 48%]
+........................................................................ [ 52%]
+....FFFFFFFF............................................................ [ 56%]
+........................................................................ [ 60%]
+........................................................................ [ 65%]
+........................................................................ [ 69%]
+........................................................................ [ 73%]
+........................................................................ [ 77%]
+........................................................................ [ 81%]
+........................................................................ [ 85%]
+........................................................................ [ 89%]
+........................................................................ [ 93%]
+........................................................................ [ 97%]
+...........................................                              [100%]
+================================== FAILURES ===================================
+____________ test_missing_mt5_alone_does_not_select_paper_trading _____________
+tests\test_paper_mode_gate.py:90: in test_missing_mt5_alone_does_not_select_paper_trading
+    child = _fresh_config(__BLOCK_MT5__="1")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_paper_mode_gate.py:76: in _fresh_config
+    assert proc.returncode == 0, f"child config import failed:\n{proc.stderr[-2000:]}"
+E   AssertionError: child config import failed:
+E     frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+E       File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+E       File "<frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+E       File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+E       File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+E       File "<frozen importlib._bootstrap_external>", line 1023, in exec_module
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\__init__.py", line 23, in <module>
+E         from quant_nanggroe.hedge_fund.risk import (  # noqa: F401
+E             risk_guard_approve,
+E         )
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\__init__.py", line 3, in <module>
+E         from quant_nanggroe.hedge_fund.risk.guard import risk_guard_approve
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\guard.py", line 17, in <module>
+E         from quant_nanggroe.hedge_fund.utils.config import log
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\__init__.py", line 3, in <module>
+E         from quant_nanggroe.hedge_fund.utils.config import (
+E         ...<14 lines>...
+E         )
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\config.py", line 42, in <module>
+E         "login": int(os.environ.get("MT5_LOGIN") or os.environ.get("QNA_MT5_LOGIN", "0")),
+E                  ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E     ValueError: invalid literal for int() with base 10: '<REDACTED>'
+E     
+E   assert 1 == 0
+E    +  where 1 = CompletedProcess(args=['D:\\repositories\\Quant-Nanggroe-AI-worktree\\.venv\\Scripts\\python.exe', '-c', "import impor...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: invalid literal for int() with base 10: \'<REDACTED>\'\n').returncode
+__________ test_explicit_paper_request_is_honoured_even_without_mt5 ___________
+tests\test_paper_mode_gate.py:105: in test_explicit_paper_request_is_honoured_even_without_mt5
+    child = _fresh_config(__BLOCK_MT5__="1", PAPER_TRADE="true")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_paper_mode_gate.py:76: in _fresh_config
+    assert proc.returncode == 0, f"child config import failed:\n{proc.stderr[-2000:]}"
+E   AssertionError: child config import failed:
+E     frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+E       File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+E       File "<frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+E       File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+E       File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+E       File "<frozen importlib._bootstrap_external>", line 1023, in exec_module
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\__init__.py", line 23, in <module>
+E         from quant_nanggroe.hedge_fund.risk import (  # noqa: F401
+E             risk_guard_approve,
+E         )
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\__init__.py", line 3, in <module>
+E         from quant_nanggroe.hedge_fund.risk.guard import risk_guard_approve
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\guard.py", line 17, in <module>
+E         from quant_nanggroe.hedge_fund.utils.config import log
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\__init__.py", line 3, in <module>
+E         from quant_nanggroe.hedge_fund.utils.config import (
+E         ...<14 lines>...
+E         )
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\config.py", line 42, in <module>
+E         "login": int(os.environ.get("MT5_LOGIN") or os.environ.get("QNA_MT5_LOGIN", "0")),
+E                  ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E     ValueError: invalid literal for int() with base 10: '<REDACTED>'
+E     
+E   assert 1 == 0
+E    +  where 1 = CompletedProcess(args=['D:\\repositories\\Quant-Nanggroe-AI-worktree\\.venv\\Scripts\\python.exe', '-c', "import impor...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: invalid literal for int() with base 10: \'<REDACTED>\'\n').returncode
+_____________ test_unreadable_paper_value_fails_closed_to_live[] ______________
+tests\test_paper_mode_gate.py:119: in test_unreadable_paper_value_fails_closed_to_live
+    child = _fresh_config(__BLOCK_MT5__="1", PAPER_TRADE=garbage)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_paper_mode_gate.py:76: in _fresh_config
+    assert proc.returncode == 0, f"child config import failed:\n{proc.stderr[-2000:]}"
+E   AssertionError: child config import failed:
+E     frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+E       File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+E       File "<frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+E       File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+E       File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+E       File "<frozen importlib._bootstrap_external>", line 1023, in exec_module
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\__init__.py", line 23, in <module>
+E         from quant_nanggroe.hedge_fund.risk import (  # noqa: F401
+E             risk_guard_approve,
+E         )
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\__init__.py", line 3, in <module>
+E         from quant_nanggroe.hedge_fund.risk.guard import risk_guard_approve
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\guard.py", line 17, in <module>
+E         from quant_nanggroe.hedge_fund.utils.config import log
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\__init__.py", line 3, in <module>
+E         from quant_nanggroe.hedge_fund.utils.config import (
+E         ...<14 lines>...
+E         )
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\config.py", line 42, in <module>
+E         "login": int(os.environ.get("MT5_LOGIN") or os.environ.get("QNA_MT5_LOGIN", "0")),
+E                  ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E     ValueError: invalid literal for int() with base 10: '<REDACTED>'
+E     
+E   assert 1 == 0
+E    +  where 1 = CompletedProcess(args=['D:\\repositories\\Quant-Nanggroe-AI-worktree\\.venv\\Scripts\\python.exe', '-c', "import impor...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: invalid literal for int() with base 10: \'<REDACTED>\'\n').returncode
+____________ test_unreadable_paper_value_fails_closed_to_live[   ] ____________
+tests\test_paper_mode_gate.py:119: in test_unreadable_paper_value_fails_closed_to_live
+    child = _fresh_config(__BLOCK_MT5__="1", PAPER_TRADE=garbage)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_paper_mode_gate.py:76: in _fresh_config
+    assert proc.returncode == 0, f"child config import failed:\n{proc.stderr[-2000:]}"
+E   AssertionError: child config import failed:
+E     frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+E       File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+E       File "<frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+E       File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+E       File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+E       File "<frozen importlib._bootstrap_external>", line 1023, in exec_module
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\__init__.py", line 23, in <module>
+E         from quant_nanggroe.hedge_fund.risk import (  # noqa: F401
+E             risk_guard_approve,
+E         )
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\__init__.py", line 3, in <module>
+E         from quant_nanggroe.hedge_fund.risk.guard import risk_guard_approve
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\guard.py", line 17, in <module>
+E         from quant_nanggroe.hedge_fund.utils.config import log
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\__init__.py", line 3, in <module>
+E         from quant_nanggroe.hedge_fund.utils.config import (
+E         ...<14 lines>...
+E         )
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\config.py", line 42, in <module>
+E         "login": int(os.environ.get("MT5_LOGIN") or os.environ.get("QNA_MT5_LOGIN", "0")),
+E                  ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E     ValueError: invalid literal for int() with base 10: '<REDACTED>'
+E     
+E   assert 1 == 0
+E    +  where 1 = CompletedProcess(args=['D:\\repositories\\Quant-Nanggroe-AI-worktree\\.venv\\Scripts\\python.exe', '-c', "import impor...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: invalid literal for int() with base 10: \'<REDACTED>\'\n').returncode
+___________ test_unreadable_paper_value_fails_closed_to_live[ture] ____________
+tests\test_paper_mode_gate.py:119: in test_unreadable_paper_value_fails_closed_to_live
+    child = _fresh_config(__BLOCK_MT5__="1", PAPER_TRADE=garbage)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_paper_mode_gate.py:76: in _fresh_config
+    assert proc.returncode == 0, f"child config import failed:\n{proc.stderr[-2000:]}"
+E   AssertionError: child config import failed:
+E     frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+E       File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+E       File "<frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+E       File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+E       File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+E       File "<frozen importlib._bootstrap_external>", line 1023, in exec_module
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\__init__.py", line 23, in <module>
+E         from quant_nanggroe.hedge_fund.risk import (  # noqa: F401
+E             risk_guard_approve,
+E         )
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\__init__.py", line 3, in <module>
+E         from quant_nanggroe.hedge_fund.risk.guard import risk_guard_approve
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\guard.py", line 17, in <module>
+E         from quant_nanggroe.hedge_fund.utils.config import log
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\__init__.py", line 3, in <module>
+E         from quant_nanggroe.hedge_fund.utils.config import (
+E         ...<14 lines>...
+E         )
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\config.py", line 42, in <module>
+E         "login": int(os.environ.get("MT5_LOGIN") or os.environ.get("QNA_MT5_LOGIN", "0")),
+E                  ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E     ValueError: invalid literal for int() with base 10: '<REDACTED>'
+E     
+E   assert 1 == 0
+E    +  where 1 = CompletedProcess(args=['D:\\repositories\\Quant-Nanggroe-AI-worktree\\.venv\\Scripts\\python.exe', '-c', "import impor...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: invalid literal for int() with base 10: \'<REDACTED>\'\n').returncode
+__________ test_unreadable_paper_value_fails_closed_to_live[TRUEISH] __________
+tests\test_paper_mode_gate.py:119: in test_unreadable_paper_value_fails_closed_to_live
+    child = _fresh_config(__BLOCK_MT5__="1", PAPER_TRADE=garbage)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_paper_mode_gate.py:76: in _fresh_config
+    assert proc.returncode == 0, f"child config import failed:\n{proc.stderr[-2000:]}"
+E   AssertionError: child config import failed:
+E     frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+E       File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+E       File "<frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+E       File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+E       File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+E       File "<frozen importlib._bootstrap_external>", line 1023, in exec_module
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\__init__.py", line 23, in <module>
+E         from quant_nanggroe.hedge_fund.risk import (  # noqa: F401
+E             risk_guard_approve,
+E         )
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\__init__.py", line 3, in <module>
+E         from quant_nanggroe.hedge_fund.risk.guard import risk_guard_approve
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\guard.py", line 17, in <module>
+E         from quant_nanggroe.hedge_fund.utils.config import log
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\__init__.py", line 3, in <module>
+E         from quant_nanggroe.hedge_fund.utils.config import (
+E         ...<14 lines>...
+E         )
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\config.py", line 42, in <module>
+E         "login": int(os.environ.get("MT5_LOGIN") or os.environ.get("QNA_MT5_LOGIN", "0")),
+E                  ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E     ValueError: invalid literal for int() with base 10: '<REDACTED>'
+E     
+E   assert 1 == 0
+E    +  where 1 = CompletedProcess(args=['D:\\repositories\\Quant-Nanggroe-AI-worktree\\.venv\\Scripts\\python.exe', '-c', "import impor...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: invalid literal for int() with base 10: \'<REDACTED>\'\n').returncode
+_____________ test_unreadable_paper_value_fails_closed_to_live[2] _____________
+tests\test_paper_mode_gate.py:119: in test_unreadable_paper_value_fails_closed_to_live
+    child = _fresh_config(__BLOCK_MT5__="1", PAPER_TRADE=garbage)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_paper_mode_gate.py:76: in _fresh_config
+    assert proc.returncode == 0, f"child config import failed:\n{proc.stderr[-2000:]}"
+E   AssertionError: child config import failed:
+E     frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+E       File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+E       File "<frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+E       File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+E       File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+E       File "<frozen importlib._bootstrap_external>", line 1023, in exec_module
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\__init__.py", line 23, in <module>
+E         from quant_nanggroe.hedge_fund.risk import (  # noqa: F401
+E             risk_guard_approve,
+E         )
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\__init__.py", line 3, in <module>
+E         from quant_nanggroe.hedge_fund.risk.guard import risk_guard_approve
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\guard.py", line 17, in <module>
+E         from quant_nanggroe.hedge_fund.utils.config import log
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\__init__.py", line 3, in <module>
+E         from quant_nanggroe.hedge_fund.utils.config import (
+E         ...<14 lines>...
+E         )
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\config.py", line 42, in <module>
+E         "login": int(os.environ.get("MT5_LOGIN") or os.environ.get("QNA_MT5_LOGIN", "0")),
+E                  ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E     ValueError: invalid literal for int() with base 10: '<REDACTED>'
+E     
+E   assert 1 == 0
+E    +  where 1 = CompletedProcess(args=['D:\\repositories\\Quant-Nanggroe-AI-worktree\\.venv\\Scripts\\python.exe', '-c', "import impor...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: invalid literal for int() with base 10: \'<REDACTED>\'\n').returncode
+____________ test_unreadable_paper_value_fails_closed_to_live[on] _____________
+tests\test_paper_mode_gate.py:119: in test_unreadable_paper_value_fails_closed_to_live
+    child = _fresh_config(__BLOCK_MT5__="1", PAPER_TRADE=garbage)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_paper_mode_gate.py:76: in _fresh_config
+    assert proc.returncode == 0, f"child config import failed:\n{proc.stderr[-2000:]}"
+E   AssertionError: child config import failed:
+E     frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+E       File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+E       File "<frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+E       File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+E       File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+E       File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+E       File "<frozen importlib._bootstrap_external>", line 1023, in exec_module
+E       File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\__init__.py", line 23, in <module>
+E         from quant_nanggroe.hedge_fund.risk import (  # noqa: F401
+E             risk_guard_approve,
+E         )
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\__init__.py", line 3, in <module>
+E         from quant_nanggroe.hedge_fund.risk.guard import risk_guard_approve
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\guard.py", line 17, in <module>
+E         from quant_nanggroe.hedge_fund.utils.config import log
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\__init__.py", line 3, in <module>
+E         from quant_nanggroe.hedge_fund.utils.config import (
+E         ...<14 lines>...
+E         )
+E       File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\config.py", line 42, in <module>
+E         "login": int(os.environ.get("MT5_LOGIN") or os.environ.get("QNA_MT5_LOGIN", "0")),
+E                  ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E     ValueError: invalid literal for int() with base 10: '<REDACTED>'
+E     
+E   assert 1 == 0
+E    +  where 1 = CompletedProcess(args=['D:\\repositories\\Quant-Nanggroe-AI-worktree\\.venv\\Scripts\\python.exe', '-c', "import impor...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: invalid literal for int() with base 10: \'<REDACTED>\'\n').returncode
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  D:\repositories\Quant-Nanggroe-AI-worktree\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+tests/test_api_fail_closed_partner_audit.py::test_kill_switch_read_failure_is_not_reported_as_not_halted
+tests/test_api_fail_closed_partner_audit.py::test_kill_switch_failure_carries_a_warning_detail
+tests/test_api_fail_closed_partner_audit.py::test_kill_switch_reads_a_real_halt_when_it_can
+  D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\api\routes\qna_status.py:36: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    "timestamp": datetime.utcnow().isoformat(),
+
+tests/test_doctor_endpoint.py::test_a_registered_fix_reports_its_own_outcome
+  D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\database\models.py:15: MovedIn20Warning: The ``declarative_base()`` function is now available as sqlalchemy.orm.declarative_base(). (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    Base = declarative_base()
+
+tests/test_phantom_import_resolution.py::test_manus_progress_reporting_does_not_need_an_event_bus
+  D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\agents\manus.py:207: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    "timestamp": datetime.utcnow().isoformat(),
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_paper_mode_gate.py::test_missing_mt5_alone_does_not_select_paper_trading - AssertionError: child config import failed:
+  frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+    File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+    File "<frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+    File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+    File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+    File "<frozen importlib._bootstrap_external>", line 1023, in exec_module
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\__init__.py", line 23, in <module>
+      from quant_nanggroe.hedge_fund.risk import (  # noqa: F401
+          risk_guard_approve,
+      )
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\__init__.py", line 3, in <module>
+      from quant_nanggroe.hedge_fund.risk.guard import risk_guard_approve
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\guard.py", line 17, in <module>
+      from quant_nanggroe.hedge_fund.utils.config import log
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\__init__.py", line 3, in <module>
+      from quant_nanggroe.hedge_fund.utils.config import (
+      ...<14 lines>...
+      )
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\config.py", line 42, in <module>
+      "login": int(os.environ.get("MT5_LOGIN") or os.environ.get("QNA_MT5_LOGIN", "0")),
+               ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  ValueError: invalid literal for int() with base 10: '<REDACTED>'
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['D:\\repositories\\Quant-Nanggroe-AI-worktree\\.venv\\Scripts\\python.exe', '-c', "import impor...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: invalid literal for int() with base 10: \'<REDACTED>\'\n').returncode
+FAILED tests/test_paper_mode_gate.py::test_explicit_paper_request_is_honoured_even_without_mt5 - AssertionError: child config import failed:
+  frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+    File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+    File "<frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+    File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+    File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+    File "<frozen importlib._bootstrap_external>", line 1023, in exec_module
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\__init__.py", line 23, in <module>
+      from quant_nanggroe.hedge_fund.risk import (  # noqa: F401
+          risk_guard_approve,
+      )
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\__init__.py", line 3, in <module>
+      from quant_nanggroe.hedge_fund.risk.guard import risk_guard_approve
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\guard.py", line 17, in <module>
+      from quant_nanggroe.hedge_fund.utils.config import log
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\__init__.py", line 3, in <module>
+      from quant_nanggroe.hedge_fund.utils.config import (
+      ...<14 lines>...
+      )
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\config.py", line 42, in <module>
+      "login": int(os.environ.get("MT5_LOGIN") or os.environ.get("QNA_MT5_LOGIN", "0")),
+               ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  ValueError: invalid literal for int() with base 10: '<REDACTED>'
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['D:\\repositories\\Quant-Nanggroe-AI-worktree\\.venv\\Scripts\\python.exe', '-c', "import impor...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: invalid literal for int() with base 10: \'<REDACTED>\'\n').returncode
+FAILED tests/test_paper_mode_gate.py::test_unreadable_paper_value_fails_closed_to_live[] - AssertionError: child config import failed:
+  frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+    File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+    File "<frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+    File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+    File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+    File "<frozen importlib._bootstrap_external>", line 1023, in exec_module
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\__init__.py", line 23, in <module>
+      from quant_nanggroe.hedge_fund.risk import (  # noqa: F401
+          risk_guard_approve,
+      )
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\__init__.py", line 3, in <module>
+      from quant_nanggroe.hedge_fund.risk.guard import risk_guard_approve
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\guard.py", line 17, in <module>
+      from quant_nanggroe.hedge_fund.utils.config import log
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\__init__.py", line 3, in <module>
+      from quant_nanggroe.hedge_fund.utils.config import (
+      ...<14 lines>...
+      )
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\config.py", line 42, in <module>
+      "login": int(os.environ.get("MT5_LOGIN") or os.environ.get("QNA_MT5_LOGIN", "0")),
+               ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  ValueError: invalid literal for int() with base 10: '<REDACTED>'
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['D:\\repositories\\Quant-Nanggroe-AI-worktree\\.venv\\Scripts\\python.exe', '-c', "import impor...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: invalid literal for int() with base 10: \'<REDACTED>\'\n').returncode
+FAILED tests/test_paper_mode_gate.py::test_unreadable_paper_value_fails_closed_to_live[   ] - AssertionError: child config import failed:
+  frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+    File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+    File "<frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+    File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+    File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+    File "<frozen importlib._bootstrap_external>", line 1023, in exec_module
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\__init__.py", line 23, in <module>
+      from quant_nanggroe.hedge_fund.risk import (  # noqa: F401
+          risk_guard_approve,
+      )
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\__init__.py", line 3, in <module>
+      from quant_nanggroe.hedge_fund.risk.guard import risk_guard_approve
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\guard.py", line 17, in <module>
+      from quant_nanggroe.hedge_fund.utils.config import log
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\__init__.py", line 3, in <module>
+      from quant_nanggroe.hedge_fund.utils.config import (
+      ...<14 lines>...
+      )
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\config.py", line 42, in <module>
+      "login": int(os.environ.get("MT5_LOGIN") or os.environ.get("QNA_MT5_LOGIN", "0")),
+               ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  ValueError: invalid literal for int() with base 10: '<REDACTED>'
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['D:\\repositories\\Quant-Nanggroe-AI-worktree\\.venv\\Scripts\\python.exe', '-c', "import impor...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: invalid literal for int() with base 10: \'<REDACTED>\'\n').returncode
+FAILED tests/test_paper_mode_gate.py::test_unreadable_paper_value_fails_closed_to_live[ture] - AssertionError: child config import failed:
+  frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+    File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+    File "<frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+    File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+    File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+    File "<frozen importlib._bootstrap_external>", line 1023, in exec_module
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\__init__.py", line 23, in <module>
+      from quant_nanggroe.hedge_fund.risk import (  # noqa: F401
+          risk_guard_approve,
+      )
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\__init__.py", line 3, in <module>
+      from quant_nanggroe.hedge_fund.risk.guard import risk_guard_approve
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\guard.py", line 17, in <module>
+      from quant_nanggroe.hedge_fund.utils.config import log
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\__init__.py", line 3, in <module>
+      from quant_nanggroe.hedge_fund.utils.config import (
+      ...<14 lines>...
+      )
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\config.py", line 42, in <module>
+      "login": int(os.environ.get("MT5_LOGIN") or os.environ.get("QNA_MT5_LOGIN", "0")),
+               ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  ValueError: invalid literal for int() with base 10: '<REDACTED>'
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['D:\\repositories\\Quant-Nanggroe-AI-worktree\\.venv\\Scripts\\python.exe', '-c', "import impor...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: invalid literal for int() with base 10: \'<REDACTED>\'\n').returncode
+FAILED tests/test_paper_mode_gate.py::test_unreadable_paper_value_fails_closed_to_live[TRUEISH] - AssertionError: child config import failed:
+  frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+    File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+    File "<frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+    File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+    File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+    File "<frozen importlib._bootstrap_external>", line 1023, in exec_module
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\__init__.py", line 23, in <module>
+      from quant_nanggroe.hedge_fund.risk import (  # noqa: F401
+          risk_guard_approve,
+      )
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\__init__.py", line 3, in <module>
+      from quant_nanggroe.hedge_fund.risk.guard import risk_guard_approve
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\guard.py", line 17, in <module>
+      from quant_nanggroe.hedge_fund.utils.config import log
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\__init__.py", line 3, in <module>
+      from quant_nanggroe.hedge_fund.utils.config import (
+      ...<14 lines>...
+      )
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\config.py", line 42, in <module>
+      "login": int(os.environ.get("MT5_LOGIN") or os.environ.get("QNA_MT5_LOGIN", "0")),
+               ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  ValueError: invalid literal for int() with base 10: '<REDACTED>'
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['D:\\repositories\\Quant-Nanggroe-AI-worktree\\.venv\\Scripts\\python.exe', '-c', "import impor...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: invalid literal for int() with base 10: \'<REDACTED>\'\n').returncode
+FAILED tests/test_paper_mode_gate.py::test_unreadable_paper_value_fails_closed_to_live[2] - AssertionError: child config import failed:
+  frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+    File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+    File "<frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+    File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+    File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+    File "<frozen importlib._bootstrap_external>", line 1023, in exec_module
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\__init__.py", line 23, in <module>
+      from quant_nanggroe.hedge_fund.risk import (  # noqa: F401
+          risk_guard_approve,
+      )
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\__init__.py", line 3, in <module>
+      from quant_nanggroe.hedge_fund.risk.guard import risk_guard_approve
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\guard.py", line 17, in <module>
+      from quant_nanggroe.hedge_fund.utils.config import log
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\__init__.py", line 3, in <module>
+      from quant_nanggroe.hedge_fund.utils.config import (
+      ...<14 lines>...
+      )
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\config.py", line 42, in <module>
+      "login": int(os.environ.get("MT5_LOGIN") or os.environ.get("QNA_MT5_LOGIN", "0")),
+               ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  ValueError: invalid literal for int() with base 10: '<REDACTED>'
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['D:\\repositories\\Quant-Nanggroe-AI-worktree\\.venv\\Scripts\\python.exe', '-c', "import impor...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: invalid literal for int() with base 10: \'<REDACTED>\'\n').returncode
+FAILED tests/test_paper_mode_gate.py::test_unreadable_paper_value_fails_closed_to_live[on] - AssertionError: child config import failed:
+  frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+    File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+    File "<frozen importlib._bootstrap>", line 1310, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "<frozen importlib._bootstrap>", line 1395, in _gcd_import
+    File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+    File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+    File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+    File "<frozen importlib._bootstrap_external>", line 1023, in exec_module
+    File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\__init__.py", line 23, in <module>
+      from quant_nanggroe.hedge_fund.risk import (  # noqa: F401
+          risk_guard_approve,
+      )
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\__init__.py", line 3, in <module>
+      from quant_nanggroe.hedge_fund.risk.guard import risk_guard_approve
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\risk\guard.py", line 17, in <module>
+      from quant_nanggroe.hedge_fund.utils.config import log
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\__init__.py", line 3, in <module>
+      from quant_nanggroe.hedge_fund.utils.config import (
+      ...<14 lines>...
+      )
+    File "D:\repositories\Quant-Nanggroe-AI-worktree\quant_nanggroe\hedge_fund\utils\config.py", line 42, in <module>
+      "login": int(os.environ.get("MT5_LOGIN") or os.environ.get("QNA_MT5_LOGIN", "0")),
+               ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  ValueError: invalid literal for int() with base 10: '<REDACTED>'
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['D:\\repositories\\Quant-Nanggroe-AI-worktree\\.venv\\Scripts\\python.exe', '-c', "import impor...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: invalid literal for int() with base 10: \'<REDACTED>\'\n').returncode
+8 failed, 1763 passed, 6 warnings in 196.05s (0:03:16)

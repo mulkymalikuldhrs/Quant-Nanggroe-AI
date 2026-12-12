@@ -1,5 +1,5 @@
 """
-Base Agent for Quant Nanggroe AI Trading Framework.
+Base Agent for Quant Nanggroe Algorithmics Trading Framework.
 
 Provides the abstract base class that all specialized agents inherit from.
 Integrates with LangGraph via ToolNode and supports multiple LLM providers.
@@ -217,7 +217,7 @@ class BaseAgent(ABC):
         """
         return (
             f"You are {self._name}, a {self._role.value} agent in the "
-            f"Quant Nanggroe AI Trading Framework. "
+            f"Quant Nanggroe Algorithmics Trading Framework. "
             f"{self._description} "
             f"Always provide structured, data-driven analysis. "
             f"Include confidence levels in your assessments. "

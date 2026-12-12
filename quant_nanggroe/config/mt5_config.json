@@ -1,0 +1,14 @@
+{
+  "accounts": [
+    {
+      "login": "REDACTED",
+      "password": "${QNAI_MT5_PASSWORD}",
+      "server": "[REDACTED]",
+      "role": "primary"
+    }
+  ],
+  "enabled": true,
+  "timeout": 60000,
+  "retry_attempts": 3,
+  "retry_delay": 5
+}

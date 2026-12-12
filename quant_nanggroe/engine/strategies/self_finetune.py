@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 from quant_nanggroe.engine.strategies.strategy_evolver import (
     EvolveAttempt,
     EvolveConfig,
@@ -304,3 +305,41 @@ class SelfFineTuner:
                 self._history.append(FineTuneResult(**entry))
         except Exception:
             pass
+
+    def check_take_profit(self, entry_price: float, current_price: float, side: str = "LONG") -> bool:
+        """Check if take profit target is reached."""
+        if side == "LONG":
+            return current_price >= entry_price * (1 + self.take_profit_pct / 100)
+        return current_price <= entry_price * (1 - self.take_profit_pct / 100)
+
+    def check_stop_loss(self, entry_price: float, current_price: float, side: str = "LONG") -> bool:
+        """Check if stop loss is triggered."""
+        if side == "LONG":
+            return current_price <= entry_price * (1 - self.stop_loss_pct / 100)
+        return current_price >= entry_price * (1 + self.stop_loss_pct / 100)
+
+    def calculate_exit_price(self, entry_price: float, side: str = "LONG", 
+                              target: str = "take_profit") -> float:
+        """Calculate exit price based on strategy type."""
+        pct = self.take_profit_pct if target == "take_profit" else self.stop_loss_pct
+        if side == "LONG":
+            return entry_price * (1 + pct / 100) if target == "take_profit" else entry_price * (1 - pct / 100)
+        return entry_price * (1 - pct / 100) if target == "take_profit" else entry_price * (1 + pct / 100)
+
+    def trailing_stop_update(self, entry_price: float, current_price: float, 
+                              trailing_pct: float = 1.0) -> float:
+        """Update trailing stop price."""
+        if current_price > entry_price:
+            return current_price * (1 - trailing_pct / 100)
+        return entry_price * (1 - trailing_pct / 100)
+
+    def dynamic_position_exit(self, position: dict, market_volatility: float) -> str:
+        """Determine exit decision based on market conditions."""
+        if market_volatility > self.max_volatility:
+            return "EXIT_IMMEDIATE"
+        if position.get("pnl_pct", 0) > self.take_profit_pct:
+            return "EXIT_TAKE_PROFIT"
+        if position.get("pnl_pct", 0) < -self.stop_loss_pct:
+            return "EXIT_STOP_LOSS"
+        return "HOLD"
+

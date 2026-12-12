@@ -1,4 +1,4 @@
-"""Crypto Agent Tools for Quant Nanggroe AI Trading Framework.
+"""Crypto Agent Tools for Quant Nanggroe Algorithmics Trading Framework.
 
 PRODUCTION: Wired to real crypto data:
 - fetch_onchain: Uses DexIntelligenceEngine for real on-chain metrics

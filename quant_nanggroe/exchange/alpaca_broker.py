@@ -547,6 +547,63 @@ class AlpacaBroker(ExchangeInterface):
                 )
 
             # Submit order
+            #
+            # TRADING PERMISSION GATE.
+            #
+            # This module had NO permission gate at all: `place_order` built an
+            # Alpaca order request and submitted it directly. It was reachable
+            # via `ExchangeFactory.create('alpaca', ...)` (`factory.py:373-382`,
+            # `:515-539`), so a config selecting Alpaca gave a complete,
+            # ungated order path into a live account -- the exact thing the
+            # evidence gate exists to prevent.
+            #
+            # It was also INVISIBLE to the existing perimeter guard:
+            # `test_money_path_gating._files_with_order_send` only counts the
+            # literal ".order_send(", and Alpaca's API is `submit_order`. A file
+            # that opened positions through a different broker SDK was
+            # therefore neither gated nor classified.
+            #
+            # Mirrors `exchange/mt5_broker.py:539-544`: enforce before send,
+            # with `reduce_only` from the order metadata so a close is never
+            # refused. Refusing to reduce risk would trap open positions.
+            from quant_nanggroe.engine.risk.trading_permission import (
+                enforce_trading_permission,
+            )
+
+            # Kill switch first (mirrors connectors/mt5x_broker.py): a halted
+            # account must refuse here even though this broker otherwise only
+            # carried the permission gate. Unreadable state is not permission.
+            try:
+                from quant_nanggroe.engine.risk.kill_switch import (
+                    KillSwitch,
+                    configure_kill_switch_file,
+                )
+
+                configure_kill_switch_file()
+                _ks_ok = KillSwitch().can_trade()
+            except Exception as _ks_exc:  # noqa: BLE001 - fail closed
+                raise OrderError(
+                    f"KILL_SWITCH_UNREADABLE: {_ks_exc} — refusing the order",
+                    exchange="alpaca",
+                ) from _ks_exc
+            if not _ks_ok:
+                raise OrderError(
+                    "KILL_SWITCH_ACTIVE: refusing order on a halted account",
+                    exchange="alpaca",
+                )
+
+            # `order` does not exist yet at this point -- it is the result of
+            # the submit below. Reading it here raised UnboundLocalError on
+            # EVERY order, before the gate and before submit, so this gate
+            # had never once executed: it read as installed but could not
+            # fire. Alpaca's signature carries no metadata dict, so
+            # `strategy_name` is the only identity available.
+            enforce_trading_permission(
+                strategy_name,
+                risk_reducing=False,
+                symbol=symbol,
+            )
+
             result = self._trading_client.submit_order(alpaca_order)
             order = self._alpaca_order_to_order(
                 result,

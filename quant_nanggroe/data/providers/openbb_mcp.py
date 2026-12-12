@@ -1,4 +1,4 @@
-"""OpenBB MCP data provider for Quant Nanggroe AI.
+"""OpenBB MCP data provider for Quant Nanggroe Algorithmics.
 
 Provides market data via the OpenBB Hub REST API with optional
 OpenBB Python SDK acceleration. Per-request SDK→REST fallback.
@@ -283,17 +283,10 @@ class OpenBBMCPProviderAdapter(DataProvider):
         return results
 
     async def get_ticker(self, symbol: str) -> Ticker:
-        return Ticker(
-            symbol=symbol,
-            timestamp=datetime.utcnow(),
-            last_price=0.0,
-        )
+        raise NotImplementedError("OpenBB has no ticker — failover")
 
     async def get_orderbook(self, symbol: str, limit: int = 20) -> OrderBook:
-        return OrderBook(
-            symbol=symbol,
-            timestamp=datetime.utcnow(),
-        )
+        raise NotImplementedError("OpenBB has no orderbook — failover")
 
     async def health_check(self) -> bool:
         import asyncio

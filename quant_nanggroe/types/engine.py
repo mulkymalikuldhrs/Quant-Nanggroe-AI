@@ -1,4 +1,4 @@
-"""Engine-specific types for Quant Nanggroe AI.
+"""Engine-specific types for Quant Nanggroe Algorithmics.
 
 Defines domain types used by the engine layer: market regimes,
 pressure states, decision actions, and strategy lifecycle states.
@@ -118,7 +118,14 @@ class StrategyStatus(str, Enum):
     ACTIVE: Strategy is live and generating trades.
     HIBERNATING: Strategy paused due to excessive drawdown.
     KILLED: Strategy permanently disabled due to negative expectancy.
+    ARCHIVED: Terminal retirement. KILLED is a verdict about the CURRENT
+        parameters; ARCHIVED is the record that the strategy was tried, failed
+        to recover under tuning, and was retired. It is deliberately
+        absorbing: nothing promotes out of it. Without this state a killed
+        strategy and an archived one are indistinguishable, so "archive the
+        losers" has no representation and the retirement record is lost.
     """
     ACTIVE = "ACTIVE"
     HIBERNATING = "HIBERNATING"
     KILLED = "KILLED"
+    ARCHIVED = "ARCHIVED"

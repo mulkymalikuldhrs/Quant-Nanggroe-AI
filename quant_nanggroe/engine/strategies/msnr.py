@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class MSNRStrategy(Strategy):
     """Malaysian Support & Resistance — hybrid SMC + price action."""
+    required_indicators = ["close", "high", "low"]
 
     name = "msnr"
     description = "MSNR: Hybrid SMC + Price Action, storyline-driven"

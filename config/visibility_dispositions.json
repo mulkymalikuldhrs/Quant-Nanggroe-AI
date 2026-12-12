@@ -1,0 +1,12 @@
+{
+  "_comment": "Recorded dispositions for orphans the visibility audit cannot resolve statically. Each entry needs a reason; the audit reports these as EXPECTED_ORPHAN instead of an unexplained defect. Do not add a path here to silence a real wiring gap.",
+  "orphans": {
+    "quant_nanggroe/api/routes/e_feature_surface.py": "mounted dynamically by app.py via importlib (route table decided at boot), so no static importer exists",
+    "quant_nanggroe/api/routes/whatsapp.py": "HTTP surface intentionally removed; module kept for channels.py code import, and tests/test_api_boots.py asserts the router stays unmounted",
+    "dashboard/src/components/terminal/panels/QuantMusePanel.tsx": "placeholder panel with no signal endpoint; not imported by design until a strategy-signal API exists"
+  },
+  "log_categories": {
+    "backend/api/market/price": "redirect/trailing-slash traffic for the market price route; served by the mounted market router",
+    "backend/api/qna/status": "stale client path from an older dashboard build; the live route is /api/qna-status"
+  }
+}

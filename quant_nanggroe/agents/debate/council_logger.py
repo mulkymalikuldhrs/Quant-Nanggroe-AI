@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from quant_nanggroe.qna_config import PROJECT_ROOT
+
 logger = logging.getLogger(__name__)
 
 
@@ -47,7 +49,7 @@ class CouncilDecisionLogger:
         self._lock = threading.Lock()
         log_dir = log_dir or os.environ.get(
             "QNA_COUNCIL_LOG_DIR",
-            str(Path.cwd() / "data" / "council_logs"),
+            str(PROJECT_ROOT / "data" / "council_logs"),
         )
         self._log_path = Path(log_dir)
         self._log_path.mkdir(parents=True, exist_ok=True)

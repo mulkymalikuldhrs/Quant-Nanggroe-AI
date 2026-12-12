@@ -2,7 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import { ChevronUp, ChevronDown, ChevronsUpDown } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 interface Column<T> {
   key: string;
@@ -12,6 +12,11 @@ interface Column<T> {
   align?: "left" | "right" | "center";
   render: (row: T) => React.ReactNode;
   width?: string;
+  // F34: `sortable` without a value accessor cannot order anything — the only
+  // thing the table had was `render`, a ReactNode. Callers that want real
+  // sorting supply the underlying field here; absent it we sort on the
+  // key of the row object, which is the only other thing we can see.
+  sortValue?: (row: T) => string | number | boolean | null | undefined;
 }
 
 interface DataTableProps<T> {
@@ -46,6 +51,39 @@ export function DataTable<T>({
       setSortDir("asc");
     }
   };
+
+  // F34: handleSort used to set sortKey/sortDir and nothing else — rows came
+  // from a bare `data.map`, so the arrow moved while the order never changed.
+  // The sort indicator is only honest if the rows actually move, so derive
+  // them here. A stable comparator with nulls last, so an unmeasured value
+  // never sorts as 0 and masquerades as the smallest real reading.
+  const sorted = useMemo(() => {
+    if (sortKey == null) return data;
+    const dir = sortDir === "asc" ? 1 : -1;
+    const col = columns.find((c) => c.key === sortKey);
+    if (!col) return data;
+    const read = (row: T) =>
+      col.sortValue
+        ? col.sortValue(row)
+        : (row as Record<string, unknown>)[col.key] as string | number | boolean | null | undefined;
+    return data
+      .map((row, i) => ({ row, i }))
+      .sort((a, b) => {
+        const av = read(a.row);
+        const bv = read(b.row);
+        const aNull = av == null;
+        const bNull = bv == null;
+        if (aNull && bNull) return a.i - b.i;
+        if (aNull) return 1;
+        if (bNull) return -1;
+        let cmp: number;
+        if (typeof av === "number" && typeof bv === "number") cmp = av - bv;
+        else if (typeof av === "boolean" && typeof bv === "boolean") cmp = Number(av) - Number(bv);
+        else cmp = String(av).localeCompare(String(bv), undefined, { numeric: true });
+        return cmp !== 0 ? cmp * dir : a.i - b.i;
+      })
+      .map((x) => x.row);
+  }, [data, columns, sortKey, sortDir]);
 
   if (loading) {
     return (
@@ -109,7 +147,7 @@ export function DataTable<T>({
           </tr>
         </thead>
         <tbody>
-          {data.map((row, rowIdx) => (
+          {sorted.map((row, rowIdx) => (
             <tr
               key={keyExtractor ? keyExtractor(row) : `row-${rowIdx}`}
               className={cn(

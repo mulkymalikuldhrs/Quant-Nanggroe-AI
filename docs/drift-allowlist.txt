@@ -1,0 +1,230 @@
+# Drift allowlist — paths legitimately missing from the working tree
+# Format: target  # reason
+
+# Lost with D: volume (per UNIFIED_MASTER_PLAN.md §34.8)
+plan/reports/EXTERNAL_REPO_EXTRACTION_WAVE1.md  # lost with D: volume
+plan/reports/EXTERNAL_REPO_EXTRACTION_WAVE2.md  # lost with D: volume
+plan/reports/EXTERNAL_REPO_EXTRACTION_WAVE3.md  # lost with D: volume
+plan/reports/EXTRACTION_SUMMARY.md  # lost with D: volume
+plan/opencode/reports/AUD-QNA-1026.log  # lost with D: volume
+plan/opencode/reports/AUD-QNA-1026b.log  # lost with D: volume
+plan/opencode/reports/DOC-TRUTH-SYNC.log  # lost with D: volume
+plan/opencode/reports/EVIDENCE-GATE-AUDIT.log  # lost with D: volume
+plan/opencode/reports/MULTIPAIR-AUDIT.log  # lost with D: volume
+plan/opencode/reports/QNA-LIVE-TRADE.log  # lost with D: volume
+plan/opencode/reports/T1.1.log  # lost with D: volume
+ARCHITECTURE.md  # lost with D: volume (no copy in plan/archive per §34.8.3)
+
+# Archived in plan/archive/ (historical CHANGELOG entries - do not rewrite history)
+PLAN_TODO.md  # archived in plan/archive/
+plan/opencode/ORCHESTRATION_QNA_AUTONOMOUS.md  # archived in plan/archive/opencode-2026-11/
+plan/MASTER_PLAN.md  # archived in plan/archive/
+plan/EXECUTION_PLAN.md  # archived in plan/archive/
+plan/SINGLE_MASTER_PLAN.md  # archived in plan/archive/
+docs/NATIVE_GUI_PLAN.md  # archived in plan/archive/
+
+# Deleted files (macro_regime.py was deleted in 2026-11-13 wave)
+quant_nanggroe/engine/regime/macro_regime.py  # deleted in 2026-11-13 safety wave
+
+# Files that never existed / non-path tokens
+1/420  # test result ratio, not a path
+1/388  # test result ratio, not a path
+exit_price/pnl/outcome/close_time  # column names, not a path
+try/except  # code pattern, not a path
+../..  # docs-relative parent reference in CHANGELOG, not a repo path
+--radius-xs/full  # design-token list in DESIGN_TOKENS.md, not a path
+symbol/side/entry/open_time  # column names, not a path
+github.com/erkamyaman/rust-anything  # URL, not a local path
+origin/master  # git ref, not a path
+.tmp-gate-blindspot-file-14748/ungated_entrypoint.py  # temp blindspot file, not tracked
+
+# Missing runtime/generated files
+momentum_wf_v2.json  # evidence file, not in repo
+DATA_DIR/qna_live.db  # runtime DB path
+_openapi_live.json  # generated, deleted from working tree (still in git HEAD)
+
+# Config file (sample exists, actual is local)
+config/risk_config.json  # local config, sample at config/risk_config.json.sample
+
+# Scripts that don't exist in repo
+scripts/test_pattern_recorder.py  # never existed
+scripts/test_visualization.py  # never existed
+scripts/promote_strategy.py  # referenced but doesn't exist in repo (external tool)
+
+# Files lost/deleted from docs/
+docs/E_DRIVE_AUDIT_SUMMARY.md  # never migrated from D:
+2026-W48.md  # weekly runbook, not created
+usd-news-alert-cron-skill.md  # never in repo
+doc_final.md  # never in repo
+s1.txt  # never in repo
+s7.txt  # never in repo
+usdnews_stamp.json  # never in repo
+requirements.txt  # not used (uv.lock / pyproject.toml)
+Cargo.toml  # not used (Python project)
+
+# SOUL.md and ADVISOR.md - never found in any archive
+SOUL.md  # never archived, no copy found
+ADVISOR.md  # never archived, no copy found
+
+# Archived paths with different locations than referenced
+plan/archive/dashboard-2026-11/README.md  # does not exist (only AGENTS.md)
+docs/archive/CONFIG.md  # actually at docs/archive/retracted-tier5/CONFIG.md
+docs/archive/DEPLOY.md  # actually at docs/archive/retracted-tier5/DEPLOY.md
+docs/archive/QUICKSTART.md  # actually at docs/archive/retracted-tier5/QUICKSTART.md
+
+# File:line claims - historical references
+STATE.md:97  # historical CHANGELOG reference, file archived
+STATE.md  # archived in docs/archive/STATE.md (historical reference)
+agent.py  # line out of range (file has 90 lines)
+docs/STATUS_INDEX.md  # historical reference, actual at STATUS_INDEX.md (root)
+docs/probilitas_trading_summary.md  # never existed
+AGENTS.md  # line out of range (file has 120 lines)
+plan/opencode/reports/ORCH-WAVE1-RESEARCH.md  # file archived to plan/archive/opencode-2026-11/
+
+# Historical/audit notices that cite a file at its pre-move location, or a
+# deleted file, inside a sentence that says it moved or was deleted. Rewriting
+# these would falsify history; the claim is the move, not a live path.
+CAPITAL_VERDICT_2026-11-12.md  # now at docs/archive/CAPITAL_VERDICT_2026-11-12.md
+QNA_INTEGRATION_MASTER_PROMPT.md  # now at docs/archive/QNA_INTEGRATION_MASTER_PROMPT.md
+SUBAGENT_PROMPTS.md  # now at docs/archive/SUBAGENT_PROMPTS.md
+PLAN_BACKLOG.md  # now at docs/archive/archive/PLAN_BACKLOG.md
+QUANT_BLOCKED_FEASIBILITY_2026-11-26.md  # lost with D: volume, report not recovered
+W5-verification.md  # lost with D: volume, never in backup
+test_kill_switch_api.py  # deleted test, historical CHANGELOG entry
+test_kill_switch_basis.py  # deleted test, historical CHANGELOG entry
+test_wf_validation.py  # deleted test, historical CHANGELOG entry
+scripts/self_eval.py  # never existed; STATUS_INDEX records the false acceptance name
+tests/test_store_paths.py  # absent; STATUS_INDEX records the acceptance substitution
+scripts/plan_context_check.py  # absent; STATUS_INDEX records the acceptance substitution
+quant_nanggroe/engine/strategies/fibonacci_fan.py  # deleted in strategy consolidation
+quant_nanggroe/engine/strategies/fibonacci_retracement.py  # deleted in strategy consolidation
+
+# Non-path code spans the extractor treats as paths (log scopes, route paths,
+# git refs, placeholder output names, example leaked files).
+ui/page  # log scope              (docs/LOGGING.md)
+ui/button  # log scope            (docs/LOGGING.md)
+ui/error  # log scope             (docs/LOGGING.md)
+ui/request  # log scope           (docs/LOGGING.md)
+backend/api/accounts/positions  # HTTP route, not a file
+name/count/description  # field list, not a path (CHANGELOG)
+text-white/20  # Tailwind utility class, not a path (CHANGELOG)
+None/None  # null render token, not a path (STATUS_INDEX)
+inactive/none  # status tuple, not a path (ADVISOR)
+origin/reconstruct_rust  # git ref, not a path
+bin/python  # POSIX venv layout; Windows checkout uses Scripts/python.exe
+.venv/bin/python  # POSIX CI runner path; host checkout is Windows
+./gitleaks.exe  # local untracked scanner binary, not repo source
+dashboard/.next  # generated Next.js build output
+paper_state/state.json  # runtime state file, generated
+secrets.json  # example leaked filename in a security runbook, not a repo file
+.audit_all_remaining.txt  # local scratch file, not tracked
+.hermes/desktop-attachments/credentials.md.txt  # example exfiltration path, not repo source
+
+# Generated monthly audit outputs referenced as runbook destinations.
+audit/orphans.md  # produced by the orphan scan runbook
+audit/deps-monthly.md  # produced monthly
+audit/journal-monthly.md  # produced monthly
+audit/security-monthly.md  # produced monthly
+audit/kill-switch-drill-YYYY-MM.md  # template output name
+audit/deploy-readiness-YYYY-MM.md  # template output name
+audit/plan-hygiene-YYYY-MM.md  # template output name
+audit/adr-review-YYYY-MM.md  # template output name
+audit/gitleaks_report.json  # generated scanner output
+
+# Audit reports quoting bare module names or files that never lived at the
+# root; the extractor resolves the bare name to an unrelated legacy shim.
+risk/constants  # means quant_nanggroe/engine/risk/constants.py
+risk/manager  # means quant_nanggroe/engine/risk/manager.py
+risk/kill_switch  # means quant_nanggroe/engine/risk/kill_switch.py
+risk/exit_manager  # means quant_nanggroe/engine/risk/exit_manager.py
+engine.py  # bare name in a historical audit; legacy shim has different line count
+portfolio.py  # bare audit name, not the canonical module
+drawdown.py  # bare audit name, not the canonical module
+api/routes/__init__  # module name, not a path
+config.yaml  # historical config filename, removed
+graph.html  # generated graph artifact, not tracked
+audit/orphans.md  # (duplicate target already listed above)
+external/mue_x/genes/qna_strategies  # external repository, not vendored here
+quant_nanggroe/external/mue_x/genes/qna_strategies  # external repository, not vendored here
+deploy/platform/netlify.toml  # deployment target never added to this repo
+firebase/functions  # deployment target never added to this repo
+strategy_inventory_raw.txt  # local audit scratch, never tracked
+qna_strategy_files.txt  # local audit scratch, never tracked
+qna-strategy-research-synthesis.md  # external Obsidian note, not repo content
+strategy-fundamental-liquidity-anomalies-gaps.md  # external Obsidian note
+macro-signal-correlation-matrix.md  # external Obsidian note
+Obsidian/DhaherLabs/_reports/QNA_E_REPO_FEATURE_MATRIX.md  # external Obsidian path
+test_kill_switch_api.py  # (duplicate target already listed above)
+fibonacci_fan.py  # bare name of the deleted strategy module
+fibonacci_retracement.py  # bare name of the deleted strategy module
+plan/agent_prompts/OMP_MASTER_PROMPT.md  # archived/removed prompt, historical CHANGELOG
+plan/agent_prompts/OPENCODE_IMPLEMENTER_PROMPT.md  # archived/removed prompt, historical CHANGELOG
+pre_send_gates.py  # deleted dead-code module, cited by its removal notice
+quant_nanggroe/engine/execution/pre_send_gates.py  # deleted dead-code module, cited by its removal notice
+tests/test_wave_e2_pre_send_gates.py  # deleted test for the deleted module
+engine/execution/pre_send_gates.py  # deleted module, GAPS entry is the removal notice
+quant_nanggroe/data/gate_status.json  # old wrong GATE_FILE path, cited as the bug that was fixed
+manager.py  # line out of range (file has 572 lines)
+_canonical.py  # file doesn't exist
+_temp.py  # file doesn't exist
+autonomous.py  # line out of range (file has 448 lines)
+scripts/test_visualization.py  # file doesn't exist
+
+# Historical references in AUTHORITY.md (2026-10-05 measurement, paths were valid then)
+ORCHESTRATION.md  # historical reference in AUTHORITY.md tier list
+CONTROL_PANEL.md  # historical reference in AUTHORITY.md tier list
+ENSEMBLE_WALK_FORWARD.md  # historical reference in AUTHORITY.md tier list
+FORENSIC_AUDIT_2026-09-28.md  # historical reference in AUTHORITY.md tier list
+MD_DOCUMENTATION_MANIFEST.md  # historical reference in AUTHORITY.md tier list
+RISK_CONSTANTS_VERIFIED.md  # historical reference in AUTHORITY.md tier list
+CONTRIBUTING.md  # historical reference in AUTHORITY.md tier list
+plan/archive/docs-audits-2026/ADVISOR.md  # historical reference - file not found
+
+# Historical references in STATUS_INDEX.md (2026-10-05 measurement)
+dashboard/AGENTS.md  # historical reference in STATUS_INDEX.md
+dashboard/README.md  # historical reference in STATUS_INDEX.md
+docs/PNL_TRUTH.md  # historical reference in STATUS_INDEX.md
+docs/JOURNAL_EXPECTANCY.md  # historical reference in STATUS_INDEX.md
+docs/INDEX.md  # historical reference in STATUS_INDEX.md
+loop-budget.md  # historical reference in STATUS_INDEX.md
+loop-constraints.md  # historical reference in STATUS_INDEX.md
+loop-run-log.md  # historical reference in STATUS_INDEX.md
+
+# Additional missing files
+INTEGRATION_SYNTHESIS.md  # never existed
+docs/INTEGRATION_SYNTHESIS.md  # never existed
+CLEANUP_PLAN.md  # archived in plan/archive/
+RENCANA_BARU.md  # archived in plan/archive/
+
+# GAPS.md ellipsis references (shorthand in table)
+...WAVE2.md  # shorthand for EXTERNAL_REPO_EXTRACTION_WAVE2.md
+...WAVE3.md  # shorthand for EXTERNAL_REPO_EXTRACTION_WAVE3.md
+EXTRACTION_SUMMARY.md  # relative path in GAPS.md table
+AUD-QNA-1026b.log  # relative path in GAPS.md table
+DOC-TRUTH-SYNC.log  # relative path in GAPS.md table
+EVIDENCE-GATE-AUDIT.log  # relative path in GAPS.md table
+MULTIPAIR-AUDIT.log  # relative path in GAPS.md table
+QNA-LIVE-TRADE.log  # relative path in GAPS.md table
+T1.1.log  # relative path in GAPS.md table
+
+# STATUS_INDEX.md references to archived files
+docs/archive/retracted-tier5/AUDIT_REPORT.md  # actually at docs/archive/AUDIT_REPORT.md
+ADR.md  # archived in docs/archive/ADR.md
+# Runtime SQLite databases and their sidecars. `*.db` is gitignored, so these
+# exist only on a machine that has run the engine; a fresh clone never has them
+# and must not fail the gate for it. Same class as DATA_DIR/qna_live.db above.
+quant_nanggroe/data/qna_trade_journal.db  # runtime journal DB, gitignored by *.db
+qna_trade_journal.db  # bare-name citation of the same runtime DB
+strategy_eval.db  # runtime strategy-eval DB, gitignored by *.db
+quant_nanggroe/data/lessons.json  # runtime lessons store, gitignored
+
+# Git's own metadata, cited by docs that explain the gate's own scan scope.
+.git/info/exclude  # git metadata, not a repo file
+.git/objects  # git metadata, not a repo file
+
+# Historical paths retained in registers after the 2026-12-11 strategy move
+quant_nanggroe/strategies/_trend_follow_impl.py  # moved to engine/strategies/trend_follow.py
+quant_nanggroe/strategies/_tsmom_impl.py  # moved to engine/strategies/tsmom.py
+quant_nanggroe/strategies/_xgboost_alpha_impl.py  # moved to engine/strategies/xgboost_alpha.py
+quant_nanggroe/strategies/_pairs_trade_impl.py  # moved to engine/strategies/pairs_trade.py
+credentials.json  # intentionally absent; backup excludes it and it is never stored in the repo

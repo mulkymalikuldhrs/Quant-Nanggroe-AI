@@ -2,25 +2,35 @@
 """QNA Autonomous Live Cycle v2 — strategy-engine driven, fail-closed.
 
 no_agent cron script. ONE full cycle:
-  1. build_execution_manager(allow_live=True)  -> wires MT5 live + risk
+  1. require an explicit operator live choice, then verify live mode via
+     LiveModeGuard (kill switch not engaged, MT5 connected + authenticated,
+     sanctioned account) and build_execution_manager
   2. manage trailing stops on open positions (dynamic protection)
   3. for each symbol: build OHLCV from MT5, run the registered strategy
      ENSEMBLE (wyckoff/smc/dhaher_system/kronos/tradebobby_smc),
      majority-vote BUY/SELL, compute ATR SL/TP, guard against double
-     positions + exposure cap, risk-check, submit via execution manager.
+     positions + exposure cap, risk-check, submit via the ExecutionManager.
   4. report result
 
 This replaces the v1 hardcoded mean-reversion bias. The 130+ strategy
-arsenal in quant_nanggroe.engine.strategy.strategies/ is now LIVE via
+arsenal in quant_nanggroe.engine.strategies/ is now LIVE via
 StrategyRegistry — the fund actually thinks, not gambles on one heuristic.
 
-Fail-closed: MT5 unavailable -> PAPER ONLY, reports degraded. Never
-silent-trades. Guarded by RiskManager (constitutional daily/weekly veto).
+Fail-closed, and it fails closed on its OWN choices as much as on the market's:
+  - This script never enables live trading. It used to `setdefault(...,"1")`
+    both live flags, i.e. it elected itself into real capital whenever the
+    operator had configured nothing. An unset flag now means "not permitted".
+  - Orders go through ExecutionManager.execute_order, which enforces the
+    kill switch. Reaching into `em._brokers[primary]` directly skipped it.
+  - MT5 unavailable -> PAPER ONLY, reports degraded. Never silent-trades.
 
-Env (set by cron wrapper or system):
-  QNA_LIVE_TRADING=1     enable live MT5 in build_execution_manager
-  QNA_MT5_LIVE=1         engine_production_bridge uses MT5 path
-  VALETAX_PASSWORD        MT5 password (from mt5_accounts.yaml ${...})
+Guarded by LiveModeGuard, the KillSwitch (via execute_order), and RiskManager
+(constitutional daily/weekly veto).
+
+Env (set by cron wrapper or system — this script sets neither):
+  QNA_LIVE_TRADING=1     operator consent to run this cycle live
+  QNA_MT5_LIVE=1         equivalent consent, as consumed by engine_production_bridge
+  VALETAX_PASSWORD       MT5 password (from mt5_accounts.yaml ${...})
 """
 from __future__ import annotations
 
@@ -29,12 +39,18 @@ import logging
 import os
 import sys
 import time
+from pathlib import Path
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("qna.cycle")
 
 # ── Config ────────────────────────────────────────────────────────────────
-QNA_DIR = r"D:\repositories\Quant-Nanggroe-AI-worktree"
+#: Repo root, anchored to this file's own location: <repo>/scripts/<this file>
+#: -> parents[1] is <repo>. A hardcoded D:\... literal named a DIFFERENT
+#: directory (a near-empty decoy tree), so this script resolved its imports
+#: against a repo it was not part of. Same parents[N] convention as
+#: engine/risk/trading_permission.py:77 and kill_switch.py:116.
+QNA_DIR = str(Path(__file__).resolve().parents[1])
 SYMBOLS = ["EURUSD", "GBPUSD", "USDJPY", "USDCAD", "AUDUSD"]
 RISK_PCT = 0.01          # 1% account balance per trade
 SL_ATR_MULT = 1.5
@@ -43,7 +59,14 @@ MAX_OPEN_POSITIONS = 3   # exposure cap across all symbols
 ACTIVE_STRATEGIES = ["wyckoff", "smc", "dhaher_system", "kronos", "tradebobby_smc",
                       "mean_rev", "msnr", "ict", "unified_retail"]
 
-VENV_PYTHON = r"C:\Users\Hi\AppData\Local\hermes\hermes-agent\venv\Scripts\python.exe"
+#: Hermes venv interpreter, supplied by the operator. Hermes lives outside this
+#: repo, so there is no portable default to derive.
+VENV_PYTHON = os.environ.get("QNA_HERMES_PYTHON", "").strip()
+if not VENV_PYTHON:
+    log.warning(
+        "QNA_HERMES_PYTHON is not set; Hermes-backed steps are skipped. "
+        "Set it to the Hermes venv python executable to enable them."
+    )
 
 # Demo Valetax account (no real funds). Hardcode fallback so the autonomous
 # cron never silently falls back to paper due to a missing env var.
@@ -83,15 +106,35 @@ def build_ohlcv(broker, symbol: str, tf=None, count=300):
     return df
 
 
-def manage_trailing(mt5, trailing) -> int:
+async def manage_trailing(mt5, trailing, applier=None, strategy: str | None = None) -> int:
     """Periodic trailing-stop management for open positions.
 
     Called each cycle (cron 30m). Reads live MT5 positions via bare mt5
-    (read-only, safe — proven stable across runs), updates the trailing
-    manager, and modifies the broker SL when the trail tightens.
+    (read-only, safe — proven stable across runs) and updates the trailing
+    manager.
+
+    The SL write goes through `TrailingStopApplier` (`applier`), never a raw
+    `order_send`. The body used to send TRADE_ACTION_SLTP directly behind a
+    `0 < new_sl != p.sl` test, which had no kill switch, no trading
+    permission, no side check, no stops-level distance check, and compared
+    against the raw `p.sl` — where MT5's 0.0 "no stop" sentinel is neither a
+    stop nor a value to trail from. Two ungated writers to the broker is the
+    defect this file used to contribute; there is now exactly one, and it is
+    gated.
+
+    The close on a triggered trail goes through the sanctioned order gateway
+    as a risk-reducing send: the kill switch may only forbid it at LEVEL_3
+    (where holding is itself forbidden), and an exit is never blocked by the
+    opening-edge or size gates.
     """
+    from quant_nanggroe.engine.execution.order_gateway import (
+        OrderGatewayRefused,
+        send_order_request,
+    )
+
     modified = 0
     positions = mt5.positions_get() or []
+    sl_requests: list[dict] = []
     for p in positions:
         sym = p.symbol
         tick = mt5.symbol_info_tick(sym)
@@ -99,28 +142,54 @@ def manage_trailing(mt5, trailing) -> int:
             continue
         price = tick.bid if p.type == mt5.ORDER_TYPE_BUY else tick.ask
         if sym not in trailing._positions:
-            trailing.add_position(sym, p.price_open)
+            trailing.add_position(sym, p.price_open, side="BUY" if p.type == mt5.ORDER_TYPE_BUY else "SELL")
         triggered = trailing.update(sym, price)
         if triggered:
             close_type = mt5.ORDER_TYPE_SELL if p.type == mt5.ORDER_TYPE_BUY else mt5.ORDER_TYPE_BUY
-            cr = mt5.order_send({
-                "action": mt5.TRADE_ACTION_DEAL, "symbol": sym, "volume": p.volume,
-                "type": close_type, "position": p.ticket, "price": price,
-                "deviation": 20, "magic": 888888, "type_filling": mt5.ORDER_FILLING_FOK,
-                "type_time": mt5.ORDER_TIME_GTC,
-            })
+            try:
+                cr = send_order_request(
+                    mt5,
+                    {
+                        "action": mt5.TRADE_ACTION_DEAL, "symbol": sym, "volume": p.volume,
+                        "type": close_type, "position": p.ticket, "price": price,
+                        "deviation": 20, "magic": 888888, "type_filling": mt5.ORDER_FILLING_FOK,
+                        "type_time": mt5.ORDER_TIME_GTC,
+                    },
+                    strategy=strategy,
+                    risk_reducing=True,
+                )
+            except OrderGatewayRefused as exc:
+                log.error("TRAILING CLOSE REFUSED %s ticket=%s: %s", sym, p.ticket, exc)
+                continue
             log.info("TRAILING CLOSE %s ticket=%s retcode=%s", sym, p.ticket, cr.retcode)
             modified += 1
         else:
-            new_sl = trailing.get_stop_price(sym)
-            if new_sl and 0 < new_sl != p.sl:
-                cr = mt5.order_send({
-                    "action": mt5.TRADE_ACTION_SLTP, "symbol": sym, "position": p.ticket,
-                    "sl": new_sl, "tp": p.tp, "deviation": 20, "magic": 888888,
-                })
-                if cr.retcode == mt5.TRADE_RETCODE_DONE:
-                    log.info("TRAILING SL %s ticket=%s sl=%.5f", sym, p.ticket, new_sl)
-                    modified += 1
+            sl_requests.append({
+                "ticket": int(p.ticket), "symbol": sym,
+                "side": "BUY" if p.type == mt5.ORDER_TYPE_BUY else "SELL",
+                "current_price": float(price), "broker_stop": float(p.sl or 0.0),
+                "tp": float(p.tp or 0.0) or None,
+                "stop": trailing.get_stop_price(sym),
+            })
+
+    # The stop write happens in ONE place, behind the applier's gates. No raw
+    # order_send for SL remains in this file.
+    if sl_requests:
+        if applier is None:
+            log.warning("Trailing stops not applied: no gated applier wired")
+            return modified
+        decisions = await applier.apply_stops(
+            trailing,
+            sl_requests,
+            strategy=strategy,
+            prices={r["symbol"]: r["current_price"] for r in sl_requests},
+        )
+        for d in decisions:
+            log.info(
+                "TRAILING SL %s ticket=%s stop=%s (%s)",
+                d.symbol, d.ticket, d.new_stop, d.reason,
+            )
+        modified += sum(1 for d in decisions if d.sent)
     return modified
 
 
@@ -171,10 +240,27 @@ def ensemble_signal(registry, df, symbol: str):
 
 def run_cycle() -> int:
     sys.path.insert(0, QNA_DIR)
-    os.environ.setdefault("QNA_LIVE_TRADING", "1")
-    os.environ.setdefault("QNA_MT5_LIVE", "1")
+    # Live trading is NEVER self-selected. This script used to
+    # `setdefault("QNA_LIVE_TRADING", "1")`, i.e. "if the operator never said
+    # otherwise, assume live" — a maintenance/cycle script quietly electing
+    # itself into moving real capital on a machine where the operator had
+    # configured nothing. Absence of a choice is now absence of permission.
+    # A live cycle requires the operator to ask for it explicitly, and even
+    # then live_mode_guard (the repo's fail-closed gate) has the final word
+    # before any order is built.
+    _live_requested = (
+        os.environ.get("QNA_LIVE_TRADING") == "1"
+        or os.environ.get("QNA_MT5_LIVE") == "1"
+    )
+    if not _live_requested:
+        log.error(
+            "REFUSING TO TRADE: no explicit operator live choice. "
+            "Set QNA_LIVE_TRADING=1 (or QNA_MT5_LIVE=1) to run this cycle live. "
+            "This script will not enable live trading on its own."
+        )
+        return 1  # fail-closed: no permission means no cycle, not a paper cycle
     # Demo account: ensure password available for mt5_accounts.yaml ${...}
-    if not os.environ.get("MT5_PASSWORD"): logger.warning("MT5_PASSWORD not set!")
+    if not os.environ.get("MT5_PASSWORD"): log.warning("MT5_PASSWORD not set!")
 
     from quant_nanggroe.engine.execution.base import Order, OrderSide, OrderType
     from quant_nanggroe.engine.execution.builder import build_execution_manager
@@ -186,7 +272,7 @@ def run_cycle() -> int:
     import MetaTrader5 as mt5  # noqa: F811 — already imported at module top
 
     t0 = time.time()
-    em = build_execution_manager(allow_live=(os.environ.get("QNA_LIVE_TRADING") == "1"))
+    em = build_execution_manager(allow_live=_live_requested)
     brokers = list(em._brokers.keys())
     primary = em._primary_broker
     log.info("ExecutionManager built in %.1fs brokers=%s primary=%s", time.time() - t0, brokers, primary)
@@ -198,15 +284,42 @@ def run_cycle() -> int:
     except Exception as e:
         log.warning("PnL sync failed: %s", e)
 
-    if primary != "mt5":
+    if not (primary and primary.startswith("mt5")):
         log.warning("MT5 not live (paper fallback). Trading PAPER ONLY — no market impact.")
         return 1  # degraded, not crash
+
+    # Constitutional live-mode gate. An operator setting the env var is a
+    # REQUEST, not a verification: it says nothing about whether MT5 is even
+    # connected, authenticated, or pointed at the sanctioned account. This is
+    # the repo's existing fail-closed gate (kill switch not engaged, MT5
+    # connected + authenticated, login 372044706, server ValetaxIntl-Live2),
+    # used the same way qna.py:508-526 uses it. Unverifiable means blocked.
+    from quant_nanggroe.engine.risk.kill_switch import KillSwitch
+    from quant_nanggroe.engine.risk.live_mode_guard import get_live_mode_guard
+
+    live_status = get_live_mode_guard(KillSwitch()).verify(force_refresh=True)
+    if not live_status.allowed:
+        log.error("LIVE MODE BLOCKED: %s — no orders will be built", live_status.reason)
+        return 1
 
 
     trailing = TrailingStopManager()
     broker = em._brokers[primary]  # MT5ExecutionBroker adapter (owns live MT5 session)
-    # 1) manage trailing on existing positions first (bare mt5, read-only safe)
-    n_trail = manage_trailing(mt5, trailing)
+
+    # The SL write goes through TrailingStopApplier, gated on the kill switch
+    # and trading permission. Passing the applier is mandatory: with `None`
+    # the script performs NO stop writes at all rather than falling back to a
+    # raw order_send, so there is exactly one gated writer to the broker.
+    from quant_nanggroe.engine.risk.trading_permission import _default_path
+    from quant_nanggroe.engine.risk.trailing_stop_broker import TrailingStopApplier
+
+    trailing_applier = TrailingStopApplier(
+        broker,
+        kill_switch=getattr(em, "_kill_switch", None),
+        # Explicit path, not `load_permission`'s implicit default.
+        permission_path=_default_path(),
+    )
+    n_trail = asyncio.run(manage_trailing(mt5, trailing, trailing_applier, strategy=None))
     if n_trail:
         log.info("Trailing actions: %d", n_trail)
 
@@ -272,6 +385,9 @@ def run_cycle() -> int:
 
             # Risk gate — constitutional veto (realized PnL fed from broker).
             # A-CALLSITES: winning strategy name feeds perStrategy overrides.
+            # `strategy` also rides on the order metadata below, so the SAME
+            # attribution reaches the permission gate at order_send. Without it
+            # the connector saw None and the denial named no strategy at all.
             verdict = em._risk_manager.check_trade(
                 symbol=symbol, direction=side,
                 lot_size=lot, entry=entry, stop_loss=sl,
@@ -291,13 +407,37 @@ def run_cycle() -> int:
                 price=entry,
                 stop_loss=sl,
                 take_profit=tp,
+                metadata={"strategy": strat_name, "strategy_name": strat_name},
             )
-            res = asyncio.run(em._brokers[primary].submit_order(order))
-            log.info("%s %s %.2f lot=%.2f SL=%.5f TP=%.5f -> %s | %s",
-                     side, symbol, entry, lot, sl, tp, res.status, reason)
-            if res.status.value == "FILLED":
-                trailing.add_position(symbol, entry)
-                executed += 1
+            # ROUTE THROUGH THE EXECUTION MANAGER, NOT THE BROKER DIRECTLY.
+            #
+            # This used to be `em._brokers[primary].submit_order(order)`: it
+            # reached into the manager's private broker dict and called the
+            # adapter itself, which SKIPS the entire guard pipeline — the kill
+            # switch above all. An engaged kill switch (level 1+) was reported
+            # as "kill switch active" in the API while this script's orders
+            # sailed straight to the broker. The comment nearby claimed the
+            # script "follows the correct pattern" because it called
+            # check_trade; check_trade is one gate, not the kill switch.
+            #
+            # `execute_order` additionally enforces the guard pipeline, the
+            # broker-truth one-position-per-symbol mandate, and a fill-status
+            # gate that refuses to build a Fill from a non-FILLED order. It
+            # returns None for every refusal (kill switch, veto, deny) and a
+            # Fill only on a real fill, so the order's economics — symbol,
+            # side, lot, SL, TP — are unchanged; only the paths that could
+            # reach MT5 without approval are gone.
+            fill = asyncio.run(em.execute_order(order))
+            if fill is None:
+                # The manager refused and recorded why. Never retry here: an
+                # ambiguous submission must be settled by broker
+                # reconciliation, not by a second live ticket.
+                log.warning("%s %s not executed — blocked or unfilled (see execution audit)", side, symbol)
+                continue
+            log.info("%s %s %.2f lot=%.2f SL=%.5f TP=%.5f -> FILLED @ %.5f | %s",
+                     side, symbol, entry, lot, sl, tp, fill.price, reason)
+            trailing.add_position(symbol, fill.price or entry)
+            executed += 1
         except Exception as e:
             log.error("%s cycle error: %s", symbol, e)
 

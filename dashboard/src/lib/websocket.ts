@@ -26,13 +26,52 @@ export interface CandleCloseEvent {
   timestamp: string;
 }
 
+/** A live price ticker for one symbol. ws.py:222-226. */
+export interface WSTicker {
+  price: number;
+  /** ws.py:222-226 sends `change_24h` only for a symbol it has a prior close
+   *  for. Declared `number` here while the wire can send `null` — which made
+   *  `null >= 0` type-check as a green gain and then threw on `.toFixed()`.
+   *  Consumers must narrow with `isMeasured` before comparing or formatting. */
+  change_24h: number | null;
+  /** ws.py:225 sends `volume`; the ticker interface below used to omit it
+   *  entirely while every consumer read it. */
+  volume?: number;
+}
+
+/** ws.py:234-263 `_get_regime`. `available` is fail-closed bookkeeping: it is
+ *  false when neither market_engine nor risk_mgr answered, and the server then
+ *  still sends `market: "neutral"`. A consumer that renders `market` without
+ *  reading `available` turns an unmeasured regime into a measured neutral one. */
+export interface WSRegime {
+  market: string;
+  regime_score: number;
+  available: boolean;
+}
+
+/** ws.py:311-348 `_get_risk`. There is no `var_95` here — the server sends
+ *  `kill_switch_active`, `daily_pnl` and `drawdown` only. */
+export interface WSRisk {
+  kill_switch_active: boolean;
+  daily_pnl: number;
+  drawdown: number;
+}
+
+/** ws.py:354-381 `_get_portfolio`. `position_count` is a number (the server
+ *  calls `len()`); it is not a list, and the WS payload carries no cash split. */
+export interface WSPortfolio {
+  total_value: number;
+  position_count: number;
+  unrealized_pnl: number;
+}
+
 export interface WSMessage {
   type?: string;
   timestamp?: string;
-  price?: Record<string, { price: number; change_24h: number }>;
-  regime?: { market: string; confidence: number };
-  risk?: { var_95: number; drawdown: number; kill_switch: boolean };
-  portfolio?: { total_value: number; daily_pnl: number; positions: number };
+  price?: Record<string, WSTicker>;
+  regime?: WSRegime;
+  risk?: WSRisk;
+  portfolio?: WSPortfolio;
   data?: CandleCloseEvent;
   [key: string]: unknown;
 }
@@ -67,7 +106,7 @@ export function getWsBaseUrl(): string {
   return (
     process.env.NEXT_PUBLIC_WS_URL ||
     (typeof window !== "undefined"
-      ? `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.hostname}:8000/api/ws/stream`
+      ? `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/api/ws/stream`
       : "ws://localhost:8000/api/ws/stream")
   );
 }
@@ -81,6 +120,16 @@ let wsTokenCache: WsToken | null = null;
 
 export function invalidateWsToken(): void {
   wsTokenCache = null;
+}
+
+function stripWsToken(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.searchParams.delete("token");
+    return parsed.toString();
+  } catch {
+    return url;
+  }
 }
 
 async function fetchWsToken(): Promise<WsToken> {
@@ -135,11 +184,19 @@ export function useWebSocket(
   // Track subscriptions for state recovery on reconnect
   const subscribedChannels = useRef<{ channels: WSChannel[]; symbols: string[] } | null>(null);
 
+  // Declared before the connect effect: onopen re-subscribes, so `send` must
+  // exist when that closure is created. It only touches wsRef and is stable.
+  const send = useCallback((data: unknown) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(data));
+    }
+  }, []);
+
   useEffect(() => {
     if (!url) return;
     let cancelled = false;
 
-    function connect() {
+    async function connect() {
       if (cancelled) return;
 
       // Close existing connection
@@ -150,11 +207,34 @@ export function useWebSocket(
 
       setConnectionError(null);
 
+      // The token is minted once by the caller. A reconnect must rebuild the
+      // URL, otherwise an expired token (or one signed before an API restart)
+      // is retried forever. buildWsUrl re-mints only when the cache is stale.
+      let target = url;
+      if (url.includes("token=")) {
+        try {
+          target = await buildWsUrl(stripWsToken(url));
+        } catch (error) {
+          if (cancelled) return;
+          const msg = error instanceof Error ? error.message : "Unknown error";
+          setConnectionError(`Connection failed: ${msg}`);
+          if (autoReconnect) {
+            const delay = getReconnectDelay(reconnectAttemptRef.current);
+            reconnectAttemptRef.current += 1;
+            reconnectTimerRef.current = setTimeout(() => void connect(), delay);
+          }
+          return;
+        }
+      }
+      if (cancelled) return;
+
       try {
-        const ws = new WebSocket(url);
+        const ws = new WebSocket(target);
+        let opened = false;
 
         ws.onopen = () => {
           if (cancelled) return;
+          opened = true;
           setIsConnected(true);
           setConnectionError(null);
           reconnectAttemptRef.current = 0;
@@ -189,25 +269,29 @@ export function useWebSocket(
         };
 
         ws.onclose = (event) => {
-          if (cancelled) return;
+          if (cancelled || wsRef.current !== ws) return;
           setIsConnected(false);
           onDisconnectRef.current?.();
 
-          // Auth rejection (missing/expired/invalid JWT) — reconnecting can
-          // never succeed with the same token. Stop permanently.
-          if (event.code === 4001 || event.code === 4003) {
-            invalidateWsToken();
-            setConnectionError("WS authentication failed");
-            return;
-          }
+          const authFailure = event.code === 4001 || event.code === 4003;
+          // A handshake rejected before open (e.g. HTTP 403 from a token
+          // signed by a previous API process) is also an auth failure, but
+          // surfaces as 1006. Drop the cache so the retry re-mints.
+          if (authFailure || !opened) invalidateWsToken();
 
           if (autoReconnect && !cancelled) {
             const delay = getReconnectDelay(reconnectAttemptRef.current);
             reconnectAttemptRef.current += 1;
             setConnectionError(
-              `Disconnected (code: ${event.code}). Reconnecting in ${Math.round(delay / 1000)}s...`,
+              authFailure
+                ? "WS authentication failed — refreshing token"
+                : `Disconnected (code: ${event.code}). Reconnecting in ${Math.round(delay / 1000)}s...`,
             );
-            reconnectTimerRef.current = setTimeout(connect, delay);
+            reconnectTimerRef.current = setTimeout(() => void connect(), delay);
+          } else {
+            setConnectionError(
+              authFailure ? "WS authentication failed" : `Disconnected (code: ${event.code})`,
+            );
           }
         };
 
@@ -241,14 +325,8 @@ export function useWebSocket(
     };
   }, [url, autoReconnect, maxReconnectInterval]);
 
-  const send = useCallback((data: unknown) => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify(data));
-    }
-  }, []);
-
   const subscribe = useCallback(
-    (channels: WSChannel[], symbols: string[] = ["BTC/USDT"]) => {
+    (channels: WSChannel[], symbols: string[] = ["EURUSD.vx", "XAUUSD.vx"]) => {
       subscribedChannels.current = { channels, symbols };
       send({
         action: "subscribe",
@@ -376,7 +454,7 @@ export function useRealtimeData() {
   useEffect(() => {
     if (ws.isConnected && !prevConnected.current) {
       // Subscribe to all available channels
-      ws.subscribe(["price", "regime", "risk", "portfolio"], ["BTC/USDT", "ETH/USDT"]);
+      ws.subscribe(["price", "regime", "risk", "portfolio"], ["EURUSD.vxc", "XAUUSD.vxc"]);
     }
     prevConnected.current = ws.isConnected;
   }, [ws.isConnected, ws.subscribe]);

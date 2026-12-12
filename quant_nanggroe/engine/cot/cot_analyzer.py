@@ -29,7 +29,7 @@ from typing import Any, Optional
 
 import pandas as pd
 
-from quant_nanggroe.engine.cot.cot_fetcher import COTFetcher
+from quant_nanggroe.engine.cot.cot_fetcher import COTFetcher, resolve_market_name
 
 logger = logging.getLogger(__name__)
 
@@ -231,13 +231,17 @@ class COTAnalyzer:
         """List of CME symbols that have matching COT data."""
         if not self.is_loaded:
             return []
-        available = []
-        for sym, mkt_name in CME_TO_COT_MAP.items():
-            if self._cot_data["Market and Exchange Names"].str.contains(
-                mkt_name, case=False, na=False
-            ).any():
-                available.append(sym)
-        return available
+        # Must use the SAME resolver as evaluate(). A looser membership test
+        # here made evaluate_all()/get_summary() skip any symbol whose short
+        # key is not a substring of the CFTC name — which silently hid the
+        # entire rates complex (10Y/30Y/2Y bonds) from the summary while
+        # evaluate() itself could still resolve them.
+        names = self._cot_data["Market and Exchange Names"].dropna().unique()
+        return [
+            sym
+            for sym, mkt_name in CME_TO_COT_MAP.items()
+            if resolve_market_name(names, mkt_name) is not None
+        ]
 
     # ── Core evaluation ────────────────────────────────────────
 

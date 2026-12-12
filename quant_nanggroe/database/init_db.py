@@ -493,7 +493,3 @@ def reset_database(database_url: str = None):
     except Exception as e:
         logger.error("Database reset failed: %s", e)
         return False
-
-if __name__ == "__main__":
-    # Initialize database when run directly
-    initialize_database()

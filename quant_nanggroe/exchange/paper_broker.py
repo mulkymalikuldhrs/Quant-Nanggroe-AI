@@ -135,7 +135,17 @@ class PaperExchangeBroker(ExchangeInterface):
     # ------------------------------------------------------------------ #
 
     async def connect(self) -> bool:
-        """Connect the paper broker (always succeeds)."""
+        """Connect the paper broker (always succeeds).
+
+        REAL-ONLY gate: refuses unless QNA_ALLOW_PAPER=1, mirroring the
+        engine paper-broker guard. Tests set this via conftest.
+        """
+        import os
+        if os.environ.get("QNA_ALLOW_PAPER") != "1":
+            raise RuntimeError(
+                "PaperExchangeBroker blocked: REAL-ONLY mode "
+                "(set QNA_ALLOW_PAPER=1 for tests/paper use)"
+            )
         self._connected = True
         self._state = ExchangeState.CONNECTED
         logger.info("PaperExchangeBroker: Connected (simulated)")

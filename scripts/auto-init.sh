@@ -31,23 +31,38 @@ fi
 echo "--- Making scripts executable ---"
 chmod +x "$REPO/scripts/auto-"*.sh 2>/dev/null && echo "✅ Scripts registered"
 
-# 6. Create symlink for `qnai` CLI (if on PATH)
+# 6. Set up the `qnai` CLI entry point.
+# NOTE: this was `scripts/qnai` until the rename to `scripts/qnai.py`. The
+# extensionless name made this file invisible to every gate (both collect via
+# `REPO.rglob("*.py")`), so the rename is deliberate — do NOT revert it.
+# The guard used to be a bare `if [ -f ... ]; then ... fi`, which meant a typo'd
+# or renamed path made the whole block a silent no-op: nothing ran, nothing was
+# reported, and the operator left believing the CLI was set up. A setup script
+# that reports success it did not verify is worse than one that fails, so a
+# missing entry point is a hard error here.
 echo "--- Setting up qnai CLI ---"
-if [ -f "$REPO/scripts/qnai" ]; then
-    chmod +x "$REPO/scripts/qnai"
-    echo "✅ qnai CLI ready at scripts/qnai"
+if [ -f "$REPO/scripts/qnai.py" ]; then
+    chmod +x "$REPO/scripts/qnai.py"
+    echo "✅ qnai CLI ready at scripts/qnai.py"
+else
+    echo "❌ qnai CLI entry point missing: $REPO/scripts/qnai.py" >&2
+    echo "   Auto-init cannot guarantee the CLI is set up; refusing to continue." >&2
+    exit 1
 fi
 
 # 7. Initialize paper_state dir
 echo "--- Paper state dir initialized ---"
 touch paper_state/.gitkeep
 
-# 8. Verify import
+# 8. Verify import (hard fail: a setup script that reports success it did not
+# verify is worse than one that fails)
 echo "--- Verifying core import ---"
-if python3 -c "import sys; sys.path.insert(0, '.'); from quant_nanggroe import QNA_VERSION; print(f'QNA v{QNA_VERSION} — import OK')" 2>&1; then
+if python3 -c "import sys; sys.path.insert(0, '.'); import quant_nanggroe; print(f'QNA v{quant_nanggroe.__version__} - import OK')" 2>&1; then
     echo "✅ Core import verified"
 else
-    echo "⚠️ Core import failed — may need pip install -e ."
+    echo "❌ Core import failed - refusing to report init complete" >&2
+    echo "   Run: pip3 install -e '.[dev]'" >&2
+    exit 1
 fi
 
 echo ""
@@ -55,7 +70,7 @@ echo "=== Auto-Init Complete ==="
 echo ""
 echo "Quick start:"
 echo "  bash scripts/auto-init.sh     # This script"
-echo "  bash scripts/auto-audit.sh    # Run all audits"
+echo "  bash scripts/auto-review.sh    # Run code review automation"
 echo "  bash scripts/auto-docs.sh     # Generate API docs"
-echo "  bash scripts/auto-graphify.sh # Generate dependency graphs"
-echo "  bash qna-paper.sh             # Start paper trading"
+echo "  python scripts/graph_build.py # Regenerate dependency graphs"
+echo "  python scripts/qnai.py --help # CLI commands"

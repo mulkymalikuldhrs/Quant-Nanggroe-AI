@@ -19,10 +19,12 @@ import pandas as pd
 
 from quant_nanggroe.engine.strategies.base import (
     SignalAction,
+    SignalDirection,
     Strategy,
     StrategyParameters,
     StrategySignal,
     StrategyType,
+    coerce_parameters,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
 
@@ -45,11 +47,14 @@ class MarketProfileStrategy(Strategy):
     Analyzes the volume distribution across price levels to identify
     high-volume nodes (POC), value areas, and auction types.
     """
+    required_indicators = ["close", "high", "low", "volume"]
 
     name = "market_profile"
 
     def __init__(self, parameters: Optional[MarketProfileParameters] = None) -> None:
-        self._params = parameters or MarketProfileParameters()
+        params = coerce_parameters(parameters, MarketProfileParameters)
+        super().__init__(parameters=params)
+        self._params = params
 
     @property
     def strategy_type(self) -> StrategyType:
@@ -65,7 +70,7 @@ class MarketProfileStrategy(Strategy):
             return StrategySignal(
                 strategy_name=self.name,
                 symbol=symbol,
-                action=SignalAction.HOLD,
+                direction=SignalDirection.HOLD,
                 confidence=0.0,
                 reasoning="Insufficient data for market profile analysis",
             )
@@ -84,7 +89,7 @@ class MarketProfileStrategy(Strategy):
             return StrategySignal(
                 strategy_name=self.name,
                 symbol=symbol,
-                action=SignalAction.HOLD,
+                direction=SignalDirection.HOLD,
                 confidence=0.0,
                 reasoning="Could not compute market profile",
             )
@@ -152,14 +157,14 @@ class MarketProfileStrategy(Strategy):
         return StrategySignal(
             strategy_name=self.name,
             symbol=symbol,
-            action=action,
+            direction=SignalDirection(action.value),
             confidence=confidence,
             entry_price=current_price,
             stop_loss=stop_loss,
             take_profit=take_profit,
             risk_reward_ratio=rr_ratio,
             reasoning="; ".join(reasons) if reasons else "No market profile signal",
-            metadata={
+            indicators={
                 "poc": poc,
                 "vah": vah,
                 "val": val,

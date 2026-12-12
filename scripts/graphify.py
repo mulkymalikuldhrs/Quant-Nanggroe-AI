@@ -6,145 +6,137 @@ Usage: python3 scripts/graphify.py [--output docs/architecture.md]
 """
 
 import argparse
+import sys
 from pathlib import Path
+
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 QNA_DIR = Path(__file__).resolve().parent.parent
 
-ARCHITECTURE_MERMAID = """# QNA Architecture — Adaptive Integration Pipeline
+ARCHITECTURE_MERMAID = """# QNA Architecture — Autonomous Candle-Close Pipeline (v8.2.0)
+
+> SSOT: `CANONICAL.md` v8.2.0 — verified 2026-09-24. 84 strategies (58 archive opt-in = 142 files / 144 decorators), 34 dashboard pages, 105 API proxies / 38 FastAPI route modules (36 live), FedWatch macro live.
 
 ```mermaid
 graph TB
+    subgraph Entry["Entry / Daemon"]
+        QNA[qna.py daemon/api/status/tui]
+        TRAY[qna_tray.py pystray]
+        CS[CandleScheduler 1s _tick_loop]
+    end
+
     subgraph Data["Data Layer"]
-        EP[EnginePriceProvider]
-        DM[DataManager]
+        MT5[MT5 ValetaxIntl-Live2 372044706]
+        YF[yfinance fallback]
         COT[COTProvider]
         EC[EconomicCalendar]
-        SR[SSH Relay]
-        WP[WARP Proxy]
-        CG[CoinGecko]
-        PL[Polygon.io]
+        FW[FedWatch ZQ futures]
     end
 
-    subgraph Strategy["15 Strategies"]
-        MR[MeanReversion]
-        MO[Momentum]
-        PT[PairsTrading]
-        VA[VolatilityArbitrage]
-        SA[StatisticalArbitrage]
-        MM[MarketMaking]
-        RB[RegimeBased]
-        CS[CryptoSpecific]
-        SMC[SMC]
-        ICT[ICT]
-        SR_S[Support/Resistance]
-        SND[Supply/Demand]
-        WY[Wyckoff]
-        COT_S[COT]
-        FD[Fundamental]
+    subgraph Pipeline["15-Stage Pipeline (autonomous.py run_batch)"]
+        VAL[OHLCV Validate + stale veto]
+        REG[Regime HMM]
+        GATE[Context Gate news blackout]
+        MACRO[MacroAnalyst FedWatch + symbol impact]
+        AGG[Signal Aggregator ONE pos/symbol]
+        CPCV[CPCV Allocation 9 admitted]
+        VOTE[Committee 5 agents + RiskAgent VETO]
     end
 
-    subgraph Pipeline["Adaptive Pipeline"]
-        REG[Regime Detection]
-        SEL[Strategy Selector]
-        MTF[Multi-Timeframe Alignment]
-        SG[Signal Generator]
+    subgraph Strategies["84 Registered Strategies (58 archive opt-in = 142 files / 144 decorators)"]
+        S1[SMC/ICT/Wyckoff/MSNR]
+        S2[Momentum/MeanRev/Pairs]
+        S3[Factor/Fundamental/COT]
+        S4[gene_loader evolved]
     end
 
-    subgraph Risk["Risk Layer"]
-        KS[Kill Switch]
-        DD[Drawdown Monitor]
-        PS[Position Sizer]
-        RG[RiskGate]
+    subgraph Risk["Risk Layer (fail-closed 9-gate)"]
+        KS[KillSwitch C5]
+        DD[Drawdown re-baseline]
         TS[Trailing Stop]
+        WG[Weekly loss veto]
     end
 
-    subgraph Execution["Execution Layer"]
-        PE[Production Execution]
-        PB[PaperBroker]
-        OM[Order Manager]
-        EX[Exchange Clients]
+    subgraph Exec["Execution (REAL-ONLY)"]
+        EM[ExecutionManager]
+        MT5X[MT5 order FOK]
     end
 
-    subgraph Storage["Persistence"]
-        DB[(SQLite)]
-        PH[Portfolio History]
-        BT[Backtest Results]
-        SS[Strategy Stats]
+    subgraph MacroUI["Macro / FedWatch"]
+        FWE[engine/macro/fedwatch.py]
+        API1[GET /api/macro/fedwatch]
+        API2[GET /api/macro/fomc/events]
+        DASH[/dashboard /macro]
     end
 
-    subgraph API["API / UI"]
-        FA[FastAPI Routes]
-        ND[Next.js Dashboard]
-        PY[Plotly Dashboard]
-        TG[Telegram Notifier]
+    subgraph UI["Dashboard :3000 Next.js 16 — 34 pages"]
+        PAGES[pages + 105 local API proxies]
+        WS[WS /api/ws/stream]
     end
 
-    subgraph Engine["Live Engine"]
-        LE[LiveEngine]
-        AC[AutoAware]
-        NP[Numpy Strategies]
-        HL[Heartbeat Logger]
+    subgraph Persist["Persistence"]
+        DB[(SQLite trade_history/journal)]
+        J[journal_sync MT5 deals]
     end
 
-    Data --> Pipeline
+    QNA --> CS
+    TRAY --> CS
+    CS --> MT5
+    MT5 --> VAL
+    YF --> VAL
+    VAL --> REG --> GATE --> MACRO
+    FW --> MACRO
+    MACRO --> AGG
+    Strategies --> AGG
+    AGG --> CPCV --> VOTE
+    VOTE --> Risk
+    Risk --> EM --> MT5X
+    MT5X --> J --> DB
     COT --> Pipeline
     EC --> Pipeline
-    Pipeline --> SG
-    SG --> RG
-    RG --> LE
-    LE --> PE
-    LE --> Engine
-    PE --> PB
-    PE --> EX
-    EX <--> SR
-    EX <--> WP
-    LE <--> DB
-    DB --> API
-    Engine --> TG
+    FWE --> API1
+    FWE --> API2
+    API1 --> DASH
+    API2 --> DASH
+    DB --> UI
+    WS --> UI
 ```
 
 ## Component Flow
 
-1. **Data Providers** → fetch live prices (SSH relay bypasses Telkomsel block)
-2. **Adaptive Pipeline** → regime detection → strategy selection (15 strategies) → MTF alignment → signals
-3. **Risk Gate** → kill switch / drawdown / position sizing pre-trade checks
-4. **Live Engine** → execute signals via PaperBroker or exchange clients
-5. **Persistence** → SQLite stores candles, positions, trades, portfolio history
-6. **API/UI** → 5 FastAPI endpoints + Plotly dashboard + Telegram heartbeat
+1. `qna.py daemon` → CandleScheduler 1s tick → MT5 candle-close detect (M15/H1/H4/D1)
+2. Pipeline: validate → regime → context gate → **FedWatch MacroAnalyst** → aggregate (84 strategies) → CPCV → committee vote + RiskAgent VETO
+3. Risk 9-gate fail-closed (KillSwitch C5, drawdown, weekly veto, trailing) → ExecutionManager REAL-ONLY → MT5 FOK
+4. journal_sync MT5 deals → SQLite → evaluator feedback loop
+5. Macro: FedWatch pure CME tree (`engine/macro/fedwatch.py`) → `/api/macro/*` (503 fail-closed) → `/dashboard/macro` multi-symbol UI + FOMC timeline
+6. Dashboard 34 pages + 105 local API proxies → proxy to FastAPI :8000 (38 route modules / 36 live routers)
 
-## Key Files
+## Key Files (verified 2026-09-24)
 
-| Layer | File | Lines |
-|-------|------|-------|
-| Live Engine | `quant_nanggroe/live_engine.py` | 1199 |
-| Adaptive Pipeline | `quant_nanggroe/engine/live/adaptive_integration.py` | 348 |
-| Strategy Registry | `quant_nanggroe/engine/strategy/strategies/__init__.py` | 269 |
-| Production Bridge | `quant_nanggroe/engine_production_bridge.py` | 535 |
-| SSH Proxy | `quant_nanggroe/providers/proxy.py` | — |
-| COT Provider | `quant_nanggroe/engine/data/cot_provider.py` | 263 |
-| Risk Manager | `quant_nanggroe/engine/risk/manager.py` | 673 |
-| Strategy Selector | `quant_nanggroe/engine/strategy/strategy_selector.py` | 356 |
-| Multi-Timeframe | `quant_nanggroe/engine/strategy/multi_timeframe.py` | 237 |
+| Layer | File |
+|-------|------|
+| Entry | `qna.py` |
+| Scheduler | `quant_nanggroe/engine/candle_scheduler.py` |
+| Pipeline | `quant_nanggroe/engine/agentic/autonomous.py` (`run_batch`) |
+| FedWatch | `quant_nanggroe/engine/macro/fedwatch.py` |
+| Macro API | `quant_nanggroe/api/routes/macro.py` |
+| Macro UI | `dashboard/src/app/macro/page.tsx` |
+| Strategy registry | `quant_nanggroe/engine/strategies/registry.py` (84 registered) |
+| Risk | `quant_nanggroe/engine/risk/manager.py` (9-gate) |
+| Execution | `quant_nanggroe/engine/execution/manager.py` (REAL-ONLY) |
+| Committee | `quant_nanggroe/engine/agentic/committee/vote_chamber.py` |
 
-## 15 Strategies
+## Counts (CANONICAL v8.2.0)
 
-| Name | Category | Asset Classes |
-|------|----------|---------------|
-| MeanReversion | mean_reversion | stocks, forex, crypto |
-| Momentum | momentum | stocks, forex, crypto, futures |
-| PairsTrading | pairs_trading | stocks, crypto |
-| VolatilityArbitrage | volatility | stocks, futures, options |
-| StatisticalArbitrage | statistical_arbitrage | stocks, crypto |
-| MarketMaking | market_making | crypto, forex |
-| RegimeBased | regime_detection | stocks, forex, crypto |
-| CryptoSpecific | crypto | crypto |
-| SMC | pattern | crypto, forex, stocks |
-| ICT | pattern | crypto, forex, stocks |
-| S/R | supply_demand | crypto, forex, stocks, futures |
-| SnD | supply_demand | crypto, forex, stocks |
-| Wyckoff | wyckoff | crypto, stocks, futures |
-| COT | cot | futures, forex |
-| Fundamental | fundamental | forex, stocks, futures, crypto |
+| Metric | Value |
+|--------|-------|
+| Registered strategies | 84 non-archive (58 archive opt-in = 142 files / 144 decorators) |
+| Dashboard pages | 34 |
+| API routes (backend) | 38 modules / 36 live routers |
+| Local dashboard API routes | 105 proxies |
+| Pytest (testpaths) | 78 collected — 75 pass, 3 skip (2026-09-24) |
+| FedWatch tests | 13 |
+| Broker | ValetaxIntl-Live2 372044706 (live MT5, REAL-ONLY) |
 """
 
 

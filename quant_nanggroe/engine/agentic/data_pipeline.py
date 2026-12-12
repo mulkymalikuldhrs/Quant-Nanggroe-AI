@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sqlite3
 import threading
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -16,6 +18,12 @@ logger = logging.getLogger("QNA.DataPipeline")
 
 _DATA_DIR = Path(__file__).resolve().parents[3] / "data"
 _PIPELINE_DB = _DATA_DIR / "data_pipeline.db"
+
+# Sentiment cache TTL — COT is weekly, news hourly; 24h is a sane middle.
+SENTIMENT_CACHE_HOURS = 24.0
+# News refresh throttle (module-level, shared across symbols).
+NEWS_REFRESH_SECONDS = 3600.0
+_last_news_fetch: float = 0.0
 
 # Singleton lock
 _singleton_lock = threading.Lock()
@@ -110,12 +118,21 @@ class DataPipeline:
             """)
 
     def fetch_news(self, symbols: list[str] | None = None,
-                   max_items: int = 50) -> list[NewsItem]:
-        """Fetch news from free sources (Finnhub, fallback to cached)."""
+                   max_items: int = 50) -> list[NewsItem] | None:
+        """Fetch news from free sources (Finnhub, fallback to cached).
+
+        Returns None when no API key is configured (fail-closed: news is
+        unavailable, not neutral-empty). Returns cached items on network
+        failure.
+        """
+        token = os.getenv("QNAI_FINNHUB_API_KEY", "").strip()
+        if not token:
+            logger.warning("News fetch skipped: QNAI_FINNHUB_API_KEY not set")
+            return None
         items = []
         try:
             import urllib.request
-            url = "https://finnhub.io/api/v1/news?category=general"
+            url = f"https://finnhub.io/api/v1/news?category=general&token={token}"
             req = urllib.request.Request(url, headers={"User-Agent": "QNA/8.0"})
             with urllib.request.urlopen(req, timeout=10) as resp:
                 data = json.loads(resp.read().decode())
@@ -152,33 +169,76 @@ class DataPipeline:
         return items
 
     def fetch_cot(self, asset: str = "EUR") -> COTReport | None:
-        """Fetch COT data from CFTC (via free CSV)."""
+        """Fetch COT data via COTAnalyzer (engine/cot) with redirect through cot_provider."""
         try:
-            import urllib.request
-            url = "https://www.cftc.gov/dea/futures/other_lf.htm"
-            req = urllib.request.Request(url, headers={"User-Agent": "QNA/8.0"})
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                html = resp.read().decode("utf-8", errors="ignore")
-                lines = html.split("\n")
-                for line in lines:
-                    if asset in line.upper():
-                        parts = [p.strip() for p in line.split(",") if p.strip()]
-                        if len(parts) >= 8:
-                            report = COTReport(
-                                asset=asset,
-                                date=parts[0] if parts else datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-                                long_institutional=int(parts[1]) if parts[1].lstrip("-").isdigit() else 0,
-                                short_institutional=int(parts[2]) if parts[2].lstrip("-").isdigit() else 0,
-                                long_speculative=int(parts[3]) if parts[3].lstrip("-").isdigit() else 0,
-                                short_speculative=int(parts[4]) if parts[4].lstrip("-").isdigit() else 0,
-                                net_long=0, net_change=0, classification="neutral")
-                            report.net_long = report.long_institutional - report.short_institutional
-                            if report.net_long > 50000:
-                                report.classification = "extreme_long"
-                            elif report.net_long < -50000:
-                                report.classification = "extreme_short"
-                            self._cache_cot(report)
-                            return report
+            # ponytail: delegate to real COTAnalyzer(years_history=3); fallback to cot_provider redirect; HTML scrape removed (comma-split fails on HTML)
+            from quant_nanggroe.engine.cot import COTAnalyzer as _RealAnalyzer
+
+            _ASSET_TO_CME: dict[str, str] = {
+                "EUR": "6E1!", "GBP": "6B1!", "JPY": "6J1!", "AUD": "6A1!",
+                "CAD": "6C1!", "CHF": "6S1!", "NZD": "6N1!", "USD": "DX1!",
+                "XAU": "GC1!", "GOLD": "GC1!", "SILVER": "SI1!",
+                "OIL": "CL1!", "CL": "CL1!",
+            }
+            cme_symbol = _ASSET_TO_CME.get(asset.upper(), asset.upper())
+            analyzer = _RealAnalyzer(years_history=3)
+            try:
+                analyzer.fetch_history()
+            except Exception:
+                pass
+            if analyzer.is_loaded:
+                res = analyzer.evaluate(cme_symbol)
+                if res.get("signal") != "NOT_FOUND" and res.get("signal") != "N/A":
+                    net = res.get("net_noncomm")
+                    net_comm = res.get("net_comm")
+                    # Derive COTReport from analyzer net positions
+                    net_long = int(net) if isinstance(net, (int, float)) and net is not None else 0
+                    sig = res.get("signal", "BALANCED")
+                    if sig in ("EXTREME_LONG_OVERBOUGHT", "RETAIL_EXTREME_LONG"):
+                        classification = "extreme_long"
+                    elif sig in ("EXTREME_SHORT_OVERSOLD", "RETAIL_EXTREME_SHORT"):
+                        classification = "extreme_short"
+                    elif sig == "COMMERCIAL_ACCUMULATION":
+                        classification = "extreme_long"
+                    elif sig == "COMMERCIAL_DISTRIBUTION":
+                        classification = "extreme_short"
+                    else:
+                        classification = "neutral"
+                    report = COTReport(
+                        asset=asset,
+                        date=str(res.get("latest_date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")),
+                        long_institutional=max(0, net_long),
+                        short_institutional=max(0, -net_long),
+                        long_speculative=max(0, int(net_comm) if isinstance(net_comm, (int, float)) and net_comm is not None else 0),
+                        short_speculative=max(0, -int(net_comm) if isinstance(net_comm, (int, float)) and net_comm is not None else 0),
+                        net_long=net_long,
+                        net_change=0,
+                        classification=classification,
+                    )
+                    self._cache_cot(report)
+                    return report
+            # redirect fallback via cot_provider (legacy shim -> same real analyzer)
+            try:
+                from quant_nanggroe.engine.data.cot_provider import COTProvider
+                provider = COTProvider()
+                data = provider.get_positioning(cme_symbol)
+                if data and data.get("signal") not in (None, "NOT_FOUND", "N/A"):
+                    net = data.get("net_noncomm") or 0
+                    net_long = int(net) if isinstance(net, (int, float)) else 0
+                    sig = data.get("signal", "BALANCED")
+                    classification = "extreme_long" if "LONG" in sig or "ACCUMULATION" in sig else "extreme_short" if "SHORT" in sig or "DISTRIBUTION" in sig else "neutral"
+                    report = COTReport(
+                        asset=asset,
+                        date=str(data.get("latest_date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")),
+                        long_institutional=max(0, net_long),
+                        short_institutional=max(0, -net_long),
+                        long_speculative=0, short_speculative=0,
+                        net_long=net_long, net_change=0, classification=classification,
+                    )
+                    self._cache_cot(report)
+                    return report
+            except Exception:
+                pass
         except Exception as exc:
             logger.debug("COT fetch failed for %s: %s", asset, exc)
 
@@ -192,14 +252,20 @@ class DataPipeline:
                 row = con.execute(
                     "SELECT * FROM sentiment_cache WHERE symbol=?", (symbol,)).fetchone()
                 if row:
-                    return MarketSentiment(
-                        symbol=symbol,
-                        news_sentiment=row["news_sentiment"],
-                        cot_bias=row["cot_bias"],
-                        dxy_correlation=row["dxy_correlation"],
-                        overall_score=row["overall_score"],
-                        confidence=row["confidence"],
-                        timestamp=row["timestamp"])
+                    try:
+                        ts = datetime.fromisoformat(str(row["timestamp"]).replace("Z", "+00:00"))
+                        age_h = (datetime.now(timezone.utc) - ts).total_seconds() / 3600.0
+                    except Exception:
+                        age_h = 0.0
+                    if age_h < SENTIMENT_CACHE_HOURS:
+                        return MarketSentiment(
+                            symbol=symbol,
+                            news_sentiment=row["news_sentiment"],
+                            cot_bias=row["cot_bias"],
+                            dxy_correlation=row["dxy_correlation"],
+                            overall_score=row["overall_score"],
+                            confidence=row["confidence"],
+                            timestamp=row["timestamp"])
         except Exception:
             pass
 
@@ -207,6 +273,35 @@ class DataPipeline:
             symbol=symbol,
             timestamp=datetime.now(timezone.utc).isoformat())
 
+        # ponytail: fetch real VIX via yfinance — was always 0.0
+        try:
+            import yfinance as _yf
+            _vix = _yf.Ticker("^VIX").history(period="1d")
+            if len(_vix) > 0:
+                sentiment.vix_level = float(_vix.iloc[-1]["Close"])
+        except Exception:
+            pass
+
+        # ponytail: fetch real DXY via yfinance — dxy_correlation was 0.0 forever
+        _dxy_trend = 0.0
+        try:
+            import yfinance as _yf
+            _dxy = _yf.Ticker("DX-Y.NYB").history(period="5d", interval="1h")
+            if len(_dxy) > 20:
+                _price = _dxy["Close"].iloc[-1]
+                _ma20 = _dxy["Close"].rolling(20).mean().iloc[-1]
+                _dxy_trend = 1.0 if _price > _ma20 else -1.0  # +1 = dollar strong, -1 = weak
+        except Exception:
+            pass
+
+        # Refresh news at most once per NEWS_REFRESH_SECONDS so the news
+        # table is actually populated (previously never fetched on live path).
+        global _last_news_fetch
+        if time.monotonic() - _last_news_fetch > NEWS_REFRESH_SECONDS:
+            self.fetch_news()
+            _last_news_fetch = time.monotonic()
+
+        has_news = False
         try:
             with self._conn() as con:
                 rows = con.execute(
@@ -215,13 +310,16 @@ class DataPipeline:
                     (f'%"{symbol}"%',)).fetchall()
                 if rows:
                     sentiment.news_sentiment = float(np.mean([r[0] for r in rows]))
+                    has_news = True
         except Exception:
             pass
 
         base = symbol.replace("USD", "").replace("XAU", "")[:3]
+        has_cot = False
         if base:
             cot = self.fetch_cot(base)
             if cot:
+                has_cot = True
                 if cot.classification == "extreme_long":
                     sentiment.cot_bias = 0.5
                 elif cot.classification == "extreme_short":
@@ -229,21 +327,35 @@ class DataPipeline:
                 else:
                     sentiment.cot_bias = cot.net_long / 100000
 
+        # ponytail: scoring uses news + COT + DXY trend. VIX used as
+        # risk-off dampener (not score component — regime detector handles it).
         sentiment.overall_score = (
-            0.4 * sentiment.news_sentiment +
-            0.3 * sentiment.cot_bias +
-            0.3 * sentiment.dxy_correlation
+            0.40 * sentiment.news_sentiment +
+            0.35 * sentiment.cot_bias +
+            0.25 * _dxy_trend * -0.3  # strong dollar → slight bear bias for FX
         )
-        sentiment.confidence = min(1.0, abs(sentiment.overall_score) + 0.2)
+        # VIX risk-off dampener: high VIX → dampen score toward 0 (risk-off)
+        if sentiment.vix_level > 30:
+            sentiment.overall_score *= 0.5
+        elif sentiment.vix_level > 25:
+            sentiment.overall_score *= 0.75
+        sentiment.dxy_correlation = _dxy_trend
+        # No inputs = unavailable, not neutral: confidence 0 so committee gate drops it.
+        sentiment.confidence = 0.0 if not (has_news or has_cot) else min(1.0, abs(sentiment.overall_score) + 0.2)
 
         self._cache_sentiment(sentiment)
         return sentiment
 
     def _extract_symbols(self, text: str) -> list[str]:
         import re
-        pairs = re.findall(r'\b(EUR|GBP|USD|JPY|AUD|CAD|CHF|NZD|XAU|BTC)\s*/\s*(EUR|GBP|USD|JPY|AUD|CAD|CHF|NZD)\b',
-                          text.upper())
-        return [f"{a}{b}" for a, b in pairs]
+        t = text.upper()
+        pairs = re.findall(r'\b(EUR|GBP|USD|JPY|AUD|CAD|CHF|NZD|XAU)\s*/\s*(EUR|GBP|USD|JPY|AUD|CAD|CHF|NZD)\b',
+                          t)
+        concat = re.findall(
+            r'\b((?:EUR|GBP|USD|JPY|AUD|CAD|CHF|NZD|XAU)(?:EUR|GBP|USD|JPY|AUD|CAD|CHF|NZD))\b', t)
+        out = [f"{a}{b}" for a, b in pairs]
+        out += [c for c in concat if c not in out]
+        return out
 
     def _get_cached_news(self, limit: int) -> list[NewsItem]:
         try:

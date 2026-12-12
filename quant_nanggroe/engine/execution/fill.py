@@ -25,16 +25,23 @@ _STATE_DIR = os.path.join(
 
 @dataclass
 class ExecutionQuality:
-    """Execution quality metrics for a fill."""
+    """Execution quality metrics for a fill.
+
+    `slippage_bps` and `total_cost` are Optional and default to None, which
+    means NOT MEASURED — not zero. Slippage is a ratio against the price the
+    order was intended to trade at; with no intended price there is no
+    denominator, so the honest answer is "unknown", not "0 bps, perfect fill".
+    A measured 0.0 is a real number and stays a real number.
+    """
 
     fill_id: str
     symbol: str
     side: OrderSide
     expected_price: float
     actual_price: float
-    slippage_bps: float
-    commission: float
-    total_cost: float
+    slippage_bps: Optional[float] = None
+    commission: float = 0.0
+    total_cost: Optional[float] = None
 
 
 class FillTracker:
@@ -137,12 +144,21 @@ class FillTracker:
         Returns:
             ExecutionQuality with slippage and cost metrics.
         """
+        # Slippage is a ratio against the intended price. No intended price
+        # means no denominator, so the value is UNMEASURED (None) — reporting
+        # 0.0 bps claims a perfect fill that was never evidenced, and the
+        # agent tool serialises this field straight to a caller.
+        #
+        # total_cost had the mirror-image bug: with expected_price 0.0,
+        # `abs(price - 0) * qty` became the fill price times quantity — the
+        # whole notional booked as "slippage cost". It now stays None, because
+        # the commission part IS known and is reported separately below.
         if expected_price > 0:
             slippage_bps = abs(fill.price - expected_price) / expected_price * 10000
+            total_cost = fill.commission + abs(fill.price - expected_price) * fill.quantity
         else:
-            slippage_bps = 0.0
-
-        total_cost = fill.commission + abs(fill.price - expected_price) * fill.quantity
+            slippage_bps = None
+            total_cost = None
 
         return ExecutionQuality(
             fill_id=fill.id,
@@ -159,9 +175,18 @@ class FillTracker:
         """Get total commission paid across all fills."""
         return sum(f.commission for f in self._fills.values())
 
-    def get_total_slippage(self) -> float:
-        """Get total slippage across all fills."""
-        return sum(f.slippage for f in self._fills.values())
+    def get_total_slippage(self) -> Optional[float]:
+        """Total slippage in basis points, or None if any fill is unmeasured.
+
+        `Fill.slippage` is None when the intended price was never known. A sum
+        that quietly treated those as 0.0 would understate the total, so the
+        aggregate reports None instead — a partial number is not a number.
+        An empty tracker also returns None: there is nothing measured.
+        """
+        fills = list(self._fills.values())
+        if not fills or any(f.slippage is None for f in fills):
+            return None
+        return sum(f.slippage for f in fills)
 
     def get_fill_count(self) -> int:
         """Get total number of fills."""

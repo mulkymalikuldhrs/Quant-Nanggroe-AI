@@ -1,6 +1,5 @@
 # =============================================================================
-# Quant Nanggroe AI - Prometheus Configuration
-# Scrapes metrics from the FastAPI app, PostgreSQL, Redis, and Nginx
+# Quant Nanggroe Algorithmics - Prometheus Configuration
 # =============================================================================
 
 global:
@@ -24,7 +23,7 @@ scrape_configs:
           component: 'prometheus'
           service: 'monitoring'
 
-  # ── Quant Nanggroe FastAPI Application ─────────────────────────────────
+  # ── Quant Nanggroe Algorithmics FastAPI Application ─────────────────────────────────
   - job_name: 'qn-ai-app'
     metrics_path: '/metrics'
     scrape_interval: 15s

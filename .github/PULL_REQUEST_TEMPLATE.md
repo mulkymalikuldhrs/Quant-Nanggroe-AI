@@ -1,3 +1,5 @@
+<!-- TIER 5 — repo tooling template, not a document. -->
+
 ## Pull Request
 
 ### Description
@@ -12,7 +14,7 @@
 - [ ] Test addition/update
 
 ### Checklist
-- [ ] I have read the [CONTRIBUTING.md](CONTRIBUTING.md) guide
+- [ ] I have read the [repository documentation index](../docs/MASTER_DOCUMENT_INDEX.md) guide
 - [ ] My code follows the project's code style
 - [ ] I have performed a self-review of my code
 - [ ] I have commented my code, particularly in hard-to-understand areas
@@ -30,10 +32,3 @@
 
 ### Additional Notes
 <!-- Any other information that reviewers should know -->
-
----
-
-
----
-
-> **SSOT:** `CANONICAL.md` v8.0.22 — BAL $1,445, weekly 0 WIB, probe 0/32, CPCV 207, vector 6 modul live

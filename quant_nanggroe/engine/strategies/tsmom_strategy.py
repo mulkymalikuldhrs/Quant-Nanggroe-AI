@@ -54,7 +54,7 @@ class TSMOMStrategy(Strategy):
             if len(closes) < self._parameters.get("lookback", 252) + 1:
                 return self._hold(f"Insufficient data (need {self._parameters.get('lookback', 252) + 1}+ bars)")
 
-            from quant_nanggroe.strategies.tsmom import TSMOM
+            from quant_nanggroe.engine.strategies.tsmom import TSMOM
 
             ts = TSMOM(
                 lookback=self._parameters.get("lookback", 252),

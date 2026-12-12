@@ -16,7 +16,8 @@ Registered Models
 
 Usage::
 
-    from quant_nanggroe.engine.model_registry import (
+    from quant_nanggroe.engine.model_registry import ast
+import (
         register_model, get_model, list_models, QuantModel
     )
 
@@ -783,7 +784,7 @@ class TransformerModel(QuantModel):
             import torch
 
             if hasattr(self._inner_model, "forward"):
-                self._inner_model.eval()
+                self._inner_model.ast.literal_eval()
                 with torch.no_grad():
                     X_tensor = torch.FloatTensor(X.values)
                     raw = self._inner_model(X_tensor).squeeze().numpy()
@@ -833,68 +834,3 @@ class TransformerModel(QuantModel):
 # ═══════════════════════════════════════════════════════════════════════
 # Demo
 # ═══════════════════════════════════════════════════════════════════════
-
-if __name__ == "__main__":
-    print("=" * 60)
-    print("Model Registry Demo")
-    print("=" * 60)
-
-    # List all registered models
-    print("\n--- Registered Models ---")
-    for info in list_models():
-        print(f"  {info.name}: {info.class_name} — {info.description[:60]}")
-
-    # Generate synthetic data
-    np.random.seed(42)
-    n = 200
-    X = pd.DataFrame({
-        "momentum": np.random.normal(0, 1, n),
-        "volatility": np.random.normal(0, 1, n),
-        "volume": np.random.normal(0, 1, n),
-        "rsi": np.random.normal(50, 10, n),
-    })
-    y = pd.Series(
-        0.5 * X["momentum"]
-        - 0.3 * X["volatility"]
-        + 0.2 * X["rsi"]
-        + np.random.normal(0, 0.1, n),
-        name="returns",
-    )
-
-    X_train, X_test = X[:150], X[150:]
-    y_train, y_test = y[:150], y[150:]
-
-    # Test each model
-    for model_name in ["linear", "xgboost", "transformer"]:
-        print(f"\n--- Testing: {model_name} ---")
-
-        model = get_model(model_name)
-        metrics = model.fit(X_train, y_train)
-        print(f"  Fit metrics: {metrics}")
-
-        predictions = model.predict(X_test)
-        print(f"  Predictions: {len(predictions)} results")
-        if predictions:
-            print(f"  First pred: signal={predictions[0].signal}, conf={predictions[0].confidence:.3f}")
-
-        importance = model.explain()
-        print("  Feature importance:")
-        for feat, imp in sorted(importance.items(), key=lambda x: -x[1]):
-            print(f"    {feat}: {imp:.4f}")
-
-    # Test registry operations
-    print("\n--- Registry Operations ---")
-    print(f"  Has 'linear': {has_model('linear')}")
-    print(f"  Has 'unknown': {has_model('unknown')}")
-    print(f"  Unregister 'linear': {unregister_model('linear')}")
-    print(f"  Has 'linear' after unregister: {has_model('linear')}")
-
-    # Re-register
-    register_model("linear", LinearModel)
-    print(f"  Has 'linear' after re-register: {has_model('linear')}")
-
-    # Test error handling
-    try:
-        get_model("nonexistent")
-    except KeyError as e:
-        print(f"  Expected error: {e}")

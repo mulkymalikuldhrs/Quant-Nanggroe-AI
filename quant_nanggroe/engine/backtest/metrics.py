@@ -45,6 +45,7 @@ class MetricsResult:
     calmar_ratio: float = 0.0
     win_rate: float = 0.0
     profit_factor: float = 0.0
+    profit_factor_basis: str = "net"
     profit_loss_ratio: float = 0.0
     avg_trade: float = 0.0
     avg_win: float = 0.0
@@ -216,17 +217,23 @@ class PerformanceMetrics:
             Dict of trade statistics.
         """
         if not trades:
+            # Same reasoning as _empty_metrics: zero trades is not zero
+            # performance. win_rate 0.0 would read as "lost every trade", which
+            # is a measurement, and a materially different one from "traded
+            # nothing".
             return {
-                "win_rate": 0.0,
-                "profit_factor": 0.0,
-                "profit_loss_ratio": 0.0,
-                "max_consecutive_losses": 0,
-                "avg_holding_bars": 0.0,
-                "avg_trade_pnl": 0.0,
-                "avg_win": 0.0,
-                "avg_loss": 0.0,
-                "max_win": 0.0,
-                "max_loss": 0.0,
+                "not_measured": True,
+                "not_measured_reason": "No completed trades to compute statistics from.",
+                "win_rate": None,
+                "profit_factor": None,
+                "profit_loss_ratio": None,
+                "max_consecutive_losses": None,
+                "avg_holding_bars": None,
+                "avg_trade_pnl": None,
+                "avg_win": None,
+                "avg_loss": None,
+                "max_win": None,
+                "max_loss": None,
             }
 
         wins = [t.pnl for t in trades if t.pnl > 0]
@@ -237,9 +244,10 @@ class PerformanceMetrics:
         avg_loss = abs(float(np.mean(losses))) if losses else 1e-10
         profit_loss_ratio = avg_win / avg_loss if avg_loss > 1e-10 else 0.0
 
-        gross_profit = sum(wins) if wins else 0.0
-        gross_loss = abs(sum(losses)) if losses else 1e-10
-        profit_factor = gross_profit / gross_loss if gross_loss > 1e-10 else 0.0
+        net_pnls = [t.pnl - t.commission for t in trades]
+        net_profit = sum(p for p in net_pnls if p > 0)
+        net_loss = abs(sum(p for p in net_pnls if p < 0))
+        profit_factor = net_profit / net_loss if net_loss > 1e-10 else 0.0
 
         # Max consecutive losses
         max_consec = 0
@@ -326,20 +334,40 @@ class PerformanceMetrics:
         return float(np.sqrt(squared_dd.mean()))
 
     def _empty_metrics(self, initial_capital: float) -> Dict[str, Any]:
-        """Return zero-valued metrics when no data is available."""
+        """Metrics for a run that produced nothing — NOT a run that lost everything.
+
+        This used to return zeros for every field, which reads as a measurement:
+        ``profit_factor: 0`` says "measured, and every trade lost", and
+        ``sharpe_ratio: 0`` says "measured, and flat". For a strategy that never
+        generated a single trade, both statements are false — and a strategy
+        that never trades is exactly what a broken strategy looks like. This is
+        the metric most able to disguise a broken strategy as a merely
+        unproductive one.
+
+        ``None`` means NOT MEASURED and renders as an explicit "not reported".
+        ``final_equity`` and ``total_trades`` stay real numbers because they are
+        genuinely known: the run started with this capital and made no trades.
+        """
         return {
             "final_equity": initial_capital,
-            "total_return": 0, "annual_return": 0, "cagr": 0,
-            "max_drawdown": 0, "max_drawdown_duration": 0,
-            "sharpe_ratio": 0, "sortino_ratio": 0, "calmar_ratio": 0,
-            "volatility": 0, "downside_deviation": 0,
-            "var_95": 0, "cvar_95": 0,
-            "recovery_factor": 0, "tail_ratio": 0, "ulcer_index": 0,
-            "total_trades": 0, "win_rate": 0, "profit_factor": 0,
-            "profit_loss_ratio": 0, "max_consecutive_losses": 0,
-            "avg_holding_bars": 0, "avg_trade_pnl": 0,
-            "avg_win": 0, "avg_loss": 0,
-            "max_win": 0, "max_loss": 0,
+            "total_trades": 0,
+            "not_measured": True,
+            "not_measured_reason": (
+                "No trades were produced, so no performance metric could be "
+                "computed. These are not zeros and must not be read as a "
+                "measured loss."
+            ),
+            "total_return": None, "annual_return": None, "cagr": None,
+            "max_drawdown": None, "max_drawdown_duration": None,
+            "sharpe_ratio": None, "sortino_ratio": None, "calmar_ratio": None,
+            "volatility": None, "downside_deviation": None,
+            "var_95": None, "cvar_95": None,
+            "recovery_factor": None, "tail_ratio": None, "ulcer_index": None,
+            "win_rate": None, "profit_factor": None,
+            "profit_loss_ratio": None, "max_consecutive_losses": None,
+            "avg_holding_bars": None, "avg_trade_pnl": None,
+            "avg_win": None, "avg_loss": None,
+            "max_win": None, "max_loss": None,
         }
 
     @staticmethod

@@ -1,0 +1,1532 @@
+[
+ {
+  "file": "adaptive_moving_average.py",
+  "cls": "AdaptiveMovingAverageStrategy",
+  "registry_name": "adaptive_moving_average",
+  "bases": "Strategy",
+  "methods": "__init__;_compute_sma;generate_signal;_hold",
+  "lineno": 24,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "adx_strategy.py",
+  "cls": "ADXStrategy",
+  "registry_name": "adx",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 24,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "algebra.py",
+  "cls": "AlgebraStrategy",
+  "registry_name": "algebra",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 22,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "alternative_data_signals.py",
+  "cls": "AlternativeDataStrategy",
+  "registry_name": "alternative_data",
+  "bases": "Strategy",
+  "methods": "generate_signal;_score_card_spend;_score_satellite;_score_earnings;_score_web;_score_geo;_hold",
+  "lineno": 20,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "amdx.py",
+  "cls": "AMDXStrategy",
+  "registry_name": "amdx",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 22,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "amihud_reversal.py",
+  "cls": "AmihudReversalStrategy",
+  "registry_name": "amihud_reversal",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 29,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "animus.py",
+  "cls": "Animus",
+  "registry_name": "animus",
+  "bases": "DFStrategyAdapter;Strategy",
+  "methods": "__init__;_calculate_atr;_calculate_adx;_detect_anomaly;_detect_entry_signal;_get_feedback_risk;generate_signals;record_trade_result",
+  "lineno": 47,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "archive\\archive_macro_rates.py",
+  "cls": "ArchiveMacroRatesStrategy",
+  "registry_name": "archive_macro_rates",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_market_making.py",
+  "cls": "ArchiveMarketMakingStrategy",
+  "registry_name": "archive_market_making",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_mean_reversion_stat.py",
+  "cls": "ArchiveMeanReversionStatStrategy",
+  "registry_name": "archive_mean_reversion_stat",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_mfi_strategy.py",
+  "cls": "ArchiveMfiStrategy",
+  "registry_name": "archive_mfi_strategy",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_momentum_crash_filter.py",
+  "cls": "ArchiveMomentumCrashFilterStrategy",
+  "registry_name": "archive_momentum_crash_filter",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_momentum_factor.py",
+  "cls": "ArchiveMomentumFactorStrategy",
+  "registry_name": "archive_momentum_factor",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_monte_carlo_barrier.py",
+  "cls": "ArchiveMonteCarloBarrierStrategy",
+  "registry_name": "archive_monte_carlo_barrier",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_morning_star.py",
+  "cls": "ArchiveMorningStarStrategy",
+  "registry_name": "archive_morning_star",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_multi_indicator_voting.py",
+  "cls": "ArchiveMultiIndicatorVotingStrategy",
+  "registry_name": "archive_multi_indicator_voting",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_new_proposals.py",
+  "cls": "ArchiveNewProposalsStrategy",
+  "registry_name": "archive_new_proposals",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_obv_strategy.py",
+  "cls": "ArchiveObvStrategy",
+  "registry_name": "archive_obv_strategy",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_on_chain_momentum.py",
+  "cls": "ArchiveOnChainMomentumStrategy",
+  "registry_name": "archive_on_chain_momentum",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_options_put_call.py",
+  "cls": "ArchiveOptionsPutCallStrategy",
+  "registry_name": "archive_options_put_call",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_options_straddle.py",
+  "cls": "ArchiveOptionsStraddleStrategy",
+  "registry_name": "archive_options_straddle",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_pairs_cointegration.py",
+  "cls": "ArchivePairsCointegrationStrategy",
+  "registry_name": "archive_pairs_cointegration",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_pairs_trading.py",
+  "cls": "ArchivePairsTradingStrategy",
+  "registry_name": "archive_pairs_trading",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_parabolic_sar.py",
+  "cls": "ArchiveParabolicSarStrategy",
+  "registry_name": "archive_parabolic_sar",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_particle_filter.py",
+  "cls": "ArchiveParticleFilterStrategy",
+  "registry_name": "archive_particle_filter",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_pca_strategy.py",
+  "cls": "ArchivePcaStrategy",
+  "registry_name": "archive_pca_strategy",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_piercing_line.py",
+  "cls": "ArchivePiercingLineStrategy",
+  "registry_name": "archive_piercing_line",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_pivot_points.py",
+  "cls": "ArchivePivotPointsStrategy",
+  "registry_name": "archive_pivot_points",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_polynomial_regression.py",
+  "cls": "ArchivePolynomialRegressionStrategy",
+  "registry_name": "archive_polynomial_regression",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_quality_factor.py",
+  "cls": "ArchiveQualityFactorStrategy",
+  "registry_name": "archive_quality_factor",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_regime_based.py",
+  "cls": "ArchiveRegimeBasedStrategy",
+  "registry_name": "archive_regime_based",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_regime_hmm.py",
+  "cls": "ArchiveRegimeHmmStrategy",
+  "registry_name": "archive_regime_hmm",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_relative_vigor.py",
+  "cls": "ArchiveRelativeVigorStrategy",
+  "registry_name": "archive_relative_vigor",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_risk_parity.py",
+  "cls": "ArchiveRiskParityStrategy",
+  "registry_name": "archive_risk_parity",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_rsi_divergence_macd.py",
+  "cls": "ArchiveRsiDivergenceMacdStrategy",
+  "registry_name": "archive_rsi_divergence_macd",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_shooting_star.py",
+  "cls": "ArchiveShootingStarStrategy",
+  "registry_name": "archive_shooting_star",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_size_factor.py",
+  "cls": "ArchiveSizeFactorStrategy",
+  "registry_name": "archive_size_factor",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_social_sentiment.py",
+  "cls": "ArchiveSocialSentimentStrategy",
+  "registry_name": "archive_social_sentiment",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_stat_arb_zscore.py",
+  "cls": "ArchiveStatArbZscoreStrategy",
+  "registry_name": "archive_stat_arb_zscore",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_stochastic_oscillator.py",
+  "cls": "ArchiveStochasticOscillatorStrategy",
+  "registry_name": "archive_stochastic_oscillator",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_supply_demand_strategy.py",
+  "cls": "ArchiveSupplyDemandStrategy",
+  "registry_name": "archive_supply_demand_strategy",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_support_resistance_strategy.py",
+  "cls": "ArchiveSupportResistanceStrategy",
+  "registry_name": "archive_support_resistance_strategy",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_t3_strategy.py",
+  "cls": "ArchiveT3Strategy",
+  "registry_name": "archive_t3_strategy",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_tema_strategy.py",
+  "cls": "ArchiveTemaStrategy",
+  "registry_name": "archive_tema_strategy",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_three_black_crows.py",
+  "cls": "ArchiveThreeBlackCrowsStrategy",
+  "registry_name": "archive_three_black_crows",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_three_white_soldiers.py",
+  "cls": "ArchiveThreeWhiteSoldiersStrategy",
+  "registry_name": "archive_three_white_soldiers",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_trend_follow.py",
+  "cls": "ArchiveTrendFollowStrategy",
+  "registry_name": "archive_trend_follow",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_trend_following_cta.py",
+  "cls": "ArchiveTrendFollowingCtaStrategy",
+  "registry_name": "archive_trend_following_cta",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_trix_strategy.py",
+  "cls": "ArchiveTrixStrategy",
+  "registry_name": "archive_trix_strategy",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_value_factor.py",
+  "cls": "ArchiveValueFactorStrategy",
+  "registry_name": "archive_value_factor",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_vix_term_structure.py",
+  "cls": "ArchiveVixTermStructureStrategy",
+  "registry_name": "archive_vix_term_structure",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_vol_surface_arb.py",
+  "cls": "ArchiveVolSurfaceArbStrategy",
+  "registry_name": "archive_vol_surface_arb",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_volatility_arbitrage.py",
+  "cls": "ArchiveVolatilityArbitrageStrategy",
+  "registry_name": "archive_volatility_arbitrage",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_volatility_regime.py",
+  "cls": "ArchiveVolatilityRegimeStrategy",
+  "registry_name": "archive_volatility_regime",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_volatility_selling.py",
+  "cls": "ArchiveVolatilitySellingStrategy",
+  "registry_name": "archive_volatility_selling",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_vortex_strategy.py",
+  "cls": "ArchiveVortexStrategy",
+  "registry_name": "archive_vortex_strategy",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_williams_r.py",
+  "cls": "ArchiveWilliamsRStrategy",
+  "registry_name": "archive_williams_r",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_woodie_pivot.py",
+  "cls": "ArchiveWoodiePivotStrategy",
+  "registry_name": "archive_woodie_pivot",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_wyckoff_strategy.py",
+  "cls": "ArchiveWyckoffStrategy",
+  "registry_name": "archive_wyckoff_strategy",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\archive_yield_curve.py",
+  "cls": "ArchiveYieldCurveStrategy",
+  "registry_name": "archive_yield_curve",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 15,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\msnr_fixed.py",
+  "cls": "MSNRStrategyFixed",
+  "registry_name": "archive_msnr_fixed",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 18,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\quarterly_fixed.py",
+  "cls": "QuarterlyTheoryStrategyFixed",
+  "registry_name": "archive_quarterly_fixed",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 20,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "archive\\smc_fixed.py",
+  "cls": "SMCStrategyFixed",
+  "registry_name": "archive_smc_fixed",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 18,
+  "archive": true,
+  "live": false
+ },
+ {
+  "file": "aroon_strategy.py",
+  "cls": "AroonStrategy",
+  "registry_name": "aroon",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "atr_breakout.py",
+  "cls": "ATRBreakoutStrategy",
+  "registry_name": "atr_breakout",
+  "bases": "Strategy",
+  "methods": "__init__;_compute_atr;generate_signal;_hold",
+  "lineno": 24,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "attention_factors_stat_arb.py",
+  "cls": "AttentionFactorsStatArbStrategy",
+  "registry_name": "attention_factors_stat_arb",
+  "bases": "Strategy",
+  "methods": "__init__;compute_macd;generate_signal;generate_signals;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "bayesian_ridge.py",
+  "cls": "BayesianRidgeStrategy",
+  "registry_name": "bayesian_ridge",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "bollinger_squeeze.py",
+  "cls": "BollingerSqueezeStrategy",
+  "registry_name": "bollinger_squeeze",
+  "bases": "Strategy",
+  "methods": "__init__;_compute_bb;generate_signal;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "camarilla_pivot.py",
+  "cls": "CamarillaPivotStrategy",
+  "registry_name": "camarilla_pivot",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "carry_trade.py",
+  "cls": "CarryTradeStrategy",
+  "registry_name": "carry_trade",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "cci_strategy.py",
+  "cls": "CCIStrategy",
+  "registry_name": "cci",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "choppiness_index.py",
+  "cls": "ChoppinessIndexStrategy",
+  "registry_name": "choppiness_index",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 24,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "commodity_trend.py",
+  "cls": "CommodityTrendStrategy",
+  "registry_name": "commodity_trend",
+  "bases": "Strategy",
+  "methods": "__init__;_sma;generate_signal;_hold",
+  "lineno": 24,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "cot_strategy.py",
+  "cls": "COTStrategy",
+  "registry_name": "cot",
+  "bases": "Strategy",
+  "methods": "__init__;_load_cot;generate_signal;_hold",
+  "lineno": 22,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "crypto_funding.py",
+  "cls": "CryptoFundingStrategy",
+  "registry_name": "crypto_funding",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "crypto_specific.py",
+  "cls": "CryptoSpecificStrategy",
+  "registry_name": "crypto_specific",
+  "bases": "Strategy",
+  "methods": "__init__;_effective_mode;required_columns;warmup_period;_symbol;_levels;_base;compute_funding_rate_signal;_cascade_signal;_onchain_signal;_dex_signal;_mev_signal;generate_signal",
+  "lineno": 50,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "dark_cloud.py",
+  "cls": "DarkCloudCoverStrategy",
+  "registry_name": "dark_cloud_cover",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "dark_pool_flow.py",
+  "cls": "DarkPoolFlowStrategy",
+  "registry_name": "dark_pool_flow",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "deep_unified_mom.py",
+  "cls": "DeepUnifiedMomStrategy",
+  "registry_name": "deep_unified_mom",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;generate_signals;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "dema_strategy.py",
+  "cls": "DEMAStrategy",
+  "registry_name": "dema",
+  "bases": "Strategy",
+  "methods": "__init__;_ema;generate_signal;_hold",
+  "lineno": 24,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "dhaher_system.py",
+  "cls": "DhaherSystem",
+  "registry_name": "dhaher_system",
+  "bases": "DFStrategyAdapter;Strategy",
+  "methods": "__init__;_calculate_atr;_calculate_adx;_calculate_volume_profile;detect_order_blocks;detect_fvg;detect_bos;detect_liquidity_grab;generate_signals;check_take_profit;check_stop_loss;calculate_exit_price;trailing_stop_update;dynamic_position_exit",
+  "lineno": 30,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "dmi_strategy.py",
+  "cls": "DMIStrategy",
+  "registry_name": "dmi",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 24,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "doji_pattern.py",
+  "cls": "DojiPatternStrategy",
+  "registry_name": "doji_pattern",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "dxy_momentum.py",
+  "cls": "DXYMomentumStrategy",
+  "registry_name": "dxy_momentum",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "elder_ray.py",
+  "cls": "ElderRayStrategy",
+  "registry_name": "elder_ray",
+  "bases": "Strategy",
+  "methods": "__init__;_ema;generate_signal;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "elder_triple_screen.py",
+  "cls": "ElderTripleScreenStrategy",
+  "registry_name": "elder_triple_screen",
+  "bases": "Strategy",
+  "methods": "__init__;_ema;generate_signal;_hold",
+  "lineno": 24,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "em_carry.py",
+  "cls": "EMCarryStrategy",
+  "registry_name": "em_carry",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "ema_adx.py",
+  "cls": "EMAADXStrategy",
+  "registry_name": "ema_adx",
+  "bases": "Strategy",
+  "methods": "__init__;_adx;generate_signal;_hold",
+  "lineno": 24,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "engulfing_pattern.py",
+  "cls": "EngulfingPatternStrategy",
+  "registry_name": "engulfing_pattern",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "entropy_strategy.py",
+  "cls": "EntropyStrategy",
+  "registry_name": "entropy",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "evening_star.py",
+  "cls": "EveningStarStrategy",
+  "registry_name": "evening_star",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "ewma_vol.py",
+  "cls": "EWMAVolStrategy",
+  "registry_name": "ewma_vol",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "factor_model_strategy.py",
+  "cls": "FactorModelStrategy",
+  "registry_name": "factor_model_sdf",
+  "bases": "Strategy",
+  "methods": "generate_signal;_calc_loadings;_compute_sdf;_extract_close;_hold",
+  "lineno": 20,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "fibo_strategy.py",
+  "cls": "FiboStrategy",
+  "registry_name": "fibo",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 30,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "fibonacci.py",
+  "cls": "FibonacciStrategy",
+  "registry_name": "fibonacci",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 37,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "fibonacci_arc.py",
+  "cls": "FibonacciArcStrategy",
+  "registry_name": "fibonacci_arc",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "fibonacci_extension.py",
+  "cls": "FibonacciExtensionStrategy",
+  "registry_name": "fibonacci_extension",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "fibonacci_fan.py",
+  "cls": "FibonacciFanStrategy",
+  "registry_name": "fibonacci_fan",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "fibonacci_retracement.py",
+  "cls": "FibonacciRetracementStrategy",
+  "registry_name": "fibonacci_retracement",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "fibonacci_time.py",
+  "cls": "FibonacciTimeStrategy",
+  "registry_name": "fibonacci_time",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "fundamental_strategy.py",
+  "cls": "FundamentalStrategy",
+  "registry_name": "fundamental",
+  "bases": "Strategy",
+  "methods": "__init__;_zscore;_generic_signal;generate_signal;_hold",
+  "lineno": 24,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "garch_vol.py",
+  "cls": "GARCHVolStrategy",
+  "registry_name": "garch_vol",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "gold_inflation.py",
+  "cls": "GoldInflationStrategy",
+  "registry_name": "gold_inflation",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "half_life_mean_reversion.py",
+  "cls": "HalfLifeMeanReversionStrategy",
+  "registry_name": "half_life_mean_reversion",
+  "bases": "Strategy",
+  "methods": "__init__;_compute_half_life;generate_signal;_hold",
+  "lineno": 24,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "hammer_pattern.py",
+  "cls": "HammerPatternStrategy",
+  "registry_name": "hammer_pattern",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "harami_pattern.py",
+  "cls": "HaramiPatternStrategy",
+  "registry_name": "harami_pattern",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "hawkes_momentum.py",
+  "cls": "HawkesMomentumStrategy",
+  "registry_name": "hawkes_momentum",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 40,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "hedge_fund_stat_arb.py",
+  "cls": "HedgeFundStatArbStrategy",
+  "registry_name": "hedge_fund_stat_arb",
+  "bases": "BaseStrategy;RiskMixin",
+  "methods": "__init__;required_columns;warmup_period;generate_signal;_signal_from_dataframe;_signal_from_dict;_decode_zscore;_compute_zscore;_kelly_size;_hold;risk_check;check_stop_loss;check_take_profit",
+  "lineno": 34,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "hull_ma.py",
+  "cls": "HullMAStrategy",
+  "registry_name": "hull_ma",
+  "bases": "Strategy",
+  "methods": "__init__;_wma;generate_signal;_hold",
+  "lineno": 24,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "hurst_exponent.py",
+  "cls": "HurstExponentStrategy",
+  "registry_name": "hurst_exponent",
+  "bases": "Strategy",
+  "methods": "__init__;_hurst;generate_signal;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "ichimoku_cloud.py",
+  "cls": "IchimokuCloudStrategy",
+  "registry_name": "ichimoku_cloud",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "ict.py",
+  "cls": "ICTStrategy",
+  "registry_name": "ict_ote",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "ict_strategy.py",
+  "cls": "ICTStrategy",
+  "registry_name": "ict_strategy",
+  "bases": "Strategy",
+  "methods": "__init__;_fvg_signal;_order_block_signal;_displacement_signal;generate_signal;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "inverted_hammer.py",
+  "cls": "InvertedHammerStrategy",
+  "registry_name": "inverted_hammer",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "kalman_filter.py",
+  "cls": "KalmanFilterStrategy",
+  "registry_name": "kalman_filter",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "kaufman_ama.py",
+  "cls": "KaufmanAMAStrategy",
+  "registry_name": "kaufman_ama",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "kelly_optimal.py",
+  "cls": "KellyOptimalStrategy",
+  "registry_name": "kelly_optimal",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "keltner_squeeze.py",
+  "cls": "KeltnerSqueezeStrategy",
+  "registry_name": "keltner_squeeze",
+  "bases": "Strategy",
+  "methods": "__init__;_compute_atr;_ema;generate_signal;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "kmeans_regime.py",
+  "cls": "KMeansRegimeStrategy",
+  "registry_name": "kmeans_regime",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "kronos_wrapper.py",
+  "cls": "KronosSignalProvider",
+  "registry_name": "kronos",
+  "bases": "DFStrategyAdapter;Strategy",
+  "methods": "__init__;_init_model;generate_signals",
+  "lineno": 64,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "kronos_wrapper.py",
+  "cls": "KronosEnsembleStrategy",
+  "registry_name": "kronos_ensemble",
+  "bases": "DFStrategyAdapter;Strategy",
+  "methods": "__init__;generate_signals;check_take_profit;check_stop_loss;calculate_exit_price;trailing_stop_update;dynamic_position_exit",
+  "lineno": 218,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "linear_regression_channel.py",
+  "cls": "LinearRegressionChannelStrategy",
+  "registry_name": "linear_regression_channel",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "macro_fx.py",
+  "cls": "MacroFXStrategy",
+  "registry_name": "macro_fx",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "market_maker.py",
+  "cls": "MarketMakingStrategy",
+  "registry_name": "market_maker",
+  "bases": "BaseStrategy;RiskMixin",
+  "methods": "__init__;required_columns;warmup_period;generate_signal",
+  "lineno": 13,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "market_profile.py",
+  "cls": "MarketProfileStrategy",
+  "registry_name": "market_profile",
+  "bases": "Strategy",
+  "methods": "__init__;strategy_type;description;generate_signal;get_parameters;validate;_calculate_profile",
+  "lineno": 42,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "mean_reversion.py",
+  "cls": "MeanReversionStrategy",
+  "registry_name": "mean_reversion",
+  "bases": "BaseStrategy;RiskMixin",
+  "methods": "__init__;required_columns;warmup_period;generate_signal;_rsi",
+  "lineno": 13,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "microstructure_alpha.py",
+  "cls": "MicrostructureAlphaStrategy",
+  "registry_name": "microstructure_alpha",
+  "bases": "Strategy",
+  "methods": "__init__;_extract_ticks;_ofi;_vpin;_delta;_absorption;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "ml\\strategies.py",
+  "cls": "XGBoostAlphaMLStrategy",
+  "registry_name": "xgboost_alpha_ml",
+  "bases": "Strategy",
+  "methods": "__init__;train;generate_signal;_build_feature_frame;_build_target",
+  "lineno": 28,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "momentum_breakout.py",
+  "cls": "MomentumBreakoutStrategy",
+  "registry_name": "momentum_breakout_strategy",
+  "bases": "BaseStrategy;RiskMixin",
+  "methods": "__init__;required_columns;warmup_period;generate_signal",
+  "lineno": 13,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "msnr.py",
+  "cls": "MSNRStrategy",
+  "registry_name": "msnr",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 28,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "msnr_alchemist_pro.py",
+  "cls": "MSNRAlchemistPro",
+  "registry_name": "msnr_alchemist_pro",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 111,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "multi_timeframe_strategy.py",
+  "cls": "MultiTimeframeStrategy",
+  "registry_name": "multi_timeframe",
+  "bases": "Strategy",
+  "methods": "__init__;_extract;_detect_trend;_detect_volatility;_check_alignment;generate_signal;_hold",
+  "lineno": 36,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "native_smc_strategy.py",
+  "cls": "NativeSMCStrategy",
+  "registry_name": "native_smc",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold;check_take_profit;check_stop_loss;calculate_exit_price;trailing_stop_update;dynamic_position_exit",
+  "lineno": 26,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "pairs_trade_strategy.py",
+  "cls": "PairsTradeStrategy",
+  "registry_name": "pairs_trade",
+  "bases": "Strategy",
+  "methods": "__init__;_extract_close;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "probability_distribution_strategy.py",
+  "cls": "ProbabilityDistributionStrategy",
+  "registry_name": "probability_distribution",
+  "bases": "BaseStrategy;RiskMixin",
+  "methods": "__init__;required_columns;warmup_period;generate_signal;risk_check;check_stop_loss;check_take_profit;_hold",
+  "lineno": 56,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "qlib_strategy_adapter.py",
+  "cls": "QlibStrategyAdapter",
+  "registry_name": "qlib_adapter",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 27,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "quantdinger_adapter.py",
+  "cls": "QuantDingerStrategyAdapter",
+  "registry_name": "quantdinger_adapter",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;require_quantdinger;_resolve_handler;_invoke;_extract_action;_map_decision;_decision_field;_hold",
+  "lineno": 90,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "quantmuse_adapter.py",
+  "cls": "QuantMuseStrategyAdapter",
+  "registry_name": "quantmuse_adapter",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_prepare_inputs;_map_result;_hold",
+  "lineno": 30,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "quarterly_theory.py",
+  "cls": "QuarterlyTheoryStrategy",
+  "registry_name": "quarterly",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 22,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "scalping.py",
+  "cls": "ScalpingStrategy",
+  "registry_name": "scalping",
+  "bases": "BaseStrategy;RiskMixin",
+  "methods": "__init__;required_columns;warmup_period;generate_signal",
+  "lineno": 13,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "smc_strategy.py",
+  "cls": "SMCStrategy",
+  "registry_name": "smc",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_detect_fvg;_detect_order_block;_detect_structure;_detect_liquidity_sweep;_calculate_ema;_passes_guard;_hold",
+  "lineno": 22,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "stat_arb.py",
+  "cls": "StatArbitrageStrategy",
+  "registry_name": "stat_arb",
+  "bases": "BaseStrategy;RiskMixin",
+  "methods": "__init__;required_columns;warmup_period;generate_signal;_calculate_spread;_z_score;_hedge_ratio",
+  "lineno": 13,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "statistical_arbitrage.py",
+  "cls": "StatisticalArbitrageStrategy",
+  "registry_name": "statistical_arbitrage",
+  "bases": "Strategy",
+  "methods": "__init__;required_columns;warmup_period;_compute_pca;_symbol;_universe;generate_signal",
+  "lineno": 41,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "tradebobby_smc_scanner.py",
+  "cls": "TradeBobbySMCStrategy",
+  "registry_name": "tradebobby_smc",
+  "bases": "DFStrategyAdapter;Strategy",
+  "methods": "__init__;generate_signals;check_take_profit;check_stop_loss;calculate_exit_price;trailing_stop_update;dynamic_position_exit",
+  "lineno": 517,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "trend_follow_strategy.py",
+  "cls": "TrendFollowStrategy",
+  "registry_name": "trend_follow",
+  "bases": "Strategy",
+  "methods": "__init__;required_columns;warmup_period;_adx;_atr;_symbol;generate_signal",
+  "lineno": 36,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "tsmom_strategy.py",
+  "cls": "TSMOMStrategy",
+  "registry_name": "tsmom",
+  "bases": "Strategy",
+  "methods": "__init__;_extract_close;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "unified_retail.py",
+  "cls": "UnifiedRetailStrategy",
+  "registry_name": "unified_retail",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_snr_analysis",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "vol_managed_momentum.py",
+  "cls": "VolManagedMomentumStrategy",
+  "registry_name": "vol_managed_momentum",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold",
+  "lineno": 29,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "volatility_breakout.py",
+  "cls": "VolatilityBreakoutStrategy",
+  "registry_name": "volatility_breakout",
+  "bases": "BaseStrategy;RiskMixin",
+  "methods": "__init__;required_columns;warmup_period;generate_signal",
+  "lineno": 13,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "volume_delta.py",
+  "cls": "VolumeDeltaStrategy",
+  "registry_name": "volume_delta",
+  "bases": "Strategy",
+  "methods": "__init__;strategy_type;description;generate_signal;get_parameters;validate;_calculate_deltas",
+  "lineno": 40,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "wyckoff.py",
+  "cls": "WyckoffStrategy",
+  "registry_name": "wyckoff",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;_hold_signal",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "x_trend_few_shot.py",
+  "cls": "XTrendFewShotStrategy",
+  "registry_name": "x_trend_few_shot",
+  "bases": "Strategy",
+  "methods": "__init__;generate_signal;generate_signals;_hold",
+  "lineno": 23,
+  "archive": false,
+  "live": true
+ },
+ {
+  "file": "xgboost_alpha_strategy.py",
+  "cls": "XGBoostAlphaStrategy",
+  "registry_name": "xgboost_alpha",
+  "bases": "Strategy",
+  "methods": "__init__;_extract_array;generate_signal;_hold",
+  "lineno": 21,
+  "archive": false,
+  "live": true
+ }
+]

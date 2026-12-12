@@ -1,9 +1,15 @@
 # Package init
 
 __all__ = [
-    'fallback_chain',
-    'provider_interface',
-    'provider_registry',
+    "authenticity",
+    "fallback_chain",
+    "provider_interface",
+    "provider_registry",
+    "FinancePyFetcherError",
 ]
 
-from . import fallback_chain, provider_interface, provider_registry
+from . import authenticity, fallback_chain, provider_interface, provider_registry
+
+
+class FinancePyFetcherError(Exception):
+    """Raised when the FinancePy fetcher adapter cannot proceed."""

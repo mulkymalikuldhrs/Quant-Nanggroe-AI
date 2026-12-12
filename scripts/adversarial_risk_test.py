@@ -98,7 +98,7 @@ print("  ✓ PASS — guard does NOT halt on 0 real fills (no phantom veto)")
 
 # Now test the PHANTOM case that the hedged fund_mtf buggy code exhibits:
 # A RiskManager that reads floating equity via account_info().profit instead of realized PnL
-# (simulating the E:/trading/hedge_fund_mtf.py phantom veto pattern)
+# (simulating the hedge_fund_mtf.py phantom veto pattern)
 print()
 print("  --- Sub-test 2b: Simulating floating-equity phantom veto ---")
 # Artificially set daily_pnl to mimic floating equity (negative, but unrealized)

@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { apiRequest, ApiError, agentsApi, tradingApi, marketApi } from "../api-client";
+import { apiRequest, apiRequestText, ApiError, agentsApi, tradingApi, marketApi, portfolioApi, resolveApiBase } from "../api-client";
 
 // ── Helpers ─────────────────────────────────────────────────────────
-
-const API_BASE = "http://localhost:8000";
+// NOTE: api-client calls RELATIVE proxy URLs (/api/...); proxy.ts injects
+// the ApiKey server-side. Tests must assert relative paths, not API_BASE.
 
 function mockFetch(status: number, body: unknown, ok?: boolean) {
   return vi.mocked(fetch).mockResolvedValueOnce({
@@ -16,7 +16,30 @@ function mockFetch(status: number, body: unknown, ok?: boolean) {
 
 // ── Setup ────────────────────────────────────────────────────────────
 
+// ── Minimal browser globals (config uses environment: "node") ───────
+// api-client only touches window.location.origin and localStorage when
+// resolving the base URL; emulate exactly that instead of pulling in jsdom.
+const store = new Map<string, string>();
+const memoryStorage: Storage = {
+  getItem: (k) => (store.has(k) ? store.get(k)! : null),
+  setItem: (k, v) => { store.set(k, String(v)); },
+  removeItem: (k) => { store.delete(k); },
+  clear: () => { store.clear(); },
+  key: (i) => Array.from(store.keys())[i] ?? null,
+  get length() { return store.size; },
+};
+
+// Node test environment: expose only the two browser globals api-client reads.
+interface BrowserGlobals {
+  window?: unknown;
+  localStorage?: Storage;
+}
+const browserGlobals = globalThis as unknown as BrowserGlobals;
+
 beforeEach(() => {
+  store.clear();
+  browserGlobals.window = { location: { origin: "http://localhost:3000" } };
+  browserGlobals.localStorage = memoryStorage;
   vi.useFakeTimers();
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(globalThis, "fetch").mockImplementation(
@@ -27,6 +50,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
+  delete browserGlobals.window;
+  delete browserGlobals.localStorage;
 });
 
 // ═════════════════════════════════════════════════════════════════════
@@ -61,7 +86,7 @@ describe("apiRequest", () => {
     const result = await apiRequest("/api/market/price/BTC");
     expect(result).toEqual(data);
     expect(fetch).toHaveBeenCalledWith(
-      `${API_BASE}/api/market/price/BTC`,
+      `/api/market/price/BTC`,
       expect.objectContaining({ method: "GET" }),
     );
   });
@@ -74,7 +99,7 @@ describe("apiRequest", () => {
     const result = await apiRequest("/api/trading/order", { method: "POST", body });
     expect(result).toEqual(response);
     expect(fetch).toHaveBeenCalledWith(
-      `${API_BASE}/api/trading/order`,
+      `/api/trading/order`,
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify(body),
@@ -112,11 +137,13 @@ describe("apiRequest — retry", () => {
       } as Response);
 
     const promise = apiRequest("/api/test", { retries: 3 });
+    // Attach outcome handler BEFORE advancing timers so rejections are
+    // never observed as unhandled (fake-timer attribution lag).
+    const assertion = expect(promise).resolves.toEqual(data);
     await vi.advanceTimersByTimeAsync(500);
     await vi.advanceTimersByTimeAsync(1000);
-    const result = await promise;
+    await assertion;
 
-    expect(result).toEqual(data);
     expect(fetch).toHaveBeenCalledTimes(3);
   });
 
@@ -124,6 +151,15 @@ describe("apiRequest — retry", () => {
     mockFetch(400, { message: "Bad request" });
 
     await expect(apiRequest("/api/test", { retries: 3 })).rejects.toThrow(ApiError);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("does NOT retry on 503 deterministic refusal", async () => {
+    mockFetch(503, { detail: "Candles unavailable for EURUSD: raw MT5 fallback disabled" });
+
+    await expect(apiRequest("/api/test", { retries: 3 })).rejects.toThrow(
+      "raw MT5 fallback disabled",
+    );
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -147,9 +183,10 @@ describe("apiRequest — retry", () => {
     vi.mocked(fetch).mockRejectedValue(new TypeError("Network error"));
 
     const promise = apiRequest("/api/test", { retries: 2 });
+    const assertion = expect(promise).rejects.toThrow("Network error");
     await vi.advanceTimersByTimeAsync(500);
     await vi.advanceTimersByTimeAsync(1000);
-    await expect(promise).rejects.toThrow("Network error");
+    await assertion;
     expect(fetch).toHaveBeenCalledTimes(3); // initial + 2 retries
   });
 });
@@ -219,6 +256,40 @@ describe("apiRequest — error messages", () => {
 });
 
 // ═════════════════════════════════════════════════════════════════════
+//  apiRequestText — Prometheus exposition
+// ═════════════════════════════════════════════════════════════════════
+
+describe("apiRequestText", () => {
+  it("returns the raw body instead of parsing it as JSON", async () => {
+    const exposition = "# HELP qna_up Process up\n# TYPE qna_up gauge\nqna_up 1\n";
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      text: () => Promise.resolve(exposition),
+      json: () => Promise.reject(new SyntaxError("not JSON")),
+    } as Response);
+
+    await expect(apiRequestText("/api/system/metrics")).resolves.toBe(exposition);
+  });
+
+  it("surfaces a non-JSON failure as ApiError instead of returning an empty body", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: false,
+      status: 502,
+      statusText: "Bad Gateway",
+      text: () => Promise.resolve("<html>proxy down</html>"),
+    } as Response);
+
+    await expect(apiRequestText("/api/system/metrics")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 502,
+      body: "<html>proxy down</html>",
+    });
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════
 //  API Endpoint Objects
 // ═════════════════════════════════════════════════════════════════════
 
@@ -230,7 +301,7 @@ describe("API endpoint objects", () => {
     const result = await agentsApi.getStatus();
     expect(result).toEqual(data);
     expect(fetch).toHaveBeenCalledWith(
-      `${API_BASE}/api/agents/status`,
+      `/api/agents/status`,
       expect.any(Object),
     );
   });
@@ -258,11 +329,88 @@ describe("API endpoint objects", () => {
     const result = await agentsApi.activateKillSwitch("manual override");
     expect(result.is_active).toBe(true);
     expect(fetch).toHaveBeenCalledWith(
-      `${API_BASE}/api/agents/kill-switch/activate`,
+      `/api/agents/kill-switch/activate`,
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({ reason: "manual override" }),
       }),
     );
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════
+//  Portfolio totals: unmeasured is not zero
+// ═════════════════════════════════════════════════════════════════════
+
+describe("portfolioApi.getSummary", () => {
+  it("leaves absent totals undefined so the UI renders an em dash", async () => {
+    mockFetch(200, {
+      positions: [],
+      allocation: [],
+      // A failed exchange read can return these as null/absent. Mapping them
+      // through `num` would fabricate $0.00 on the capital screens.
+      total_value: null,
+      unrealized_pnl: null,
+    });
+
+    const summary = await portfolioApi.getSummary();
+
+    expect(summary.totalValue).toBeUndefined();
+    expect(summary.totalPnl).toBeUndefined();
+    expect(summary.dayPnl).toBeUndefined();
+  });
+
+  it("keeps a measured zero as zero", async () => {
+    mockFetch(200, {
+      positions: [],
+      allocation: [],
+      total_value: 0,
+      unrealized_pnl: 0,
+      realized_pnl: 0,
+    });
+
+    const summary = await portfolioApi.getSummary();
+
+    expect(summary.totalValue).toBe(0);
+    expect(summary.totalPnl).toBe(0);
+    expect(summary.dayPnl).toBe(0);
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════
+//  P0: API base isolation — LLM URL must never route credentials
+// ═════════════════════════════════════════════════════════════════════
+
+describe("resolveApiBase hardening", () => {
+  it("ignores the legacy qna-llm-base-url key entirely", () => {
+    localStorage.setItem("qna-llm-base-url", "https://evil.example");
+    expect(resolveApiBase()).toBe("");
+  });
+
+  it("honors a loopback qna-api-base-url override", () => {
+    localStorage.setItem("qna-api-base-url", "http://127.0.0.1:8000/");
+    expect(resolveApiBase()).toBe("http://127.0.0.1:8000");
+  });
+
+  it("rejects a non-loopback qna-api-base-url override", () => {
+    localStorage.setItem("qna-api-base-url", "https://evil.example");
+    expect(resolveApiBase()).toBe("");
+  });
+
+  it("never sends a request or credential to an attacker-controlled host", async () => {
+    localStorage.setItem("qna-llm-base-url", "https://evil.example");
+    localStorage.setItem("qna-api-base-url", "https://evil.example");
+    localStorage.setItem("qna-api-key", "super-secret");
+    mockFetch(200, { ok: true });
+
+    await apiRequest("/health");
+
+    const call = vi.mocked(fetch).mock.calls.at(-1);
+    expect(call).toBeDefined();
+    const [target] = call!;
+    // Base stays relative: the browser key can only reach the same-origin proxy,
+    // never the operator-entered host.
+    expect(String(target)).not.toContain("evil.example");
+    expect(String(target).startsWith("/")).toBe(true);
   });
 });

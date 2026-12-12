@@ -12,6 +12,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class HammerPatternStrategy(Strategy):
     """Hammer Pattern — bullish reversal candlestick pattern."""
+    required_indicators = ["close", "high", "low", "open"]
 
     name = "hammer_pattern"
     description = "Hammer candlestick: bullish reversal pattern"

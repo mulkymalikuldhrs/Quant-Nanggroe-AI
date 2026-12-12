@@ -3,7 +3,7 @@
 QNA Production Bridge v2 — Full engine/ wiring for live_engine.py
 
 Wires:
-  - engine/strategy/strategies via create_strategy() factory
+  - engine/strategies via create_strategy() factory
   - engine/regime/ (HMMRegimeDetector)
   - engine/execution/ (Order, ExecutionManager)
   - engine/risk/ (KillSwitch, DrawdownMonitor, PositionSizer)
@@ -14,9 +14,12 @@ Self-contained: graceful degradation if any engine module fails to import.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import math
 import os
 import time
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -33,6 +36,9 @@ class Signal:
     confidence: float = 0.5
     strategy: str = ""
     price: float = 0.0
+    quantity: Optional[float] = None
+    stop_loss: Optional[float] = None
+    take_profit: Optional[float] = None
     reason: str = ""
     metadata: Dict = field(default_factory=dict)
     timestamp: float = field(default_factory=time.time)
@@ -85,8 +91,11 @@ class ProductionStrategyRunner:
     """Loads ALL engine/ strategies via create_strategy() factory.
 
     Walk-forward filtering: when a WalkForwardRegistry is available and
-    contains results, strategies with negative average OOS Sharpe or that
-    have decayed are excluded from signal generation.
+    contains results, strategies with negative average OOS Sharpe, that have
+    decayed, or whose walk-forward evidence is INCOMPLETE (no training
+    reference to compare against, or no out-of-sample folds at all) are
+    excluded from signal generation. An unmeasured strategy is not a
+    validated one, so the filter fails closed.
     Falls back to empty set if engine imports fail.
     """
     
@@ -163,11 +172,40 @@ class ProductionStrategyRunner:
                     if wf_reg is not None:
                         meta = wf_reg.get(name)
                         if meta is not None and meta.walk_forward_results:
-                            if wf_reg.decayed(name):
+                            # decayed() is three-state: None means "no fold
+                            # carries a training reference", i.e. the decay
+                            # comparison was never made. None is falsy, so a
+                            # bare `if decayed(...)` would fall through and
+                            # admit a strategy whose decay is unknown. This is
+                            # a live-money admission path, so it fails CLOSED:
+                            # unknown is excluded, not admitted.
+                            decay_verdict = wf_reg.decayed(name)
+                            if decay_verdict is None:
+                                skipped_wf += 1
+                                log.debug(
+                                    "Skip %s: walk-forward decay UNDECIDABLE "
+                                    "(no training reference)",
+                                    name,
+                                )
+                                continue
+                            if decay_verdict:
                                 skipped_wf += 1
                                 log.debug("Skip %s: walk-forward decayed", name)
                                 continue
-                            avg_oos = sum(meta.oos_sharpes) / len(meta.oos_sharpes) if meta.oos_sharpes else 0.0
+                            # A strategy with recorded folds but no OOS sharpes
+                            # was never measured out-of-sample. Defaulting that
+                            # to 0.0 fabricates a measured-zero Sharpe, and
+                            # `0.0 < 0.0` is False, so the strategy is admitted.
+                            # Absent folds are undecidable, not zero -- fail
+                            # closed for the same reason.
+                            if not meta.oos_sharpes:
+                                skipped_wf += 1
+                                log.debug(
+                                    "Skip %s: no out-of-sample folds to judge",
+                                    name,
+                                )
+                                continue
+                            avg_oos = sum(meta.oos_sharpes) / len(meta.oos_sharpes)
                             if avg_oos < 0.0:
                                 skipped_wf += 1
                                 log.debug("Skip %s: negative OOS sharpe (%.4f)", name, avg_oos)
@@ -330,82 +368,6 @@ class RegimeAwareExecution:
 # ProductionExecutionManager
 # ---------------------------------------------------------------------------
 
-class SyncPaperBroker:
-    """Synchronous wrapper around PaperExchangeBroker for live_engine compatibility."""
-
-    _loop = None  # class-level persistent event loop (created on demand)
-
-    def __init__(self, initial_capital: float = 10000.0):
-        self._broker = None
-        self._capital = initial_capital
-
-    @classmethod
-    def _get_loop(cls):
-        """Return the persistent class-level loop; create only if missing/closed."""
-        import asyncio
-        if cls._loop is None or cls._loop.is_closed():
-            cls._loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(cls._loop)
-        return cls._loop
-
-    def _ensure(self):
-        if self._broker is not None:
-            return
-        from quant_nanggroe.exchange.paper_broker import PaperExchangeBroker
-        self._broker = PaperExchangeBroker(initial_capital=self._capital)
-        try:
-            loop = self._get_loop()
-            loop.run_until_complete(self._broker.connect())
-        except Exception:
-            pass
-
-    def place_order(self, symbol: str, side: str, qty: float, price: float) -> Optional[Dict]:
-        self._ensure()
-        from quant_nanggroe.types.orders import OrderSide, OrderType
-        os = OrderSide.BUY if side == "buy" else OrderSide.SELL
-        try:
-            loop = self._get_loop()
-            order = loop.run_until_complete(
-                self._broker.place_order(
-                    symbol=symbol,
-                    side=os,
-                    order_type=OrderType.MARKET,
-                    quantity=qty,
-                )
-            )
-            return {
-                "symbol": order.symbol,
-                "side": side,
-                "qty": qty,
-                "price": price,
-                "fill_id": order.id,
-                "strategy": "exchange",
-                "mode": "paper_broker",
-                "status": order.status.value,
-            }
-        except Exception as e:
-            log.debug(f"Paper broker order failed: {e}")
-            return None
-
-    def get_balance(self) -> float:
-        self._ensure()
-        try:
-            loop = self._get_loop()
-            bal = loop.run_until_complete(self._broker.get_balance())
-            return bal.get("USDT", bal.get("total", 0))
-        except Exception:
-            return self._capital
-
-    def get_positions(self) -> list:
-        self._ensure()
-        try:
-            loop = self._get_loop()
-            pos = loop.run_until_complete(self._broker.get_positions())
-            return pos
-        except Exception:
-            return []
-
-
 class ProductionExecutionManager:
     """Wires exchange layer + engine/execution/ for order management."""
 
@@ -413,160 +375,260 @@ class ProductionExecutionManager:
         self.db = db
         self._exec_mgr = None
         self._order_mgr = None
-        self._paper = None
         self._mt5 = None
 
     def _lazy_init(self):
-        if self._exec_mgr is None:
-            try:
-                from quant_nanggroe.engine.execution.order import OrderManager
-                from quant_nanggroe.engine.risk.kill_switch import configure_kill_switch_file
-                configure_kill_switch_file()  # C5: converge on one shared kill-switch truth
-                from quant_nanggroe.engine.execution.builder import build_execution_manager
-                # P0 fix: honor QNA_LIVE_TRADING so the production bridge can
-                # actually trade live (previously always paper-only).
-                _allow_live = os.environ.get("QNA_LIVE_TRADING", "0") == "1"
-                self._exec_mgr = build_execution_manager(allow_live=_allow_live)
-                self._order_mgr = OrderManager()
-                log.info("ExecutionManager loaded (constitutional risk enforced)")
-            except Exception as e:
-                log.debug(f"No execution engine: {e}")
-        # v6.5.0: Skip paper broker when MT5 is live
-        # F5 fix: converge env flags — QNA_LIVE_TRADING or QNA_MT5_LIVE both
-        # mean "live intent" (previously the split let live-intent traffic hit
-        # SyncPaperBroker when only QNA_LIVE_TRADING was set).
-        _live_intent = (
+        """Initialize exactly one broker path through the canonical builder.
+
+        The previous bridge created a second MT5Broker beside ExecutionManager
+        and submitted directly to it. That bypassed the manager's permission,
+        liquidity, cooldown, position, governance, and risk guard pipeline.
+        """
+        if self._exec_mgr is not None and self._mt5 is not None:
+            return
+
+        live_intent = (
             os.environ.get("QNA_LIVE_TRADING") == "1"
             or os.environ.get("QNA_MT5_LIVE") == "1"
         )
-        if self._paper is None and not _live_intent:
-            try:
-                self._paper = SyncPaperBroker()
-                log.info("PaperExchangeBroker loaded via sync wrapper (MT5 not live)")
-            except Exception as e:
-                log.debug(f"No paper broker: {e}")
-        elif _live_intent:
-            log.info("MT5 live — SyncPaperBroker DISABLED")
-        # ponytail: live MT5 backend — opt-in via env, fail-closed (no terminal -> skipped, not silent)
-        if _live_intent and self._mt5 is None:
-            try:
-                from quant_nanggroe.connectors.mt5_broker import MT5Broker
-                self._mt5 = MT5Broker(
-                    login=int(os.environ.get("MT5_LOGIN", "0")),
-                    password=os.environ.get("MT5_PASSWORD", ""),
-                    server=os.environ.get("MT5_SERVER", ""),
-                )
-                self._mt5.connect()
-                log.info("MT5Broker LIVE connected")
-            except Exception as e:
-                log.warning(f"MT5 live unavailable (fail-closed): {e}")
+        if not live_intent:
+            raise RuntimeError(
+                "Live execution is disabled: set QNA_LIVE_TRADING=1 only after "
+                "the account and strategy have been explicitly authorized"
+            )
+
+        try:
+            from quant_nanggroe.engine.execution.builder import build_execution_manager
+            from quant_nanggroe.engine.risk.kill_switch import configure_kill_switch_file
+
+            configure_kill_switch_file()
+            self._exec_mgr = build_execution_manager(allow_live=True)
+            self._mt5 = self._exec_mgr.get_mt5_connector()
+            if self._mt5 is None or not getattr(self._mt5, "connected", False):
+                self._exec_mgr = None
                 self._mt5 = None
+                raise RuntimeError(
+                    "Canonical ExecutionManager has no connected, policy-approved MT5 broker"
+                )
+            log.info("Canonical ExecutionManager loaded; all orders use its guarded pipeline")
+        except Exception as exc:
+            self._exec_mgr = None
+            self._mt5 = None
+            log.error("Canonical execution initialization failed closed: %s", exc)
+            raise
 
     def execute_signal(
         self, signal, price: float, balance: float
     ) -> Optional[Dict]:
+        """Synchronous compatibility wrapper for non-async engine callers."""
         try:
-            return self._execute_signal_inner(signal, price, balance)
-        except Exception as e:
-            _record_lesson(e, f"execute_signal {getattr(signal,'symbol',None)}")
-            log.error(f"execute_signal failed (recorded): {e}")
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(self.execute_signal_async(signal, price, balance))
+        raise RuntimeError(
+            "execute_signal() cannot run inside an active event loop; "
+            "use await execute_signal_async()"
+        )
+
+    async def execute_signal_async(
+        self, signal, price: float, balance: float
+    ) -> Optional[Dict]:
+        """Convert a validated signal to an Order and use the canonical gateway."""
+        try:
+            return await self._execute_signal_inner(signal, price, balance)
+        except Exception as exc:
+            _record_lesson(exc, f"execute_signal {getattr(signal, 'symbol', None)}")
+            log.error("execute_signal failed (recorded): %s", exc)
             raise
 
-    def _execute_signal_inner(
+    async def execute_order(self, order):
+        """Submit a fully specified Order through the canonical manager."""
+        self._lazy_init()
+        return await self._exec_mgr.execute_order(order)
+
+    async def _execute_signal_inner(
         self, signal, price: float, balance: float
     ) -> Optional[Dict]:
         if signal is None:
-            return None
-        if signal.side not in ("buy", "sell"):
-            return None
+            raise ValueError("Signal is required")
+
+        symbol = str(getattr(signal, "symbol", "") or "").strip()
+        side = str(getattr(signal, "side", "") or "").strip().lower()
+        strategy = str(getattr(signal, "strategy", "") or "").strip()
+        try:
+            reference_price = float(price)
+            account_balance = float(balance)
+            quantity = float(
+                getattr(signal, "quantity", None)
+                or (getattr(signal, "metadata", {}) or {}).get("quantity", 0.0)
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Signal price, balance, and quantity must be numeric") from exc
+
+        if not symbol:
+            raise ValueError("Signal symbol is required")
+        if side not in ("buy", "sell"):
+            raise ValueError("Signal side must be buy or sell")
+        if not strategy:
+            raise ValueError("Signal must identify its strategy")
+        if not math.isfinite(reference_price) or reference_price <= 0:
+            raise ValueError("Signal reference price must be finite and positive")
+        if not math.isfinite(account_balance) or account_balance <= 0:
+            raise ValueError("Account balance must be finite and positive")
+        if not math.isfinite(quantity) or quantity <= 0:
+            raise ValueError(
+                "Signal has no validated positive quantity; automatic notional "
+                "guessing is disabled until position sizing is supplied"
+            )
 
         self._lazy_init()
-        size = balance * 0.01 if balance > 0 else 10.0
-        qty = size / price if price > 0 else 0
 
-        # Fail-safe stops: 16 strategies emit signals with sl/tp=None (audit
-        # 2026-07-28). Naked positions = unbounded DD. Derive a conservative
-        # default stop from price when the strategy didn't supply one, so a live
-        # order is NEVER placed without a protective stop. R:R ~1:2.
-        sl = getattr(signal, "stop_loss", None)
-        tp = getattr(signal, "take_profit", None)
-        if sl is None or tp is None:
-            fall_sl = price * (0.995 if signal.side == "buy" else 1.005)
-            fall_tp = price * (1.01 if signal.side == "buy" else 0.99)
-            sl = sl or round(fall_sl, 5)
-            tp = tp or round(fall_tp, 5)
+        from quant_nanggroe.engine.execution.base import Order, OrderSide, OrderType
 
-        # ponytail: LIVE MT5 takes priority over paper when explicitly enabled
-        # (QNA_MT5_LIVE=1) and connected. Paper is the FALLBACK, not the silent
-        # default. Fail-open bug (#9) was: paper returned first, _mt5 never used.
-        # v6.5.0: When MT5 is live, paper is completely bypassed.
-        if os.environ.get("QNA_MT5_LIVE") == "1" and self._mt5 is not None:
-            try:
-                from quant_nanggroe.connectors.broker_base import Order
-                from quant_nanggroe.engine.execution.base import OrderSide
-                # P0 fix: carry protective SL/TP into the live order so positions
-                # are never naked (previously dropped -> MT5 veto/phantom risk).
-                order = Order(
-                    symbol=signal.symbol,
-                    side=OrderSide.BUY if signal.side == "buy" else OrderSide.SELL,
-                    order_type=OrderType.MARKET,
-                    quantity=qty,
-                    stop_loss=sl,
-                    take_profit=tp,
-                )
-                ticket = self._mt5.place_order(order)
-                result = {
-                    "symbol": signal.symbol, "side": signal.side, "qty": qty,
-                    "price": price, "ticket": ticket,
-                    "strategy": signal.strategy, "mode": "mt5-live",
-                }
-                log.info(f"MT5 LIVE order placed: {result}")
-                return result
-            except Exception as e:
-                log.error(f"MT5 live exec failed: {e}")
-                _record_lesson(e, f"mt5_live {signal.symbol}")
-                # v6.5.0: When MT5 is live, do NOT fall back to paper — fail closed
-                return {
-                    "symbol": signal.symbol,
-                    "side": signal.side,
-                    "qty": qty,
-                    "price": price,
-                    "status": "rejected",
-                    "mode": "mt5-failed",
-                    "error": str(e),
-                    "strategy": signal.strategy,
-                    "executed": False,
-                }
+        signal_metadata = getattr(signal, "metadata", {})
+        metadata = dict(signal_metadata) if isinstance(signal_metadata, dict) else {}
+        metadata.update({
+            "strategy": strategy,
+            "source": "qna_production_bridge",
+        })
+        if getattr(signal, "reduce_only", False):
+            metadata["reduce_only"] = True
+        if getattr(signal, "regime", None):
+            metadata["regime"] = signal.regime
 
-        # v6.5.0: Paper broker ONLY when live intent is absent (F5 converged flag)
-        if self._paper is not None and not _live_intent:
-            result = self._paper.place_order(signal.symbol, signal.side, qty, price)
-            if result is not None:
-                result["strategy"] = signal.strategy
-                return result
-            log.debug("Paper broker failed, falling back")
+        order = Order(
+            id=uuid.uuid4().hex,
+            symbol=symbol,
+            side=OrderSide.BUY if side == "buy" else OrderSide.SELL,
+            order_type=OrderType.MARKET,
+            quantity=quantity,
+            price=reference_price,
+            stop_loss=getattr(signal, "stop_loss", None),
+            take_profit=getattr(signal, "take_profit", None),
+            metadata=metadata,
+        )
 
-        # F5 fix: the old engine fallback called async execute_order() without
-        # await from this SYNC method — a never-awaited coroutine that reported
-        # mode="engine" with fill_id=None while NOTHING reached any broker
-        # (phantom "ORDER SENT" in live_engine). Deleted: callers fall through
-        # to the order-dict path which live_engine executes through gated EM.
+        fill = await self._exec_mgr.execute_order(order)
+        if fill is None:
+            reason = (
+                order.metadata.get("reason")
+                or order.metadata.get("error")
+                or "guard or broker rejected the order"
+            )
+            log.warning(
+                "ExecutionManager rejected %s %s (%s): %s",
+                side, symbol, strategy, reason,
+            )
+            return {
+                "symbol": symbol,
+                "side": side,
+                "quantity": quantity,
+                "price": reference_price,
+                "strategy": strategy,
+                "status": "rejected",
+                "executed": False,
+                "mode": "execution-manager",
+                "error": reason,
+                "order_id": order.id,
+            }
 
-        # Fallback: order dict for live_engine
-        return {
-            "symbol": signal.symbol,
-            "side": signal.side,
-            "qty": qty,
-            "price": price,
-            "strategy": signal.strategy,
-            "mode": "fallback",
+        result = {
+            "symbol": fill.symbol,
+            "side": fill.side.value.lower(),
+            "quantity": fill.quantity,
+            "qty": fill.quantity,
+            "price": fill.price,
+            "strategy": strategy,
+            "status": "filled",
+            "executed": True,
+            "mode": "mt5-live",
+            "order_id": fill.order_id,
+            "fill_id": fill.id,
+            "ticket": order.metadata.get("broker_order_id"),
+            "stop_loss": order.stop_loss,
+            "take_profit": order.take_profit,
+            "commission": fill.commission,
+            "slippage_bps": fill.slippage,
+            "retcode": fill.retcode,
         }
+        log.info("ExecutionManager confirmed fill: %s", result)
+        return result
+
+
+    def get_mt5_connector(self):
+        """Return the already-approved MT5 connector for read-only reconciliation."""
+        self._lazy_init()
+        return self._mt5
 
     def get_exchange_balance(self) -> float:
         self._lazy_init()
-        if self._paper is not None:
-            return self._paper.get_balance()
-        return 0.0
+        balance = float(self._mt5.get_balance())
+        if not math.isfinite(balance) or balance <= 0:
+            raise RuntimeError("MT5 returned an invalid or unavailable account balance")
+        return balance
+
+    def get_current_price(self, symbol: str, side: str) -> float:
+        """Return the live executable ask/bid for the requested side."""
+        self._lazy_init()
+        return self._mt5.get_current_price(symbol, side)
+
+    def calculate_position_size(
+        self,
+        symbol: str,
+        side: str,
+        entry_price: float,
+        stop_loss_price: float,
+        risk_pct: Optional[float] = None,
+    ) -> float:
+        """Calculate broker-native lots from actual equity and stop loss."""
+        self._lazy_init()
+        if risk_pct is None:
+            from quant_nanggroe.engine.risk.constants import MAX_RISK_PER_TRADE
+            risk_pct = float(MAX_RISK_PER_TRADE)
+        return self._mt5.calculate_position_size(
+            symbol, side, float(entry_price), stop_loss_price, float(risk_pct)
+        )
+
+    async def get_position(self, symbol: str):
+        """Return a normalized position view for the trader tools."""
+        from types import SimpleNamespace
+
+        self._lazy_init()
+        matches = [
+            position for position in self._mt5.get_positions()
+            if str(position.symbol).upper() == str(symbol).upper()
+        ]
+        if not matches:
+            return None
+        position = matches[0]
+        quantity = float(position.quantity)
+        return SimpleNamespace(
+            symbol=position.symbol,
+            quantity=quantity,
+            entry_price=float(position.entry_price),
+            current_price=float(position.current_price),
+            unrealized_pnl=float(getattr(position, "pnl", 0.0)),
+            direction="LONG" if quantity > 0 else "SHORT",
+            stop_loss=getattr(position, "stop_loss", None),
+            take_profit=getattr(position, "take_profit", None),
+        )
+
+    async def get_account_summary(self) -> Dict[str, Any]:
+        """Return account and open-position values from the connected broker."""
+        self._lazy_init()
+        balance = float(self._mt5.get_balance())
+        equity = float(self._mt5.get_equity())
+        positions = self._mt5.get_positions()
+        if not math.isfinite(balance) or balance <= 0 or not math.isfinite(equity) or equity <= 0:
+            raise RuntimeError("MT5 returned invalid account values")
+        return {
+            "balance": balance,
+            "equity": equity,
+            "open_positions": len(positions),
+            "unrealized_pnl": sum(float(getattr(position, "pnl", 0.0)) for position in positions),
+            "symbols": sorted({str(position.symbol) for position in positions}),
+            "source": "ExecutionManager/MT5Broker",
+        }
 
 # ---------------------------------------------------------------------------
 # RiskEnforcer
@@ -583,6 +645,10 @@ class RiskEnforcer:
         self._dcc: Any = None  # DCCGARCH instance
         self._cot: Any = None  # COTAnalyzer instance
         self._thesis: Any = None  # ThesisDriftGuard instance
+        # True when _lazy_init could not build every control. The bridge then
+        # keeps working — refusing to initialise at all would take the whole
+        # engine down — but it says so instead of running silently unguarded.
+        self._risk_degraded = False
         self._daily_pnl = 0.0
         self._weekly_pnl = 0.0
         self._lazy_init()
@@ -611,7 +677,19 @@ class RiskEnforcer:
             self._thesis = ThesisDriftGuard(advisory_threshold=1, warning_threshold=2)
             log.info("RiskEnforcer: KillSwitch + Drawdown + Sizer + DCC-GARCH + COT + ThesisDriftGuard loaded")
         except Exception as e:
-            log.debug(f"Risk engine partial: {e}")
+            # This used to log at DEBUG and continue. A partial init leaves
+            # _kill_switch, _drawdown and _sizer as None, and every caller
+            # treats None as "no limit configured" — so a failed import
+            # silently disabled the kill switch and the drawdown monitor.
+            # That is `CANONICAL.md` §5.11: a control that cannot fire is
+            # worse than an absent one. Record it at WARNING so an operator
+            # sees that risk enforcement is degraded.
+            log.warning(
+                "Risk engine PARTIAL — protection is degraded, not absent. "
+                "Failed to construct: %s. Any control left un-initialised is "
+                "NOT enforcing until this resolves.", e, exc_info=True,
+            )
+            self._risk_degraded = True
     
     def update_pnl(self, daily_pnl: float, weekly_pnl: float) -> None:
         self._daily_pnl = daily_pnl
@@ -629,20 +707,24 @@ class RiskEnforcer:
         Returns:
             True if fit succeeded.
         """
-        if self._dcc is None:
-            return False
         try:
             import numpy as np
             import pandas as pd
             if isinstance(returns, np.ndarray):
                 returns = pd.DataFrame(returns)
             if returns.empty or returns.shape[0] < 30:
-                log.debug("DCC-GARCH: insufficient returns data (%d rows)", len(returns))
+                # WARNING, not DEBUG: this is the correlation model that sizes
+                # positions. Staying quiet here means the portfolio silently
+                # keeps using whatever the last fit was.
+                log.warning(
+                    "DCC-GARCH: insufficient returns data (%d rows, need 30) — "
+                    "correlation-based sizing is not updating", len(returns),
+                )
                 return False
             self._dcc.fit(returns)
             return self._dcc.fitted
         except Exception as e:
-            log.debug("DCC-GARCH update failed: %s", e)
+            log.warning("DCC-GARCH update failed; correlation is stale: %s", e)
             return False
 
     def get_correlation_matrix(self) -> Any:
@@ -695,27 +777,109 @@ class RiskEnforcer:
     # ── Kill switch / drawdown ─────────────────────────────────────────────
 
     def is_kill_switch_triggered(self) -> bool:
-        if self._kill_switch:
-            try:
-                equity = (self._drawdown._initial_equity
-                          if self._drawdown is not None else 10000.0)
-                daily_pnl_pct = (self._daily_pnl / equity
-                                 if self._daily_pnl < 0 else 0.0)
-                weekly_pnl_pct = (self._weekly_pnl / equity
-                                  if self._weekly_pnl < 0 else 0.0)
-                dd = 0.0
-                if self._drawdown is not None:
-                    dd_info = self._drawdown.get_status()
-                    dd = float(dd_info.get("current_drawdown", 0.0) or 0.0)
-                result = self._kill_switch.check_auto_activate(
-                    daily_pnl_pct=daily_pnl_pct,
-                    weekly_pnl_pct=weekly_pnl_pct,
-                    max_drawdown_pct=dd,
+        """True when trading is blocked — by the switch, or because it cannot be read.
+
+        FAIL-CLOSED. This used to wrap its whole body in
+        ``try: ... except Exception: pass`` and then ``return False``, and
+        ``False`` means "trading allowed". So any failure inside the drawdown
+        read or ``check_auto_activate`` reported "not triggered" and trading
+        proceeded with no kill switch at all. A guard that reports healthy
+        because it crashed is more dangerous than an absent guard: it looks
+        armed.
+
+        Now: no kill switch object -> BLOCKED (there is nothing to enforce
+        with); any read failure -> BLOCKED, logged at critical.
+        """
+        if self._kill_switch is None:
+            log.critical(
+                "KILL SWITCH UNEVALUABLE: no KillSwitch is wired into "
+                "RiskEnforcer — blocking trading rather than reporting 'not "
+                "triggered' with no switch behind the answer."
+            )
+            return True
+        try:
+            # DrawdownMonitor has no `_initial_equity` attribute — its peak
+            # lives in `_peak`. Reading the nonexistent name raised
+            # AttributeError on EVERY call, and the old `except Exception:
+            # pass` turned a 100%-broken check into a permanent "not
+            # triggered". The kill switch here was armed in source and dead in
+            # practice. Read the attribute that actually exists.
+            # The equity basis must be MEASURED. `_lazy_init` swallows its
+            # own exception, so a failed DrawdownMonitor construction leaves
+            # `self._drawdown is None` while the switch beside it works fine.
+            # This used to substitute a fixed 10000.0 in that case, so a real
+            # loss was divided by an invented account size: a 2% daily loss
+            # on a $1,000 account became 0.02%, under the 1.6% kill
+            # threshold, and the halt never fired. Same for drawdown, which
+            # defaulted to 0.0 and hid a real 9% breach of an 8% limit.
+            # An unmeasurable basis is not a healthy one — refuse.
+            if self._drawdown is None:
+                log.critical(
+                    "KILL SWITCH UNEVALUABLE: no DrawdownMonitor is wired into "
+                    "RiskEnforcer — blocking trading. Equity (the denominator "
+                    "of every P&L limit) and drawdown are both UNMEASURED, and "
+                    "substituting a default account size reports a real loss "
+                    "as a small one."
                 )
-                return result is not None
-            except Exception:
-                pass
-        return False
+                return True
+            equity = self._drawdown._peak
+            equity = float(equity)
+            if not math.isfinite(equity) or equity <= 0:
+                log.error(
+                    "Kill switch P&L basis is unusable (%r) — blocking. P&L "
+                    "percentages cannot be computed against it.", equity,
+                )
+                return True
+            daily_pnl_pct = (self._daily_pnl / equity
+                             if self._daily_pnl < 0 else 0.0)
+            weekly_pnl_pct = (self._weekly_pnl / equity
+                              if self._weekly_pnl < 0 else 0.0)
+            # The monitor is known non-None here (the guard above returned), so
+            # `dd` is always MEASURED. The old `dd = 0.0` default meant a
+            # failed monitor read as a healthy 0% drawdown.
+            dd_info = self._drawdown.get_status()
+            if not isinstance(dd_info, dict):
+                log.error(
+                    "DrawdownMonitor.get_status returned %r, not a dict — "
+                    "blocking trading", type(dd_info).__name__)
+                return True
+            dd = float(dd_info.get("current_drawdown", 0.0) or 0.0)
+            if not math.isfinite(dd):
+                # `float('nan') or 0.0` is still nan (NaN is truthy), so a
+                # non-finite drawdown reached check_auto_activate, where
+                # every `nan >= threshold` comparison is False — the
+                # drawdown trigger silently never fired.
+                log.critical(
+                    "Drawdown is non-finite (%r) — blocking trading. A "
+                    "non-finite drawdown is an unmeasured figure, not a "
+                    "healthy one.", dd,
+                )
+                return True
+            self._kill_switch.check_auto_activate(
+                daily_pnl_pct=daily_pnl_pct,
+                weekly_pnl_pct=weekly_pnl_pct,
+                max_drawdown_pct=dd,
+            )
+            # ENFORCED: already-active switch also blocks (check_auto_activate returns None when already ACTIVE)
+            return not self._kill_switch.can_trade()
+        except Exception as ks_err:
+            log.critical(
+                "KILL SWITCH CHECK FAILED (%s) — blocking trading. Reporting "
+                "'not triggered' on an unevaluated switch is exactly how a "
+                "real halt gets silently lifted.", ks_err,
+            )
+            return True
+
+    def assert_can_trade(self) -> None:
+        """Fail-closed enforcement: raise if kill switch blocks trading."""
+        if self.is_kill_switch_triggered():
+            raise RuntimeError(f"KILL_SWITCH_ACTIVE: {self._kill_switch.status() if self._kill_switch else 'active'}")
+
+    def check_trade_allowed(self) -> dict:
+        """Return VETOED dict when blocked, APPROVED otherwise — for caller veto chains."""
+        if self.is_kill_switch_triggered():
+            return {"verdict": "VETOED", "reason": "KILL_SWITCH_ACTIVE", "kill_switch": self._kill_switch.status() if self._kill_switch else {}}
+        return {"verdict": "APPROVED"}
     
     def update_drawdown(self, equity: float):
         if self._drawdown:
@@ -792,8 +956,18 @@ class RiskEnforcer:
         self, symbol: str, side: str, event_type: str = "UNKNOWN",
         entry_price: float = 0.0,
     ) -> bool:
-        """Register a position for thesis drift monitoring."""
+        """Register a position for thesis drift monitoring.
+
+        Returns False when the guard is unavailable or the registration
+        failed. A position that is not registered is a position whose thesis
+        can never be invalidated — it silently opts out of the hard-exit
+        circuit breaker — so both failure paths are logged at WARNING.
+        """
         if self._thesis is None:
+            log.warning(
+                "ThesisDriftGuard unavailable — %s is NOT registered for drift "
+                "monitoring and cannot be hard-exited by thesis", symbol,
+            )
             return False
         try:
             from quant_nanggroe.engine.risk.thesis_drift_guard import TradeThesis
@@ -804,7 +978,10 @@ class RiskEnforcer:
             self._thesis.register_position(symbol, side, thesis, entry_price)
             return True
         except Exception as e:
-            log.debug("Thesis register failed: %s", e)
+            log.warning(
+                "Thesis register failed for %s — it will NOT be drift-monitored: %s",
+                symbol, e, exc_info=True,
+            )
             return False
 
     def thesis_check(
@@ -830,12 +1007,12 @@ class RiskEnforcer:
     # ── Signal filtering ────────────────────────────────────────────────────
 
     def filter_signals(self, signals: List[Signal]) -> List[Signal]:
-        """Remove signals that violate risk rules."""
+        """Remove signals that violate risk rules — ENFORCED BLOCK."""
         if self.is_kill_switch_triggered():
-            log.warning("KILL SWITCH ACTIVE: all signals blocked")
+            log.critical("KILL SWITCH ACTIVE: all signals BLOCKED (VETOED)")
             return []
         if self.is_drawdown_breached():
-            log.warning("DRAWDOWN BREACHED: buy signals blocked")
+            log.critical("DRAWDOWN BREACHED: buy signals BLOCKED (VETOED)")
             return [s for s in signals if s.side != "buy"]
         return signals
 
@@ -927,6 +1104,10 @@ class AutomatedBacktestRunner:
                     signals=signals,
                     train_window=100,
                     test_window=50,
+                    # A close-price baseline has no trainable parameters, so
+                    # the pre-computed path is safe here; it is opted into
+                    # explicitly because the default refuses it (F-08).
+                    force_precomputed=True,
                 )
                 if result:
                     log.info(f"Walk-forward {sym}: {result}")
@@ -974,6 +1155,11 @@ class AutomatedBacktestRunner:
                     signals=sig_df,
                     train_window=100,
                     test_window=50,
+                    # Re-fit the real strategy on every training fold. The
+                    # pre-computed constant-direction frame above leaks for any
+                    # fitted model and was the default this path silently used.
+                    strategy_class=type(strat),
+                    strategy_params=dict(getattr(strat, "params", {}) or {}),
                 )
                 if wf and isinstance(wf, dict):
                     # Record in WalkForwardRegistry
@@ -1005,17 +1191,27 @@ class AutomatedBacktestRunner:
 
         A strategy is viable if:
         - No walk-forward results exist yet (never evaluated → allow by default)
-        - Average OOS Sharpe >= WF_MIN_OOS_SHARPE
-        - Strategy has not decayed (train-test gap < 0.5)
+        - Decay is decidable AND the strategy has not decayed
+          (train-test gap < 0.5)
+        - It has out-of-sample folds AND average OOS Sharpe >= WF_MIN_OOS_SHARPE
+
+        Undecidable is NOT viable. A missing training reference means the
+        decay comparison was never made, and a strategy with folds but no OOS
+        sharpes was never measured out-of-sample -- neither is evidence of
+        viability, so both fail closed. This gates live capital.
         """
         if self._wf_registry is None:
             return True  # no registry → allow all
         meta = self._wf_registry.get(name)
         if meta is None or not meta.walk_forward_results:
             return True  # never evaluated → allow
-        if self._wf_registry.decayed(name):
+        # Three-state: None must not fall through to the viability check.
+        # `if decayed(...)` is a truthiness test, so unknown would admit.
+        if self._wf_registry.decayed(name) is not False:
             return False
-        avg_oos = sum(meta.oos_sharpes) / len(meta.oos_sharpes) if meta.oos_sharpes else 0.0
+        if not meta.oos_sharpes:
+            return False  # never measured out-of-sample → not viable
+        avg_oos = sum(meta.oos_sharpes) / len(meta.oos_sharpes)
         return avg_oos >= self.WF_MIN_OOS_SHARPE
 
 # ---------------------------------------------------------------------------

@@ -11,6 +11,7 @@ import csv
 import json
 import logging
 import os
+import sqlite3
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,6 +23,11 @@ _LOCK = threading.RLock()
 _DEFAULT_WRITER: Optional["PaperStateWriter"] = None
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
+# Canonical state directory. Readers must import this rather than inventing a
+# path: monitor.py used to read QNAI_STATE_DIR defaulting to the POSIX
+# "/root/qna-state", which on this host resolves to a path that never exists,
+# so every dashboard monitor pane silently read empty state.
+DEFAULT_STATE_DIR = _PROJECT_ROOT / "paper_state"
 
 
 class PaperStateWriter:
@@ -34,7 +40,7 @@ class PaperStateWriter:
     """
 
     def __init__(self, state_dir: Optional[os.PathLike[str]] = None) -> None:
-        self._dir = Path(state_dir) if state_dir else (_PROJECT_ROOT / "paper_state")
+        self._dir = Path(state_dir) if state_dir else DEFAULT_STATE_DIR
         self._dir.mkdir(parents=True, exist_ok=True)
 
     # ── Internal helpers ──────────────────────────────────────────────
@@ -56,6 +62,30 @@ class PaperStateWriter:
         os.replace(tmp, path)
 
     # ── Per-file writers ──────────────────────────────────────────────
+
+    def touch_heartbeat(self) -> None:
+        """Refresh ``state.json``'s timestamp without inventing account data.
+
+        The Guardian measures engine liveness from this file, but the only
+        writer used to run after a successful fill. An engine that was up and
+        deliberately not trading therefore had no heartbeat, and Guardian
+        reported CRITICAL "no engine heartbeat" for a healthy idle process.
+        The cycle loop now calls this every iteration.
+
+        Existing fields are preserved verbatim. If the file exists but cannot
+        be parsed, it is left untouched and this raises: clobbering an
+        unreadable account snapshot with a timestamp-only file would destroy
+        the evidence Guardian exists to check.
+        """
+        path = self._dir / "state.json"
+        payload: Dict[str, Any] = {}
+        if path.exists():
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError(f"{path} is not a JSON object")
+        payload["timestamp"] = self._now()
+        with _LOCK:
+            self._write_json("state.json", payload)
 
     def write_state(self, state: dict) -> None:
         """Write ``state.json`` — top-level engine snapshot."""
@@ -79,11 +109,14 @@ class PaperStateWriter:
         # Guard: never write total_value below journal sum (daemon bug protection)
         journal_sum = 0.0
         try:
-            journal = Path(__file__).resolve().parents[2] / "data" / "qna_trade_journal.db"
-            if journal.exists():
-                journal_sum = float(sqlite3.connect(str(journal)).execute("SELECT SUM(pnl) FROM trades").fetchone()[0] or 0)
+            # Import the canonical path: `parents[2] / "data"` from this file
+            # resolved to the repo-root data/ directory, which holds a stale
+            # 0-row journal, so this guard never fired and the floor it claims
+            # to enforce did not exist.
+            from quant_nanggroe.engine.journal_sync import journal_trade_sum
+            journal_sum = journal_trade_sum()
         except Exception:
-            pass
+            logger.exception("journal P&L floor unavailable; total_value floor not applied")
         raw_total = state.get("total_value", 0)
         if raw_total < journal_sum:
             logger.warning("total_value %.6f below journal %.2f — flooring to journal sum", raw_total, journal_sum)
@@ -180,14 +213,14 @@ class PaperStateWriter:
 
     def assert_reconciled(self, journal_path=None) -> None:
         """Verify state.json total_value matches journal sum(pnl) within $1."""
-        import sqlite3
-        journal = Path(journal_path) if journal_path else (_PROJECT_ROOT / "quant_nanggroe" / "data" / "qna_trade_journal.db")
-        if not journal.exists():
-            logger.warning("journal not found at %s", journal)
+        from quant_nanggroe.engine.journal_sync import journal_trade_sum
+
+        if journal_path is not None and not Path(journal_path).exists():
+            logger.warning("journal not found at %s", journal_path)
             return
         try:
             total = float(json.loads((self._dir / "state.json").read_text(encoding="utf-8")).get("total_value", 0))
-            j_pnl = float(sqlite3.connect(str(journal)).execute("SELECT SUM(pnl) FROM trades").fetchone()[0] or 0)
+            j_pnl = journal_trade_sum()
             diff = abs(total - j_pnl)
             if diff >= 1.0:
                 msg = f"DRIFT: state {total} vs journal {j_pnl} diff {diff:.2f}"
@@ -210,6 +243,11 @@ def get_state_writer(state_dir: Optional[os.PathLike[str]] = None) -> PaperState
     return _DEFAULT_WRITER
 
 
+def touch_heartbeat() -> None:
+    """Refresh the engine heartbeat using the default singleton writer."""
+    get_state_writer().touch_heartbeat()
+
+
 def write_engine_snapshot(
     engine_state: Optional[dict] = None,
     risk_state: Optional[dict] = None,
@@ -224,7 +262,7 @@ class PaperStateReader:
     """Read state from paper_state/ directory."""
 
     def __init__(self, state_dir: Optional[os.PathLike[str]] = None) -> None:
-        self._dir = Path(state_dir) if state_dir else (_PROJECT_ROOT / "paper_state")
+        self._dir = Path(state_dir) if state_dir else DEFAULT_STATE_DIR
 
     def read_json(self, filename: str) -> dict:
         path = self._dir / filename

@@ -28,10 +28,11 @@ async def issue_token(request: Request) -> TokenResponse:
     if not isinstance(jwt_auth, JWTAuth):
         raise HTTPException(status_code=503, detail="JWT auth not configured")
 
-    user_id = str(getattr(request.state, "user_id", "") or "admin")
+    user_id = str(getattr(request.state, "user_id", "") or "")
     role = getattr(request.state, "user_role", None)
-    if not isinstance(role, UserRole):
-        role = UserRole.ADMIN
+    # Fail-closed: missing identity/role = 403, never default ADMIN.
+    if not user_id or not isinstance(role, UserRole):
+        raise HTTPException(status_code=403, detail="Authenticated identity with role required")
 
     token = jwt_auth.create_token(user_id=user_id, role=role)
     expires_at = jwt_auth.validate_token(token).expires_at

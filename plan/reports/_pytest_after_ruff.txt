@@ -1,0 +1,152 @@
+C:\qna_main\.venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  7%]
+........................................................................ [ 10%]
+........................................................................ [ 13%]
+........................................................................ [ 15%]
+....................F................................................... [ 18%]
+........................................................................ [ 20%]
+........................................................................ [ 23%]
+.........................................................s.............. [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 31%]
+........................................................................ [ 33%]
+........................................................................ [ 36%]
+........................................................................ [ 39%]
+........................................................................ [ 41%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+......................................................s................. [ 49%]
+......................ss............................ss.................. [ 52%]
+........................................................................ [ 54%]
+........................................................................ [ 57%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 65%]
+........................................................................ [ 67%]
+..............................s......................................... [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+.................................................................s...... [ 83%]
+...........................................................s............ [ 86%]
+..........................s............................................. [ 88%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+........................                                                 [100%]
+================================== FAILURES ===================================
+______ test_the_manager_records_the_denial_distinctly_for_its_consumers _______
+
+    def test_the_manager_records_the_denial_distinctly_for_its_consumers():
+        """Consumer check: does anything DOWNSTREAM flatten the distinction?
+    
+        `ExecutionManager.execute_order` catches whatever `broker.submit_order`
+        raises (manager.py:540-548) and returns None, recording
+        `error_type=type(exc).__name__`. The API route
+        (api/routes/trading.py:195-217) recovers the true cause by scanning for
+        `error_type == "TradingPermissionDenied"` and turns it into a 403.
+    
+        So the re-raise is only useful if the ORIGINAL exception type survives to
+        the manager. This drives the real adapter through the real manager and
+        asserts the audit entry the API depends on is actually produced.
+        """
+        from quant_nanggroe.engine.execution.manager import ExecutionManager
+    
+        em = ExecutionManager()
+        audits: list[dict] = []
+        em._record_audit = audits.append
+        em._run_guards = lambda order: types.SimpleNamespace(
+            allowed=True, guard_name="none", reason=""
+        )
+        # A RiskManager must be attached or execution stops earlier at the
+        # constitutional gate (NO_RISK_MANAGER_ATTACHED), never reaching the
+        # permission gate we are trying to observe. This one approves.
+        em._risk_manager = types.SimpleNamespace(
+            state=types.SimpleNamespace(peak_equity=0.0, daily_pnl=0.0, weekly_pnl=0.0,
+                                        current_equity=0.0),
+            check_trade=lambda **kw: {"verdict": "APPROVED"},
+            drawdown_monitor=types.SimpleNamespace(update=lambda eq: None),
+        )
+        em.set_kill_switch(_PermissiveKillSwitch())
+        em.add_broker(_denying_broker(), primary=True)
+    
+        result = asyncio.run(em.execute_order(_order()))
+    
+        assert result is None, "a denied order produced a fill"
+        denials = [
+            a for a in audits
+            if a.get("action") == "EXECUTION_FAILED"
+            and a.get("error_type") == "TradingPermissionDenied"
+        ]
+>       assert denials, (
+            "the manager swallowed the denial without recording "
+            "error_type='TradingPermissionDenied'; api/routes/trading.py:214 "
+            f"would then report a 409 instead of a 403. audits={audits}"
+        )
+E       AssertionError: the manager swallowed the denial without recording error_type='TradingPermissionDenied'; api/routes/trading.py:214 would then report a 409 instead of a 403. audits=[{'action': 'RISK_VETOED', 'order_id': 'entrypoint-test', 'symbol': 'EURUSD', 'reason': 'LIVE_PRICE_UNAVAILABLE'}]
+E       assert []
+
+tests\test_entrypoint_kill_switch.py:483: AssertionError
+------------------------------ Captured log call ------------------------------
+CRITICAL quant_nanggroe.engine.execution.manager:manager.py:534 Order entrypoint-test BLOCKED: live quote unavailable for EURUSD ('_FakeMT5' object has no attribute 'get_current_price')
+============================== warnings summary ===============================
+.venv\Lib\site-packages\_pytest\config\__init__.py:1636
+  C:\qna_main\.venv\Lib\site-packages\_pytest\config\__init__.py:1636: PytestConfigWarning: Unknown config option: timeout
+  
+    self._warn_or_fail_if_strict(f"Unknown config option: {key}\n")
+
+tests/test_doctor_endpoint.py::test_a_registered_fix_reports_its_own_outcome
+  C:\qna_main\quant_nanggroe\database\models.py:15: MovedIn20Warning: The ``declarative_base()`` function is now available as sqlalchemy.orm.declarative_base(). (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    Base = declarative_base()
+
+tests/test_hedge_fund_bridge_honesty.py::test_get_signal_returns_a_result_and_never_raises
+  C:\qna_main\.venv\Lib\site-packages\yfinance\utils.py:568: Pandas4Warning: The inplace keyword in DataFrame.sort_index is deprecated and will be removed in a future version (PDEP-8).
+  See https://pandas.pydata.org/docs/dev/whatsnew/v3.1.0.html#deprecation-inplace for more details.
+    quotes.sort_index(inplace=True)
+
+tests/test_hedge_fund_bridge_honesty.py::test_get_signal_returns_a_result_and_never_raises
+  C:\qna_main\.venv\Lib\site-packages\yfinance\utils.py:514: Pandas4Warning: The inplace keyword in DataFrame.drop is deprecated and will be removed in a future version (PDEP-8).
+  See https://pandas.pydata.org/docs/dev/whatsnew/v3.1.0.html#deprecation-inplace for more details.
+    df.drop(
+
+tests/test_hedge_fund_bridge_honesty.py::test_get_signal_returns_a_result_and_never_raises
+  C:\qna_main\.venv\Lib\site-packages\yfinance\utils.py:518: Pandas4Warning: The inplace keyword in DataFrame.rename is deprecated and will be removed in a future version (PDEP-8).
+  See https://pandas.pydata.org/docs/dev/whatsnew/v3.1.0.html#deprecation-inplace for more details.
+    df.rename(columns={
+
+tests/test_hedge_fund_bridge_honesty.py::test_get_signal_returns_a_result_and_never_raises
+  C:\qna_main\.venv\Lib\site-packages\yfinance\multi.py:220: Pandas4Warning: The inplace keyword in DataFrame.rename is deprecated and will be removed in a future version (PDEP-8).
+  See https://pandas.pydata.org/docs/dev/whatsnew/v3.1.0.html#deprecation-inplace for more details.
+    data.rename(columns=ctx.isins, inplace=True)
+
+tests/test_hedge_fund_bridge_honesty.py::test_get_signal_returns_a_result_and_never_raises
+  C:\qna_main\.venv\Lib\site-packages\yfinance\multi.py:224: Pandas4Warning: The inplace keyword in DataFrame.sort_index is deprecated and will be removed in a future version (PDEP-8).
+  See https://pandas.pydata.org/docs/dev/whatsnew/v3.1.0.html#deprecation-inplace for more details.
+    data.sort_index(level=0, axis=1, inplace=True)
+
+tests/test_ohlcv_authenticity.py: 10 warnings
+  C:\qna_main\tests\test_ohlcv_authenticity.py:84: Pandas4Warning: Series.dt.dayofweek is deprecated and will be removed in a future version. Use Series.dt.day_of_week instead.
+    df = df[df['date'].dt.dayofweek < 5].reset_index(drop=True)
+
+tests/test_ohlcv_authenticity.py: 43 warnings
+tests/test_wf_regime_anchors.py: 10 warnings
+  C:\qna_main\quant_nanggroe\engine\data\authenticity.py:335: Pandas4Warning: DatetimeIndex.dayofweek is deprecated and will be removed in a future version. Use DatetimeIndex.day_of_week instead.
+    return 'continuous_247' if len(set(ts.dayofweek)) == 7 else 'session'
+
+tests/test_wf_per_fold_fit.py::test_cpcv_folds_refit_on_their_own_in_sample_window
+tests/test_wf_per_fold_fit.py::test_rolling_fold_fit_equals_the_engine_train_window
+  C:\qna_main\quant_nanggroe\engine\backtest\walk_forward.py:1043: ConstantInputWarning: An input array is constant; the correlation coefficient is not defined.
+    corr, _ = sp_stats.spearmanr(is_sharpes, oos_sharpes)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_entrypoint_kill_switch.py::test_the_manager_records_the_denial_distinctly_for_its_consumers - AssertionError: the manager swallowed the denial without recording error_type='TradingPermissionDenied'; api/routes/trading.py:214 would then report a 409 instead of a 403. audits=[{'action': 'RISK_VETOED', 'order_id': 'entrypoint-test', 'symbol': 'EURUSD', 'reason': 'LIVE_PRICE_UNAVAILABLE'}]
+assert []
+1 failed, 2749 passed, 10 skipped, 72 warnings in 378.42s (0:06:18)

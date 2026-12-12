@@ -348,7 +348,7 @@ class MaxPositionGuard(BaseGuard):
         self,
         max_pct: float = 0.10,
         max_notional: Optional[float] = None,
-        portfolio_value: float = 1_000_000.0,
+        portfolio_value: Optional[float] = None,
     ) -> None:
         self._max_pct = max_pct
         self._max_notional = max_notional
@@ -364,6 +364,30 @@ class MaxPositionGuard(BaseGuard):
         # Use context for current portfolio value if available
         portfolio_value = context.get("portfolio_value", self._portfolio_value) if context else self._portfolio_value
         current_positions = context.get("current_positions", self._current_positions) if context else self._current_positions
+
+        # An unresolved equity means no position can be shown to be within
+        # limits. This guard previously carried a hardcoded $1,000,000.0, so an
+        # unbound pipeline measured a $1,445 account against a million dollars
+        # and permitted ~173x the real account in one position. Inventing an
+        # equity is exactly the phantom-value class this repo forbids; with no
+        # equity there is no ceiling to compare against, so refuse and name it.
+        if portfolio_value is None or portfolio_value <= 0:
+            reason = (
+                "MaxPositionGuard cannot verify position size: no portfolio "
+                "equity was supplied, and an assumed equity is not a limit"
+            )
+            logger.info("MaxPositionGuard: FAIL — %s", reason)
+            return GuardResult(
+                verdict=GuardVerdict.FAIL,
+                guard_name=self.name,
+                reason=reason,
+                details={
+                    "symbol": order.symbol,
+                    "portfolio_value": portfolio_value,
+                    "max_pct": self._max_pct,
+                    "max_notional": self._max_notional,
+                },
+            )
 
         price = order.price or 0.0
         order_notional = order.quantity * price
@@ -588,6 +612,50 @@ class GuardPipeline:
 
         return pipeline_result
 
+    def on_fill(self, order: Order) -> None:
+        """Tell the stateful guards that an order filled.
+
+        `CooldownGuard` and `MaxPositionGuard` decide from what has already
+        happened -- when this symbol last traded, what is currently open.
+        Neither can derive that from the order it is currently judging, so
+        both need to be told. No adapter called either method: the only
+        `record_trade`/`update_position` callers in the repo were the
+        definitions themselves. Two of the three default guards therefore
+        passed every order forever -- a cooldown that never starts and a
+        position cap that always sees an empty book.
+
+        Guards without either hook are skipped. A guard that raises here must
+        not abort an already-filled order, so the exception is logged and the
+        remaining guards still hear about the fill.
+        """
+        for guard in self._guards:
+            notional = None
+            try:
+                notional = float(getattr(order, "quantity", 0.0) or 0.0) * float(
+                    getattr(order, "price", 0.0) or 0.0
+                )
+            except (TypeError, ValueError):
+                notional = None
+
+            if hasattr(guard, "record_trade"):
+                try:
+                    guard.record_trade(order.symbol)
+                except Exception as exc:  # noqa: BLE001 - the fill already happened
+                    logger.error(
+                        "GuardPipeline [%s]: %s.record_trade raised after a "
+                        "fill on %s: %s",
+                        self._name, guard.name, order.symbol, exc,
+                    )
+            if hasattr(guard, "update_position") and notional is not None:
+                try:
+                    guard.update_position(order.symbol, notional)
+                except Exception as exc:  # noqa: BLE001 - the fill already happened
+                    logger.error(
+                        "GuardPipeline [%s]: %s.update_position raised after "
+                        "a fill on %s: %s",
+                        self._name, guard.name, order.symbol, exc,
+                    )
+
     def check_single(
         self,
         guard_name: str,
@@ -637,10 +705,10 @@ def build_default_guard_pipeline(
     name: str = "exchange-default",
     allowed_symbols: Optional[List[str]] = None,
     blocked_symbols: Optional[List[str]] = None,
-    cooldown_seconds: float = 60.0,
-    max_position_pct: float = 0.25,
+    cooldown_seconds: Optional[float] = None,
+    max_position_pct: Optional[float] = None,
     max_notional: Optional[float] = None,
-    portfolio_value: float = 1_000_000.0,
+    portfolio_value: Optional[float] = None,
 ) -> GuardPipeline:
     """Build a fail-closed pre-trade guard pipeline from explicit args or env.
 
@@ -668,12 +736,21 @@ def build_default_guard_pipeline(
     if max_notional is None and os.getenv("QNA_GUARD_MAX_NOTIONAL"):
         max_notional = float(os.getenv("QNA_GUARD_MAX_NOTIONAL"))
 
+    # The defaults were previously literals on the signature (60.0 / 0.25),
+    # which made the two env reads above unreachable -- a documented override
+    # no caller could trigger. Resolving them here means the env var is read
+    # only when the caller genuinely did not pass one.
+    if cooldown_seconds is None:
+        cooldown_seconds = float(os.getenv("QNA_GUARD_COOLDOWN", 60.0))
+    if max_position_pct is None:
+        max_position_pct = float(os.getenv("QNA_GUARD_MAX_PCT", 0.25))
+
     pipeline = GuardPipeline(name=name)
     pipeline.add_guard(WhitelistGuard(allowed_symbols=allowed_symbols, blocked_symbols=blocked_symbols))
-    pipeline.add_guard(CooldownGuard(seconds=cooldown_seconds or 60.0))
+    pipeline.add_guard(CooldownGuard(seconds=cooldown_seconds))
     pipeline.add_guard(
         MaxPositionGuard(
-            max_pct=max_position_pct or 0.25,
+            max_pct=max_position_pct,
             max_notional=max_notional,
             portfolio_value=portfolio_value,
         )

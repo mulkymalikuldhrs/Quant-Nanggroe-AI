@@ -1,9 +1,15 @@
 """Verify all 50 migrated strategy files import correctly (env-isolated)."""
+import os
 import sys
+from pathlib import Path
 
-# Add project root + deps to path
-sys.path.insert(0, r"D:\repositories\Quant-Nanggroe-AI-worktree")
-sys.path.insert(0, r"C:\Users\Hi\.tmp_qna_lib")
+# Add project root + optional extra deps to path. The extra deps location is
+# host-specific; callers that need it set QNA_EXTRA_DEPS rather than pinning a
+# path that only exists on the author's machine.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+_extra_deps = os.environ.get("QNA_EXTRA_DEPS")
+if _extra_deps:
+    sys.path.insert(0, _extra_deps)
 
 # Remove Hermes venv from path (broken native wheels)
 sys.path = [p for p in sys.path if "hermes-agent" not in p and "hermes" not in p]

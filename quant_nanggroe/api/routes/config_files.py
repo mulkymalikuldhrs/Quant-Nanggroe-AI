@@ -15,10 +15,26 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
 router = APIRouter(prefix="/config/files", tags=["config"])
+
+# P2b: creds-bearing files → ADMIN-only (fail-closed getattr-None → 403).
+# `config.yaml` is the legacy flat config and contains the same risk limits the
+# schema-validated PATCH /api/config guards; leaving it here let any token
+# rewrite them through the generic endpoint. `prompts.yaml` is LLM behavior.
+_SENSITIVE_FILES: frozenset[str] = frozenset(
+    {"mt5_accounts.yaml", "system_config.yaml", "config.yaml", "prompts.yaml"}
+)
+
+
+def _require_admin(request: Request | None) -> None:
+    from quant_nanggroe.security.auth import UserRole
+
+    role = getattr(getattr(request, "state", None), "user_role", None)
+    if role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Admin role required")
 
 
 class ConfigFileWrite(BaseModel):
@@ -34,10 +50,12 @@ async def list_files() -> dict[str, Any]:
 
 
 @router.get("/{name}")
-async def read_file(name: str) -> dict[str, Any]:
+async def read_file(name: str, request: Request = None) -> dict[str, Any]:  # type: ignore[assignment]
     # block path traversal early
     if "/" in name or "\\" in name or ".." in name:
         raise HTTPException(404, "Not found")
+    if name in _SENSITIVE_FILES and request is not None:
+        _require_admin(request)
     from quant_nanggroe.config_manager import read_config_file
     try:
         return read_config_file(name)
@@ -46,9 +64,11 @@ async def read_file(name: str) -> dict[str, Any]:
 
 
 @router.put("/{name}")
-async def write_file(name: str, body: ConfigFileWrite) -> dict[str, Any]:
+async def write_file(name: str, body: ConfigFileWrite, request: Request = None) -> dict[str, Any]:  # type: ignore[assignment]
     if "/" in name or "\\" in name or ".." in name:
         raise HTTPException(404, "Not found")
+    if name in _SENSITIVE_FILES and request is not None:
+        _require_admin(request)
     if body.raw is None and body.data is None:
         raise HTTPException(400, "Provide 'raw' (string) or 'data' (object)")
     from quant_nanggroe.config_manager import write_config_file

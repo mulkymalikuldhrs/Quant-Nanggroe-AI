@@ -1,12 +1,13 @@
 #!/usr/bin/env python
 """QNA Autonomous Trading Cron — runs every 15 minutes.
 
-Usage: 
-  python scripts/autonomous_cron.py              # paper mode
-  QNA_LIVE_TRADING=1 python scripts/autonomous_cron.py   # live MT5
+Usage:
+  python scripts/autonomous_cron.py                    # paper mode
+  QNA_LIVE_TRADING=1 python scripts/autonomous_cron.py # live MT5
 
 Output: JSON result to stdout. Empty if nothing to report.
 """
+import asyncio
 import json
 import os
 import sys
@@ -16,51 +17,52 @@ from datetime import datetime
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 os.environ.setdefault("QNA_LIVE_TRADING", "0")
 
-try:
-    from quant_nanggroe.engine.agentic import AutonomousPipeline
-except ImportError:
-    # Fallback to direct import
-    sys.path.insert(0, ".")
-    from quant_nanggroe.engine.autonomous.pipeline import AutonomousPipeline
+# AutonomousPipeline lives in engine/agentic/autonomous.py and is exported from
+# that module's __all__. It is NOT re-exported by the engine.agentic package
+# __init__, and the previous fallback here pointed at
+# engine.autonomous.pipeline, which does not exist in this tree at all -- so
+# both arms of that try/except raised and this script could never run.
+from quant_nanggroe.engine.agentic.autonomous import AutonomousPipeline
 
 DEFAULT_SYMBOLS = ["BTC-USD", "ETH-USD", "EURUSD=X", "AUDUSD=X"]
 
 
 def run():
     pipeline = AutonomousPipeline()
-    results = []
-    errors = []
+    # The real entrypoint is run_batch(); there is no run_cycle(). run_batch
+    # also performs the journal sync and the COT position guard once per
+    # batch, so calling the per-symbol run() directly would skip both.
+    results = asyncio.run(pipeline.run_batch(DEFAULT_SYMBOLS))
+    errors = [r for r in results if not r.success]
 
-    for sym in DEFAULT_SYMBOLS:
-        try:
-            # Use asyncio to run the async pipeline
-            import asyncio
-            r = asyncio.run(pipeline.run_cycle([sym]))
-            results.append({
-                "symbol": sym,
-                "signals": r.get("signals_generated", 0),
-                "trades": r.get("trades_executed", 0),
-                "errors": r.get("errors", []),
-            })
-        except Exception as e:
-            errors.append({"symbol": sym, "error": str(e)})
+    signals = [r for r in results if r.signal and r.signal != "hold"]
+    trades = [r for r in results if (r.decision or {}).get("executed")]
 
-    # Compact output — only report when there's activity
-    total_signals = sum(r["signals"] for r in results)
-    total_trades = sum(r["trades"] for r in results)
-
-    if total_signals == 0 and total_trades == 0 and not errors:
+    if not signals and not trades and not errors:
         # Silent — nothing to report
         return
 
     report = {
         "timestamp": datetime.utcnow().isoformat(),
         "cycle_id": int(time.time()),
-        "summary": f"{total_signals} signals, {total_trades} trades across {len(results)} symbols",
-        "details": results,
+        "summary": (
+            f"{len(signals)} signals, {len(trades)} trades "
+            f"across {len(results)} symbols"
+        ),
+        "details": [
+            {
+                "symbol": r.symbol,
+                "signal": r.signal,
+                "confidence": round(r.confidence, 4),
+                "strategy": r.strategy,
+                "executed": bool((r.decision or {}).get("executed")),
+                "reason": r.reason,
+            }
+            for r in results
+        ],
     }
     if errors:
-        report["errors"] = errors
+        report["errors"] = [{"symbol": r.symbol, "error": r.reason} for r in errors]
 
     print(json.dumps(report, indent=2))
 

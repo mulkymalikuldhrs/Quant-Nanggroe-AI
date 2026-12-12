@@ -3,15 +3,15 @@ export const dynamic = "force-dynamic";
 
 import React, { useState, useEffect, useCallback } from "react";
 import { AgentCard } from "@/components/shared/agent-card";
+import { ColonyPanel } from "@/components/agents/colony-panel";
 import { ChartCard } from "@/components/shared/chart-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
-import { LoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { ErrorBoundary } from "@/components/shared/error-boundary";
 import { agentsApi } from "@/lib/api-client";
-import type { Agent, AgentRunRequest, AgentRunResponse } from "@/lib/api-client";
+import type { Agent, AgentRunRequest } from "@/lib/api-client";
 import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import {
@@ -58,7 +58,7 @@ function AgentsContent() {
   const { killSwitch, toggleKillSwitch, killSwitchStatus, agents: storeAgents, loadingStates, fetchAgents } = useAppStore();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
-  const [runSymbol, setRunSymbol] = useState("AAPL");
+  const [runSymbol, setRunSymbol] = useState("EURUSD");
   const [isRunning, setIsRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,17 +68,25 @@ function AgentsContent() {
   }, [fetchAgents]);
 
   // Use store agents if available, show empty state otherwise
-  const agents = storeAgents.length > 0
-    ? storeAgents.map(a => ({
-        id: a.name?.toLowerCase().replace(/\s+/g, "_") || a.name,
-        name: a.name,
-        status: a.status === "active" ? "active" : a.status === "error" ? "error" : "idle" as Agent["status"],
-        emotion: "neutral" as const,
-        action: a.role || "Processing...",
-        lastDecision: a.status === "active" ? "Active and monitoring" : "Waiting",
-        icon: "🤖",
-      } as Agent))
-    : [];
+  // /api/agents/status (agents.py:147-164) returns, per agent, ONLY
+  // {name, role, registered}. There is no emotion, no lastDecision, no status and
+  // no icon. The mapper below invented all four:
+  //   emotion: "neutral"                     — a sentiment the engine never reported
+  //   lastDecision: "Active and monitoring"  — a decision record that does not exist
+  //   status: "active" when the agent merely appears in the registry
+  //   action: a.role || "Processing..."     — a placeholder string
+  // An agent listed by the registry is REGISTERED, not active: registration is a
+  // static declaration. Status would have to come from an endpoint that reports it.
+  const agents = storeAgents.map((a): Agent => ({
+    id: a.name?.toLowerCase().replace(/\s+/g, "_") || a.name,
+    name: a.name,
+    // Registry presence is not runtime liveness; unknown is explicit in the API type.
+    status: "unknown",
+    emotion: "unknown",
+    action: a.role || "Role not reported",
+    lastDecision: "No decision record reported by /api/agents/status",
+    icon: "🤖",
+  }));
 
   const filteredAgents = agents.filter(
     (a) =>
@@ -86,7 +94,9 @@ function AgentsContent() {
       a.id.toLowerCase().includes(searchTerm.toLowerCase()),
   );
 
-  const activeCount = agents.filter((a) => a.status === "active").length;
+  // /api/agents/status reports registry rows, not runtime liveness. Do not render
+  // an invented zero; show the count as unavailable until the backend measures it.
+  const activeCount: number | null = null;
 
   const handleRunPipeline = useCallback(async () => {
     setIsRunning(true);
@@ -105,12 +115,12 @@ function AgentsContent() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-white flex items-center gap-2">
+          <h2 className="text-xl font-bold text-white flex items-center gap-2">
             <Bot className="w-5 h-5 text-emerald-400" />
             Agent Council
-          </h1>
+          </h2>
           <p className="text-sm text-white/40 mt-0.5">
-            {activeCount} of {agents.length} agents active • LangGraph orchestration
+            {activeCount == null ? "Active count unavailable" : `${activeCount} active`} of {agents.length} registered &bull; liveness not reported by /api/agents/status
             {loadingStates.agents.loading && " • Refreshing..."}
           </p>
         </div>
@@ -132,10 +142,11 @@ function AgentsContent() {
             ) : loadingStates.killSwitch.error ? (
               <span className="text-[10px] text-red-400/70" title={loadingStates.killSwitch.error}>!</span>
             ) : null}
+            {/* Unknown state disables rather than resolving to false. */}
             <Switch
-              checked={killSwitch}
+              checked={killSwitch === true}
               onCheckedChange={toggleKillSwitch}
-              disabled={loadingStates.killSwitch.loading}
+              disabled={loadingStates.killSwitch.loading || killSwitch === null}
             />
           </div>
         </div>
@@ -161,7 +172,11 @@ function AgentsContent() {
           <Button
             variant="glow"
             onClick={handleRunPipeline}
-            disabled={isRunning || killSwitch}
+            /* `null` means the kill switch was never read. `isRunning ||
+               killSwitch` treats null as false and would ENABLE the run
+               button over an unknown safety state -- the fail-open this
+               repo forbids. Disabled until it is actually measured. */
+            disabled={isRunning || killSwitch !== false}
           >
             {isRunning ? (
               <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
@@ -221,10 +236,18 @@ function AgentsContent() {
           {/* Agent Grid — fail-closed: empty when backend unavailable, never fabricated */}
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             {agents.length === 0 ? (
-              <div className="col-span-full p-8 text-center text-white/30">
-                <Bot className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                <p className="text-sm">No agents — backend unavailable</p>
-              </div>
+              loadingStates.agents.error ? (
+                <div className="col-span-full p-8 text-center text-amber-300/80">
+                  <AlertTriangle className="w-8 h-8 mx-auto mb-2 opacity-60" />
+                  <p className="text-sm">/api/agents/status not read — {loadingStates.agents.error}</p>
+                  <p className="text-xs text-white/30 mt-1">The agent registry is unknown, not empty.</p>
+                </div>
+              ) : (
+                <div className="col-span-full p-8 text-center text-white/30">
+                  <Bot className="w-8 h-8 mx-auto mb-2 opacity-50" />
+                  <p className="text-sm">Registry answered with zero agents — none are registered.</p>
+                </div>
+              )
             ) : filteredAgents.length === 0 ? (
               <div className="col-span-full p-8 text-center text-white/30">
                 <Search className="w-8 h-8 mx-auto mb-2 opacity-50" />
@@ -250,9 +273,9 @@ function AgentsContent() {
               title="Agent Graph"
               subtitle="LangGraph node orchestration"
               action={
-                <Badge variant="info">
+                <Badge variant="default">
                   <Network className="w-3 h-3 mr-1" />
-                  Live
+                  Static map
                 </Badge>
               }
             >
@@ -290,10 +313,10 @@ function AgentsContent() {
                           cx={node.x}
                           cy={node.y}
                           r={isSelected ? 32 : 28}
-                          fill={isActive ? "rgba(16,185,129,0.1)" : "rgba(255,255,255,0.03)"}
-                          stroke={isSelected ? "#10b981" : isActive ? "rgba(16,185,129,0.3)" : "rgba(255,255,255,0.08)"}
+                          fill={isActive ? "rgba(255,165,0,0.1)" : "rgba(255,255,255,0.03)"}
+                          stroke={isSelected ? "var(--color-accent)" : isActive ? "rgba(255,165,0,0.3)" : "rgba(255,255,255,0.08)"}
                           strokeWidth={isSelected ? 2 : 1}
-                          className="cursor-pointer transition-all"
+                          className="cursor-pointer transition-[color,background-color,border-color,opacity]"
                           onClick={() => setSelectedAgent(selectedAgent === node.id ? null : node.id)}
                         />
                         {isActive && (
@@ -334,8 +357,11 @@ function AgentsContent() {
               </div>
             </ChartCard>
           )}
+
         </>
       )}
+
+      <ColonyPanel />
     </div>
   );
 }

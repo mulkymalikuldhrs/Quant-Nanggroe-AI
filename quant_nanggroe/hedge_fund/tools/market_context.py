@@ -72,6 +72,34 @@ def get_yield():
         log.warning(f"Yield error: {e}")
     return {"yield": 0, "change": 0, "trend": "neutral"}
 
+# ── 2b. US 2Y Yield via yfinance ──
+def get_yield_2y():
+    """US 2Y Treasury yield from yfinance (^IRX is 13W, use ^FVX for 5Y as proxy)
+    Note: yfinance doesn't have a clean 2Y ticker. ^IRX=13W, ^FVX=5Y, ^TNX=10Y.
+    Using ^FVX (5Y) as closest available proxy for short-end rates."""
+    cached = _cached('yield_2y', 3600)
+    if cached: return cached
+    try:
+        import yfinance as yf
+        # ^FVX = CBOE 5-Year Treasury Note Yield — closest to 2Y available on yfinance
+        tnx = yf.Ticker("^FVX")
+        hist = tnx.history(period="5d", interval="1h")
+        if len(hist) > 0:
+            latest = hist.iloc[-1]
+            prev = hist.iloc[-2]['Close'] if len(hist) > 1 else latest['Close']
+            trend = "up" if len(hist) > 3 and latest['Close'] > hist['Close'].iloc[-3] else "down"
+            result = {
+                "yield": round(latest['Close'], 2),
+                "change": round(latest['Close'] - prev, 2),
+                "trend": trend,
+                "timestamp": str(hist.index[-1]),
+            }
+            _save_cache('yield_2y', result)
+            return result
+    except Exception as e:
+        log.warning(f"Yield 2Y error: {e}")
+    return {"yield": 0, "change": 0, "trend": "neutral"}
+
 # ── 3. Commitments of Traders (EURUSD) ──
 def get_cot():
     """COT analysis — falls back to estimated data from yfinance positioning"""
@@ -142,7 +170,7 @@ def get_cot():
             result["XAG"] = {"net": 8000 if dxy_trend == "bear" else -4000, "oi": 150000, "source": "estimated", "bias": "bullish" if dxy_trend == "bear" else "bearish"}
             _save_cache('cot', result)
     except Exception:
-        _logger.warning("COT fetch failed, using cached/estimated data")
+        log.warning("COT fetch failed, using cached/estimated data")
         pass
 
 # ── 4. Central Bank Sentiment (Hawkish / Dovish) ──
@@ -307,60 +335,9 @@ def economic_calendar(days=3):
     return result
 
 # ── 5. Composite Market Context ──
-def market_context():
-    """Gabungan semua indikator untuk adaptive decision"""
-    dxy = get_dxy()
-    fx = currency_strength()
-    yld = get_yield()
-    cot = get_cot()
-    hd = get_hawkish_dovish()
-    geo = get_geopolitics()
-    cal = economic_calendar()
-    sent = market_sentiment()
-    
-    # Regime inference
-    dxy_trend = dxy.get("trend", "neutral")
-    yield_trend = yld.get("trend", "neutral")
-    cot_net = cot.get("net", 0)
-    geo_score = geo.get("score", 30)
-    
-    # EURUSD bias: DXY naik = USD kuat = EUR lemah = bearish EURUSD
-    if dxy_trend == "bull":
-        eur_bias = "sell"  # DXY kuat → EURUSD turun
-    elif dxy_trend == "bear":
-        eur_bias = "buy"   # DXY lemah → EURUSD naik
-    else:
-        eur_bias = "neutral"
-    
-    ctx = {
-        "dxy": dxy,
-        "yield_10y": yld,
-        "cot": cot,
-        "hawkish_dovish": hd,
-        "geopolitics": geo,
-        "economic_calendar": {"next_event": cal.get("next_event"), "total_events": cal.get("total", 0)},
-        "sentiment": sent,
-        "currency_strength": fx,
-        "eurusd_bias": eur_bias,
-        "regime": dxy_trend,
-        "timestamp": datetime.now().isoformat(),
-        "signal_modifier": 0.8 if eur_bias == "buy" else (0.5 if eur_bias == "sell" else 1.0),
-    }
-    _save_cache('market_context', ctx)
-    return ctx
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
-    ctx = market_context()
-    print(f"DXY: {ctx['dxy']['price']} ({ctx['dxy']['trend']})")
-    print(f"EURUSD bias: {ctx['eurusd_bias']}")
-    print(f"10Y Yield: {ctx['yield_10y']['yield']}% ({ctx['yield_10y']['trend']})")
-    print(f"COT EURUSD: net={ctx['cot']['net']:,} (long={ctx['cot']['long']:,}, short={ctx['cot']['short']:,})")
-    print(f"CB Sentiment: {ctx['hawkish_dovish']['overall']} (Fed={ctx['hawkish_dovish']['fed']['bias']})")
-    print(f"Geopolitics: {ctx['geopolitics']['score']}/100 ({ctx['geopolitics']['label']})")
-    print(f"FX strength: {ctx['currency_strength']}")
-    nxt = ctx['economic_calendar']['next_event']
-    if nxt:
-        print(f"Next event: {nxt['title']} ({nxt['country']}) @ {nxt['impact']} impact")
-    print(f"Sig modifier: {ctx['signal_modifier']}")
-
+# REMOVED 2026-11-13: dead code — `market_context()` was never called anywhere
+# (only `get_dxy()` is consumed, by aggregator.py and qna.py hedge pre-filter).
+# The DXY-derived regime/EURUSD-bias/signal_modifier logic never reached regime
+# voting (MacroRegimeDetector/RegimeEnsemble are also unused). Keeping orphaned
+# composite code manufactured a false impression of DXY-aware regime classification.
+# Re-add only if DXY is actually wired into a live regime/sizing path.

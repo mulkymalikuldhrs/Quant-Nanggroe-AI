@@ -1,24 +1,53 @@
 """Strategy Evaluator — Rolling backtest + live signal tracking + auto-disable."""
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 
 logger = logging.getLogger("QNA.StrategyEvaluator")
 
-_JOURNAL = Path(__file__).resolve().parents[3] / "data" / "qna_trade_journal.db"
+_JOURNAL = Path(__file__).resolve().parents[2] / "data" / "qna_trade_journal.db"
 _EVAL_DB = Path(__file__).resolve().parents[3] / "data" / "strategy_eval.db"
 
 MIN_SHARPE = 0.5
 MIN_WIN_RATE = 0.35
 MIN_TRADES = 5
 REVIEW_WINDOW_DAYS = 30
+
+# P3-SIGNAL-QUALITY: WF triage threshold shared with strategy_allocation.
+# All-OOS-negative strategies are proven-bad — auto-disabled even with zero
+# live trades. No-data strategies stay enabled (unvalidated, fail-open).
+MIN_WF_OOS_SHARPE = 0.0
+_WF_REGISTRY_PATH = Path(__file__).resolve().parents[3] / "data" / "walk_forward_registry.json"
+_WF_CACHE: dict = {}
+
+
+def wf_proven_bad(strategy: str) -> bool:
+    """True when walk-forward OOS windows are ALL below MIN_WF_OOS_SHARPE.
+
+    Registry JSON is READ-ONLY; enforced here at admission time. Returns
+    False when no WF data exists (unvalidated) or the file is unreadable.
+    """
+    try:
+        global _WF_CACHE
+        if not _WF_CACHE:
+            _WF_CACHE = dict(json.loads(_WF_REGISTRY_PATH.read_text(encoding="utf-8")))
+        for key in (strategy, f"archive_{strategy}", strategy.removeprefix("archive_")):
+            entry = _WF_CACHE.get(key)
+            if entry:
+                oos = entry.get("oos_sharpes", []) or []
+                return bool(oos) and all(float(x) < MIN_WF_OOS_SHARPE for x in oos)
+        return False
+    except Exception:
+        return False
 
 
 @dataclass
@@ -34,7 +63,7 @@ class StrategyStats:
     avg_win: float = 0.0
     avg_loss: float = 0.0
     expectancy: float = 0.0
-    avg_rr: float = 0.0
+    avg_rr: Optional[float] = None
     enabled: bool = True
     disable_reason: str = ""
     last_updated: str = ""
@@ -88,7 +117,7 @@ class StrategyEvaluator:
                     avg_win REAL DEFAULT 0,
                     avg_loss REAL DEFAULT 0,
                     expectancy REAL DEFAULT 0,
-                    avg_rr REAL DEFAULT 0,
+                    avg_rr REAL,
                     enabled INTEGER DEFAULT 1,
                     disable_reason TEXT DEFAULT '',
                     last_updated TEXT,
@@ -112,7 +141,7 @@ class StrategyEvaluator:
             """)
             # Migration: add avg_rr column if an older strategy_stats exists.
             try:
-                con.execute("ALTER TABLE strategy_stats ADD COLUMN avg_rr REAL DEFAULT 0")
+                con.execute("ALTER TABLE strategy_stats ADD COLUMN avg_rr REAL")
             except Exception:
                 pass
 
@@ -133,7 +162,8 @@ class StrategyEvaluator:
         except Exception as exc:
             logger.warning("record_signal failed: %s", exc)
 
-    def record_outcome(self, ticket: int, exit_price: float, pnl: float) -> None:
+    def record_outcome(self, ticket: int, exit_price: float, pnl: float,
+                       strategy: str = "unknown", symbol: str = "") -> None:
         try:
             with self._conn() as con:
                 outcome = "win" if pnl > 0 else ("loss" if pnl < 0 else "breakeven")
@@ -143,9 +173,15 @@ class StrategyEvaluator:
                     (exit_price, pnl, outcome,
                      datetime.now(timezone.utc).isoformat(), ticket))
                 if cur.rowcount == 0:
-                    logger.warning(
-                        "record_outcome unmatched ticket=%s (no open signal; no crash)",
-                        ticket)
+                    # Insert missing signal so compute_stats can track it
+                    strategy = (strategy.strip() if isinstance(strategy, str) else "") or "unknown"
+                    con.execute(
+                        """INSERT INTO signal_outcomes
+                           (strategy, symbol, ticket, entry_price, exit_price,
+                            pnl, outcome, closed_at)
+                           VALUES (?,?,?,?,?,?,?,?)""",
+                        (strategy, symbol, ticket, 0.0, exit_price,
+                         pnl, outcome, datetime.now(timezone.utc).isoformat()))
         except Exception as exc:
             logger.warning("record_outcome failed: %s", exc)
 
@@ -224,6 +260,11 @@ class StrategyEvaluator:
         return stats
 
     def is_strategy_enabled(self, strategy: str, symbol: str = "") -> bool:
+        # P3 triage: WF-proven-bad is disabled before any live trade.
+        if wf_proven_bad(strategy):
+            logger.warning("WF triage auto-disabled %s (all OOS Sharpe < %.1f)",
+                           strategy, MIN_WF_OOS_SHARPE)
+            return False
         try:
             with self._conn() as con:
                 row = con.execute(
@@ -231,18 +272,28 @@ class StrategyEvaluator:
                     (strategy, symbol)).fetchone()
                 if row:
                     return bool(row[0])
-        except Exception:
-            pass
-        return True
+                logger.warning(
+                    "No strategy_stats row for %s/%s — treating as disabled "
+                    "(missing eligibility evidence is DENY)",
+                    strategy, symbol or "*",
+                )
+                return False
+        except Exception as exc:
+            logger.warning(
+                "strategy_stats read failed for %s/%s: %s — disabled (fail closed)",
+                strategy, symbol or "*", exc,
+            )
+            return False
 
-    def _journal_avg_rr(self, strategy: str, symbol: str = "") -> float:
+    def _journal_avg_rr(self, strategy: str, symbol: str = "") -> Optional[float]:
         """R-multiple (reward:risk) per trade, derived from the real journal.
 
         Direction is inferred from sign of (exit - entry); risk is |entry - sl|.
-        Returns 0.0 when no qualifying closed trades exist.
+        Returns ``None`` when no qualifying closed trades exist, and skips rows
+        with no measured exit so an unrecorded close cannot manufacture a ratio.
         """
         if not self._journal.exists():
-            return 0.0
+            return None
         try:
             con = sqlite3.connect(str(self._journal), timeout=5)
             con.row_factory = sqlite3.Row
@@ -250,20 +301,22 @@ class StrategyEvaluator:
                 if symbol:
                     rows = con.execute(
                         """SELECT sl, entry, exit_price FROM trades
-                           WHERE strategy=? AND symbol=? AND close_time IS NOT NULL
-                             AND pnl IS NOT NULL AND pnl != 0.0""",
+                           WHERE strategy=? AND symbol=? AND close_time IS NOT NULL AND source='live'
+                             AND pnl IS NOT NULL AND pnl != 0.0
+                             AND exit_price IS NOT NULL AND exit_price != 0.0""",
                         (strategy, symbol)).fetchall()
                 else:
                     rows = con.execute(
                         """SELECT sl, entry, exit_price FROM trades
-                           WHERE strategy=? AND close_time IS NOT NULL
-                             AND pnl IS NOT NULL AND pnl != 0.0""",
+                           WHERE strategy=? AND close_time IS NOT NULL AND source='live'
+                             AND pnl IS NOT NULL AND pnl != 0.0
+                             AND exit_price IS NOT NULL AND exit_price != 0.0""",
                         (strategy,)).fetchall()
             finally:
                 con.close()
         except Exception as exc:
             logger.debug("journal_avg_rr read failed for %s: %s", strategy, exc)
-            return 0.0
+            return None
 
         rrs = []
         for r in rows:
@@ -273,19 +326,22 @@ class StrategyEvaluator:
                 exit_px = float(r["exit_price"] or 0)
             except (TypeError, ValueError):
                 continue
-            if sl > 0 and entry > 0:
-                risk = abs(entry - sl)
-                if risk > 0:
-                    rrs.append(abs(exit_px - entry) / risk)
-        return round(sum(rrs) / len(rrs), 3) if rrs else 0.0
+            risk = abs(entry - sl)
+            if sl > 0 and entry > 0 and risk > 0 and exit_px > 0:
+                rrs.append(abs(exit_px - entry) / risk)
+        return round(sum(rrs) / len(rrs), 3) if rrs else None
 
     def get_all_stats(self, window_days: int = REVIEW_WINDOW_DAYS) -> list[dict]:
         try:
             with self._conn() as con:
-                strategies = con.execute(
-                    "SELECT DISTINCT strategy FROM signal_outcomes").fetchall()
-                return [self.compute_stats(s[0], window_days=window_days).to_dict()
+                pairs = con.execute(
+                    "SELECT DISTINCT strategy, symbol FROM signal_outcomes").fetchall()
+                out = [self.compute_stats(s, sym or "", window_days=window_days).to_dict()
+                       for s, sym in pairs]
+                strategies = {s for s, _ in pairs}
+                out += [self.compute_stats(s, window_days=window_days).to_dict()
                         for s in strategies]
+                return out
         except Exception:
             return []
 
@@ -293,10 +349,38 @@ class StrategyEvaluator:
         report = []
         try:
             with self._conn() as con:
-                strategies = con.execute(
-                    "SELECT DISTINCT strategy FROM signal_outcomes").fetchall()
+                pairs = con.execute(
+                    "SELECT DISTINCT strategy, symbol FROM signal_outcomes").fetchall()
 
-            for (strategy,) in strategies:
+            seen = set()
+            for strategy, symbol in pairs:
+                stats = self.compute_stats(strategy, symbol or "")
+                report.append(stats.to_dict())
+                if not stats.enabled:
+                    logger.warning(
+                        "AUTO-DISABLED %s/%s: %s (trades=%d, sharpe=%.2f, win_rate=%.1f%%)",
+                        strategy, symbol, stats.disable_reason,
+                        stats.total_trades, stats.sharpe, stats.win_rate * 100)
+                    # T1 bridge: propagate evaluator verdict into lifecycle so
+                    # StrategyRegistry.create(lifecycle=...) blocks it. Lazy import: no cycle.
+                    try:
+                        from quant_nanggroe.engine.strategy_lifecycle import StrategyLifecycleManager
+                        StrategyLifecycleManager().mark_killed(
+                            strategy,
+                            f"evaluator: {stats.disable_reason}",
+                            # `compute_stats` filters `signal_outcomes` by this
+                            # exact strategy (and symbol), so the rows the
+                            # verdict was computed from belong to it. Without
+                            # an explicit basis the lifecycle guard refuses
+                            # every evaluator kill and the verdict never lands.
+                            attributable=True,
+                        )
+                    except Exception as exc:
+                        logger.warning("lifecycle propagate failed for %s: %s", strategy, exc)
+            for (strategy,) in { (s,) for s, _ in pairs }:
+                if strategy in seen:
+                    continue
+                seen.add(strategy)
                 stats = self.compute_stats(strategy)
                 report.append(stats.to_dict())
                 if not stats.enabled:

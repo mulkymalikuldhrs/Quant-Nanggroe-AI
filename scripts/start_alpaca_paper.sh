@@ -9,8 +9,8 @@ export QNAI_ALPACA_PAPER=true
 if [ -z "${QNAI_ALPACA_API_KEY:-}" ] || [ -z "${QNAI_ALPACA_API_SECRET:-}" ]; then
   echo "ERROR: QNAI_ALPACA_API_KEY and QNAI_ALPACA_API_SECRET must be set"
   echo ""
-  echo "  export QNAI_ALPACA_API_KEY='your_key_here'"
-  echo "  export QNAI_ALPACA_API_SECRET='your_secret_here'"
+  echo "  export QNAI_ALPACA_API_KEY=<alpc-key-from-env>"
+  echo "  export QNAI_ALPACA_API_SECRET=<alpc-secret-from-env>"
   echo ""
   echo "Get API keys from: https://alpaca.markets/docs/trading/paper-trading/"
   exit 1

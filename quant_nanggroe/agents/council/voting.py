@@ -1,5 +1,5 @@
 """
-Weighted Voting Mechanism for Quant Nanggroe AI Trading Framework.
+Weighted Voting Mechanism for Quant Nanggroe Algorithmics Trading Framework.
 
 Implements a weighted voting system where each agent's vote is weighted
 by their historical accuracy. Produces a final council decision based
@@ -44,7 +44,7 @@ DEFAULT_VOTER_WEIGHTS: Dict[str, float] = {
     "execution": 0.5,  # Execution doesn't vote on direction
 }
 
-COUNCIL_VOTE_PROMPT = """You are participating in a council vote for the Quant Nanggroe AI Trading Framework.
+COUNCIL_VOTE_PROMPT = """You are participating in a council vote for the Quant Nanggroe Algorithmics Trading Framework.
 
 Based on all available analysis and debate results, cast your vote.
 

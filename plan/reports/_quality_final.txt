@@ -1,0 +1,7 @@
+COMPILE GATE: FAIL - 1 of 2475 files
+  .tmp_pytest/pytest-of-Hi/pytest-110/test_health_probe_degrades_on_0/hedge_fund_bridge.py: SyntaxError: invalid syntax (line 1)
+PATH GATE: PASS - 0 violations (allowlisted: 2)
+No strategies in ledger.
+ORDER_SEND GATE: PASS
+
+A file that does not compile cannot be imported. Fix before pushing.

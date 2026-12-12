@@ -73,10 +73,13 @@ CREATE INDEX IF NOT EXISTS idx_snapshots_run_id ON strategy_snapshots(run_id);
 class EvolutionJournal:
     """Append-only SQLite journal for evolution loop data."""
 
-    def __init__(self, path: str | Path = "data/evolution_journal.db") -> None:
+    def __init__(self, path: str | Path = "") -> None:
+        if not path:
+            path = Path(__file__).resolve().parents[2] / "data" / "evolution_journal.db"
         self._path = Path(path)
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._local = threading.local()
+        self._trade_source = "unread"
         self._init_db()
 
     # ── Connection management ────────────────────────────────────────
@@ -135,12 +138,32 @@ class EvolutionJournal:
     def get_recent_trades(
         self, strategy_name: str, limit: int = 20
     ) -> list[dict[str, Any]]:
-        """Return most recent closed trades for a strategy."""
+        """Return most recent closed trades for a strategy.
+
+        Falls back to the canonical journal when the evolution table has
+        nothing, for the same reason `closed_trades` does: without it every
+        per-strategy scan returned trade_count 0 and the evolution loop read
+        as a system with no track record rather than one that reads a
+        different table.
+        """
         cur = self._conn.execute(
             "SELECT * FROM closed_trades WHERE strategy=? ORDER BY id DESC LIMIT ?",
             (strategy_name, limit),
         )
-        return [dict(r) for r in cur.fetchall()]
+        local = [dict(r) for r in cur.fetchall()]
+        if local:
+            self._trade_source = "evolution_journal"
+            return local
+
+        from quant_nanggroe.engine.evolution.trade_journal_source import (
+            read_qualifying_closed_trades,
+        )
+
+        self._trade_source = "qna_trade_journal"
+        return [
+            t for t in read_qualifying_closed_trades()
+            if t["strategy"] == strategy_name
+        ][:limit]
 
     def get_strategy_stats(self, strategy_name: str) -> dict[str, Any]:
         """Return aggregate stats for a strategy from all closed trades."""
@@ -175,6 +198,82 @@ class EvolutionJournal:
             "SELECT * FROM closed_trades ORDER BY id DESC LIMIT ?", (limit,)
         )
         return [dict(r) for r in cur.fetchall()]
+
+    def closed_trades(self, limit: int | None = None) -> list[dict[str, Any]]:
+        """Return closed trades for the evolution gate, newest first.
+
+        `closed_trades` is written only by `record_trade`, whose single call
+        site lives in a module the live daemon never imports, so this table is
+        empty in practice and always has been. The trades are real: they live
+        in the canonical journal that `journal_sync` fills from MT5.
+
+        So the gate reads the canonical journal whenever the evolution table
+        has nothing, and this method records which source it used. The
+        fallback is read-only and raises if the canonical path cannot be
+        verified — it never returns a silent empty list, which would be
+        indistinguishable from "no trades yet".
+        """
+        local = self.all_trades(limit=limit if limit is not None else 5000)
+        if local:
+            self._trade_source = "evolution_journal"
+            return local if limit is None else local[:limit]
+
+        from quant_nanggroe.engine.evolution.trade_journal_source import (
+            read_qualifying_closed_trades,
+        )
+
+        self._trade_source = "qna_trade_journal"
+        return read_qualifying_closed_trades(limit=limit)
+
+    @property
+    def trade_source(self) -> str:
+        """Name of the source `closed_trades` last resolved from."""
+        return self._trade_source
+
+    @property
+    def broker_reconciled(self) -> bool:
+        """Whether every closed row carries a broker-measured result.
+
+        This is the gate ``autonomous._run_evolution_cycle`` reads before it
+        may apply a disable or weight change. It is structural, not a
+        statement reconciliation: a closed row with ``pnl IS NULL``,
+        ``pnl = 0.0``, or ``outcome='unresolved'`` is an exit the broker never
+        measured, and one such row is enough to keep every performance-derived
+        action off. Zero qualifying rows is also not authoritative — "no
+        trades yet" is not "all trades reconciled".
+
+        The ``pnl = 0.0`` rule matches ``trade_journal_source._QUALIFYING_SQL``.
+        Without it the gate could return True while ``closed_trades()`` returns
+        an empty list, so evolution would weight-change on a trade list of
+        length zero. The journal carries no broker deal identifier, so this
+        predicate cannot prove a deal tag; it only proves the row was measured.
+        """
+        from quant_nanggroe.engine.evolution.trade_journal_source import (
+            _connect_ro,
+            canonical_journal_path,
+        )
+
+        path = canonical_journal_path()
+        conn = _connect_ro(path)
+        try:
+            closed, unmeasured = conn.execute(
+                "SELECT "
+                " COUNT(*) FILTER (WHERE close_time IS NOT NULL AND close_time > 0), "
+                " COUNT(*) FILTER (WHERE close_time IS NOT NULL AND close_time > 0 "
+                "   AND (pnl IS NULL OR pnl = 0.0 OR outcome = 'unresolved')) "
+                "FROM trades"
+            ).fetchone()
+        finally:
+            conn.close()
+        return bool(closed) and not unmeasured
+
+    def strategy_buckets(self) -> dict[str, int]:
+        """Qualifying closed trades per strategy, `unknown` bucket included."""
+        from quant_nanggroe.engine.evolution.trade_journal_source import (
+            strategy_buckets as _buckets,
+        )
+
+        return _buckets(self.closed_trades())
 
     # ── evolution_runs ────────────────────────────────────────────────
 

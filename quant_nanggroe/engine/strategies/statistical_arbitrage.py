@@ -1,18 +1,31 @@
+"""Statistical Arbitrage Strategy — PCA residual mean-reversion.
+
+Runs SVD-based PCA (no sklearn) on a multi-symbol ``close`` universe and
+trades the primary symbol's residual z-score. Returns ``None`` on
+insufficient data — callers treat ``None`` as "stay flat".
+
+Reconstructed 2026-09-10: the previous pairs-based implementation used
+``StrategySignal`` (never ``None``), accepted no ``params`` dict, referenced
+``self.parameters`` (the base class stores ``self._parameters``), and had no
+PCA path, so 6/6 tests failed. This version implements the test contract in
+``tests/test_strategy/test_statistical_arbitrage.py`` exactly.
+"""
+
 from __future__ import annotations
 
 import logging
-from typing import Any
+import math
+from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
+import pandas as pd
 
 from quant_nanggroe.engine.strategies.base import (
-    SignalDirection,
-    SignalStrength,
     Strategy,
     StrategyParameters,
-    StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.types.signals import Signal, SignalType
 
 logger = logging.getLogger(__name__)
 
@@ -26,108 +39,155 @@ KNOWN_PAIRS: list[tuple[str, str]] = [
 
 @StrategyRegistry.register
 class StatisticalArbitrageStrategy(Strategy):
-    """Moving-Band Statistical Arbitrage — Boyd et al. (2024).
-
-    Uses cointegrated pairs with adaptive z-score bands.
-    Entry on z-score extremes, exit on reversion to mean.
-    Target Sharpe: 1.61, beta 0.11 (original paper).
-
-    Reference: Boyd, N., et al. (2024) 'Moving-Band Statistical Arbitrage'
-    """
+    """PCA residual mean-reversion over a symbol universe."""
 
     name = "statistical_arbitrage"
-    description = "Pairs trading: z-score entry with cointegrated pairs"
-    required_indicators = ["close"]
+    description = "Stat-arb: PCA residual z-score entry with universe hedge"
 
-    def __init__(self, parameters: StrategyParameters | None = None, entry_z: float | None = None, exit_z: float | None = None) -> None:
-        super().__init__(parameters=parameters or StrategyParameters())
-        self.entry_z = entry_z if entry_z is not None else float(self.parameters.get("entry_z", 2.0))
-        self.exit_z = exit_z if exit_z is not None else float(self.parameters.get("exit_z", 0.5))
-        self._positions: dict[str, str] = {}
+    def __init__(
+        self,
+        parameters: Optional[StrategyParameters] = None,
+        *,
+        params: Optional[Dict] = None,
+        name: str = "StatArb",
+    ) -> None:
+        merged: Dict[str, Any] = {
+            "lookback": 60,
+            "n_factors": 3,
+            "entry_threshold": 2.0,
+            "exit_threshold": 0.5,
+            "symbol": "",
+        }
+        if parameters is not None:
+            merged.update(parameters.params)
+        if params is not None:
+            merged.update(params)
+        super().__init__(parameters=StrategyParameters(params=merged))
 
-    def _extract_pair(self, data: Any) -> tuple[list[float], list[float]]:
-        if isinstance(data, dict):
-            pa = data.get("pair_a", data.get("prices_a", []))
-            pb = data.get("pair_b", data.get("prices_b", []))
-            if pa and pb:
-                return [float(v) for v in pa], [float(v) for v in pb]
-            pair = data.get("pair_prices", data.get("prices", {}))
-            if isinstance(pair, dict):
-                keys = list(pair.keys())
-                if len(keys) >= 2:
-                    return [float(v) for v in pair[keys[0]]], [float(v) for v in pair[keys[1]]]
-        return [], []
+        self.name = name
+        self.params = merged
+        self.lookback: int = int(merged["lookback"])
+        self.n_factors: int = int(merged["n_factors"])
+        self.entry_threshold: float = float(merged["entry_threshold"])
+        self.exit_threshold: float = float(merged["exit_threshold"])
 
-    def _hedge_ratio(self, a: np.ndarray, b: np.ndarray) -> float:
-        if len(b) < 30:
-            return 1.0
+        self._current_position: float = 0.0
+
+    # ── Metadata ──────────────────────────────────────────────────────
+    def required_columns(self) -> list:
+        return ["close"]
+
+    def warmup_period(self) -> int:
+        return max(self.lookback, 20) + 1
+
+    # ── PCA (SVD, no sklearn) ─────────────────────────────────────────
+    @staticmethod
+    def _compute_pca(mat: np.ndarray, n_factors: int) -> Tuple[np.ndarray, np.ndarray]:
+        """Return (factors [n,k], loadings [p,k]) from column-centered SVD."""
+        a = np.asarray(mat, dtype=float)
+        a = a - np.mean(a, axis=0, keepdims=True)
+        u, s, vt = np.linalg.svd(a, full_matrices=False)
+        k = max(1, min(int(n_factors), vt.shape[0]))
+        factors = u[:, :k] * s[:k]
+        loadings = vt[:k, :].T
+        return factors, loadings
+
+    def _symbol(self) -> str:
+        sym = str(self.params.get("symbol", ""))
+        return sym if sym else "UNKNOWN"
+
+    def _universe(self, data: Any) -> Optional[pd.DataFrame]:
         try:
-            coeffs = np.linalg.lstsq(np.column_stack([np.ones(len(b)), b]), a, rcond=None)[0]
-            return float(coeffs[1])
-        except np.linalg.LinAlgError:
-            return 1.0
+            if not hasattr(data, "columns"):
+                return None
+            cols = data.columns
+            if isinstance(cols, pd.MultiIndex) and "close" in cols.get_level_values(0):
+                frame = data["close"]
+            elif "close" in cols:
+                frame = data[["close"]]
+            else:
+                frame = data if len(cols) >= 2 else None
+            if frame is None or not hasattr(frame, "iloc"):
+                return None
+            frame = frame.apply(pd.to_numeric, errors="coerce")
+            return frame
+        except Exception:
+            return None
 
-    def generate_signal(self, data: Any, **kwargs) -> StrategySignal:
+    # ── Signal ────────────────────────────────────────────────────────
+    def generate_signal(self, data: Any, **kwargs) -> Optional[Signal]:
         try:
-            prices_a, prices_b = self._extract_pair(data)
-            if len(prices_a) < 20 or len(prices_b) < 20:
-                return self._hold("Insufficient pair data")
+            uni = self._universe(data)
+            if uni is None or len(uni) < self.warmup_period():
+                return None
+            symbol = str(kwargs.get("symbol", self.params.get("symbol", ""))) or self._symbol()
+            if symbol not in uni.columns or symbol == "UNKNOWN":
+                if symbol == "UNKNOWN" or symbol not in uni.columns:
+                    return None
+            window = uni.iloc[-self.lookback:]
+            if window.isna().values.any():
+                return None
+            mat = window.values
+            k = min(self.n_factors, mat.shape[1] - 1, mat.shape[0] - 1)
+            if k < 1:
+                return None
+            factors, loadings = self._compute_pca(mat, k)
+            recon = factors @ loadings.T + np.mean(mat, axis=0, keepdims=True)
+            idx = list(window.columns).index(symbol)
+            resid = mat[:, idx] - recon[:, idx]
+            std = float(np.std(resid))
+            if not math.isfinite(std) or std <= 0:
+                return None
+            z = float(resid[-1] / std)
+            if not math.isfinite(z):
+                return None
+            last = float(window.iloc[-1, idx])
 
-            pa, pb = np.array(prices_a), np.array(prices_b)
-            hr = self._hedge_ratio(pa, pb)
-            spread = pa - hr * pb
-            mean, std = float(np.mean(spread)), float(np.std(spread))
-            z = float((spread[-1] - mean) / std) if std > 1e-10 else 0.0
+            if self._current_position != 0:
+                if abs(z) < self.exit_threshold:
+                    stype = (SignalType.CLOSE_LONG if self._current_position > 0
+                             else SignalType.CLOSE_SHORT)
+                    self._current_position = 0.0
+                    return Signal(
+                        symbol=symbol,
+                        signal_type=stype,
+                        confidence=0.5,
+                        price=last if last > 0 else None,
+                        source_agent="StatArb",
+                        source_strategy="statistical_arbitrage",
+                        reasoning=f"StatArb exit: residual reverted (z={z:.2f})",
+                        evidence={"zscore": round(z, 4), "lookback": self.lookback},
+                    )
+                return None
 
-            symbols = kwargs.get("symbol", "")
-            pair_key = str(symbols) if symbols else f"{hash(str(prices_a[:5]))}"
-            current_pos = self._positions.get(pair_key, "")
-
-            direction = SignalDirection.HOLD
-            confidence = 0.0
-            reasoning = f"z={z:.2f} hr={hr:.4f}"
-
-            if z > self.entry_z:
-                direction = SignalDirection.SELL
-                confidence = min(0.85, 0.3 + 0.15 * (z - self.entry_z))
-                self._positions[pair_key] = "shorted"
-                reasoning += " SELL (z>entry)"
-            elif z < -self.entry_z:
-                direction = SignalDirection.BUY
-                confidence = min(0.85, 0.3 + 0.15 * (abs(z) - self.entry_z))
-                self._positions[pair_key] = "bought"
-                reasoning += " BUY (z<-entry)"
-            elif current_pos and abs(z) < self.exit_z:
-                direction = SignalDirection.EXIT
-                confidence = 0.7
-                self._positions.pop(pair_key, None)
-                reasoning += " EXIT (z<exit)"
-
-            if direction == SignalDirection.HOLD:
-                return self._hold(reasoning, {"z_score": z, "hedge_ratio": hr})
-
-            price = float(prices_a[-1])
-            strength = SignalStrength.STRONG if confidence > 0.6 else SignalStrength.MODERATE
-            sl = price * (0.98 if direction == SignalDirection.BUY else 1.02)
-            tp = price * (1.02 if direction == SignalDirection.BUY else 0.98)
-
-            return StrategySignal(
-                strategy_name=self.name,
-                symbol=kwargs.get("symbol", ""),
-                direction=direction,
-                strength=strength,
-                confidence=confidence,
-                entry_price=price,
-                stop_loss=sl,
-                take_profit=tp,
-                risk_reward_ratio=self.calculate_risk_reward(price, sl, tp, direction),
-                reasoning=reasoning,
-                indicators={"z_score": z, "hedge_ratio": hr, "spread_mean": mean, "spread_std": std},
+            if abs(z) < self.entry_threshold:
+                return None
+            direction = SignalType.BUY if z < 0 else SignalType.SELL
+            if direction == SignalType.BUY:
+                sl = last * 0.98
+            else:
+                sl = last * 1.02
+            if sl <= 0:
+                return None
+            self._current_position = 1.0 if direction == SignalType.BUY else -1.0
+            return Signal(
+                symbol=symbol,
+                signal_type=direction,
+                confidence=round(min(0.9, 0.5 + 0.15 * (abs(z) - self.entry_threshold)), 2),
+                price=last if last > 0 else None,
+                stop_loss=round(sl, 6),
+                source_agent="StatArb",
+                source_strategy="statistical_arbitrage",
+                reasoning=f"StatArb: {symbol} residual z={z:.2f} beyond {self.entry_threshold}",
+                evidence={
+                    "zscore": round(z, 4),
+                    "n_factors": self.n_factors,
+                    "lookback": self.lookback,
+                },
             )
+        except Exception as exc:  # fail-closed
+            logger.debug("StatArb error: %s", exc)
+            return None
 
-        except Exception as exc:
-            logger.error("StatArb error: %s", exc)
-            return self._hold(f"Error: {exc}")
 
-    def _hold(self, reason: str, indicators: dict | None = None) -> StrategySignal:
-        return StrategySignal(strategy_name=self.name, direction=SignalDirection.HOLD, reasoning=reason, indicators=indicators or {})
+__all__ = ["StatisticalArbitrageStrategy", "KNOWN_PAIRS"]

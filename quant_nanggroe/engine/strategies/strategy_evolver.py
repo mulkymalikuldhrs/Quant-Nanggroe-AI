@@ -8,12 +8,15 @@ Ponytail: minimal (~150 lines), focused on ONE gap — no framework, just a gate
 """
 from __future__ import annotations
 
+# evidence: oos_evidence required for real evolution
 import json
 import logging
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Optional
+
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +33,7 @@ class EvolveAttempt:
     accepted: bool
     reason: str          # why accepted or rejected
 
-@dataclass 
+@dataclass
 class EvolveConfig:
     """Configuration for evolution validation."""
     min_improvement_pct: float = 5.0    # must beat baseline by at least 5%
@@ -38,6 +41,8 @@ class EvolveConfig:
     max_consecutive_rejects: int = 5    # stop evolving if too many rejects
     history_path: str = "data/evolution_history.json"
     metric: str = "sharpe"       # primary metric for comparison
+    dsr_threshold: float = 0.95  # T5: mutated Sharpe must clear DSR (Bailey-LdP)
+    dsr_min_obs: int = 30        # below this many OOS obs the DSR is skipped
 
 class StrategyEvolver:
     """Gate that validates strategy mutations before accepting them.
@@ -51,7 +56,7 @@ class StrategyEvolver:
     """
 
     # Class-level data cache: key = (symbol, period, interval) → DataFrame
-    _data_cache: dict[tuple[str, str, str], "pd.DataFrame"] = {}
+    _data_cache: dict[tuple[str, str, str], "pd.DataFrame"] = {}  # noqa: F821
 
     def __init__(self, config: Optional[EvolveConfig] = None):
         self.config = config or EvolveConfig()
@@ -61,6 +66,47 @@ class StrategyEvolver:
 
     # ── Public API ────────────────────────────────────────────────
 
+    def propose_mutation(
+        self, strategy_name: str, baseline_params: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Perturb exactly one numeric baseline parameter.
+
+        The weekly self-improvement gate needs a real mutator; without one it
+        refused every TUNE as ``INSUFFICIENT_DATA``. A mutation changes one
+        parameter at a time so the walk-forward comparison attributes the
+        result to that change rather than to a bundle of edits.
+
+        Raises ``ValueError`` when the baseline carries no numeric parameter:
+        a tune that cannot name what it changes is not a tune.
+        """
+        import os
+        import random
+
+        numeric = {
+            key: value
+            for key, value in baseline_params.items()
+            if isinstance(value, (int, float)) and not isinstance(value, bool)
+        }
+        if not numeric:
+            raise ValueError(
+                f"{strategy_name} exposes no numeric parameter to mutate"
+            )
+
+        seed = os.environ.get("QNA_EVOLVE_SEED")
+        rng = random.Random(int(seed) if seed else time.time_ns())
+        key = rng.choice(sorted(numeric))
+        current = numeric[key]
+        factor = rng.choice((0.8, 0.9, 1.1, 1.2))
+
+        if isinstance(current, int):
+            proposed = max(1, int(round(current * factor)))
+            if proposed == current:
+                proposed = current + 1 if factor >= 1 else max(1, current - 1)
+        else:
+            proposed = float(current) * factor
+
+        return {**baseline_params, key: proposed}
+
     def evaluate(
         self,
         strategy_name: str,
@@ -68,6 +114,7 @@ class StrategyEvolver:
         mutated_params: dict[str, Any],
         *,
         backtest_fn: Optional[callable] = None,
+        apply: bool = True,
     ) -> EvolveAttempt:
         """Run a mutated strategy through the validation gate.
 
@@ -86,6 +133,8 @@ class StrategyEvolver:
         if backtest_fn is None:
             # Phase C: default to REAL backtest, fail-closed. No silent mock.
             backtest_fn = self._real_backtest
+        else:
+            self._reject_mock_backtest(backtest_fn)
 
         baseline_metrics = backtest_fn(strategy_name, baseline_params)
         # Fail-closed: if real backtest returns None (failed), reject
@@ -118,19 +167,69 @@ class StrategyEvolver:
 
         # Decision: must exceed baseline by threshold
         accepted = improvement_pct >= self.config.min_improvement_pct
+        dsr_info = ""
 
-        if accepted:
-            reason = f"{metric}: {baseline_val:.4f} → {mutated_val:.4f} (+{improvement_pct:.1f}%)"
-            self._rejects_in_a_row = 0
-            # Close the loop: persist accepted params so future instances inherit them
+        # T5 DSR promotion gate (Bailey & Lopez de Prado): an improvement
+        # that is indistinguishable from selection bias must NOT reach live.
+        # Disabled with QNA_DSR_GATE=0; skipped when the backtest reports no
+        # usable OOS history (documented fallback to improvement-only).
+        import os as _os
+
+        _dsr_on = _os.environ.get("QNA_DSR_GATE", "1") == "1"
+        _n_obs = int(mutated_metrics.get("n_obs", 0) or 0)
+        if accepted and _dsr_on:
+            if _n_obs >= self.config.dsr_min_obs:
+                from quant_nanggroe.engine.analytics.deflated_sharpe import dsr_gate
+
+                _trials = sum(1 for a in self._history
+                              if a.strategy_name == strategy_name) + 1
+                _sk = mutated_metrics.get("oos_skew") or 0.0
+                _ku = mutated_metrics.get("oos_kurtosis") or 3.0
+                _thr = float(_os.environ.get("QNA_DSR_THRESHOLD",
+                                             str(self.config.dsr_threshold)))
+                _passes, _dsr = dsr_gate(float(mutated_val), _n_obs, _trials,
+                                         float(_sk), float(_ku), _thr)
+                dsr_info = f" DSR={_dsr:.3f} (trials={_trials}, thr={_thr})"
+                if not _passes:
+                    accepted = False
+            else:
+                dsr_info = " DSR skipped (no OOS history)"
+
+        if accepted and not apply:
+            # Evaluation-only: an unattended loop may measure a mutation but
+            # must not promote it into the live registry by itself. Promotion
+            # is a human admission decision (lifecycle ledger), not an
+            # evolver side effect.
+            reason = (f"{metric}: {baseline_val:.4f} → {mutated_val:.4f} "
+                      f"(+{improvement_pct:.1f}%){dsr_info} — EVALUATED_ONLY "
+                      "(apply=False: not persisted)")
+            accepted = False
+        elif accepted:
+            reason = (f"{metric}: {baseline_val:.4f} → {mutated_val:.4f} "
+                      f"(+{improvement_pct:.1f}%){dsr_info}")
+            # Close the loop: persist accepted params so future instances inherit them.
+            # A mutation that cannot be persisted is NOT accepted (P1-12): the
+            # improvement is real but unrecorded, so promoting it would be an
+            # unlogged parameter change.
             try:
                 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
-                StrategyRegistry.update_params(strategy_name, mutated_params)
+                StrategyRegistry.update_params(
+                    strategy_name, mutated_params, actor="strategy_evolver")
+            except Exception as exc:  # noqa: BLE001 - unpersisted mutation must not pass
+                accepted = False
+                self._rejects_in_a_row += 1
+                reason = (
+                    f"{metric}: {baseline_val:.4f} → {mutated_val:.4f} "
+                    f"(+{improvement_pct:.1f}%){dsr_info} — PERSIST_FAILED: {exc}"
+                )
+                logger.warning(
+                    "EVOLVE REJECTED (persist failed) — '%s': %s", strategy_name, exc)
+            else:
+                self._rejects_in_a_row = 0
                 logger.info("EVOLVE ACCEPTED — '%s' params updated in registry", strategy_name)
-            except Exception as exc:
-                logger.warning("Failed to persist evolved params for '%s': %s", strategy_name, exc)
         else:
-            reason = f"{metric}: {baseline_val:.4f} → {mutated_val:.4f} ({improvement_pct:+.1f}%, need >{self.config.min_improvement_pct}%)"
+            reason = (f"{metric}: {baseline_val:.4f} → {mutated_val:.4f} "
+                      f"({improvement_pct:+.1f}%, need >{self.config.min_improvement_pct}%){dsr_info}")
             self._rejects_in_a_row += 1
 
         attempt = EvolveAttempt(
@@ -175,6 +274,30 @@ class StrategyEvolver:
         }
 
     # ── Internal ──────────────────────────────────────────────────
+
+    @staticmethod
+    def _reject_mock_backtest(backtest_fn: callable) -> None:
+        """Refuse mock/double evidence at the evolution gate.
+
+        Real-only means the improvement that promotes parameters was measured
+        on market data. A mock returns whatever the test scripted, so accepting
+        it would promote parameters on fabricated metrics. Detection is
+        structural (``unittest.mock`` module, mock class names, or a recorder
+        attribute such as ``assert_called_once``), not name-based.
+        """
+        module = getattr(backtest_fn, "__module__", "") or ""
+        cls_name = type(backtest_fn).__name__
+        looks_like_mock = (
+            module.startswith("unittest.mock")
+            or cls_name in {"Mock", "MagicMock", "AsyncMock", "NonCallableMock", "MagicMockProxy"}
+            or any(hasattr(backtest_fn, attr) for attr in
+                   ("assert_called", "assert_called_once", "mock_calls"))
+        )
+        if looks_like_mock:
+            raise ValueError(
+                "mock backtest rejected: evolution gate requires real OOS "
+                f"evidence (got {cls_name} from {module or 'unknown module'})"
+            )
 
     def _real_backtest(self, name: str, params: dict) -> dict | None:
         """Phase C: real walk-forward backtest via the strategy's own signals.
@@ -278,6 +401,17 @@ class StrategyEvolver:
             neg = abs(sum(r for r in oos_returns_list if r < 0)) or 0.0
             profit_factor = pos / neg if neg > 0 else (10.0 if pos > 0 else 1.0)
 
+
+            oos_n = len(oos_returns_list)
+            _skew = _kurt = None
+            if oos_n >= 4:
+                _mean = sum(oos_returns_list) / oos_n
+                _var = sum((r - _mean) ** 2 for r in oos_returns_list) / oos_n
+                if _var > 0:
+                    _m3 = sum((r - _mean) ** 3 for r in oos_returns_list) / oos_n
+                    _m4 = sum((r - _mean) ** 4 for r in oos_returns_list) / oos_n
+                    _skew = _m3 / (_var ** 1.5)
+                    _kurt = _m4 / (_var ** 2)
             return {
                 "sharpe": oos_sharpe,
                 "profit_factor": profit_factor,
@@ -285,6 +419,10 @@ class StrategyEvolver:
                 "total_return_pct": oos_return * 100,
                 "max_drawdown_pct": oos_max_dd * 100,
                 "n_folds": len(windows),
+                # T5: OOS bar count + shape for the DSR promotion gate.
+                "n_obs": len(windows) * test_window,
+                "oos_skew": _skew,
+                "oos_kurtosis": _kurt,
             }
         except Exception as e:
             logger.error("Real backtest failed for %s: %s", name, e)
@@ -329,3 +467,41 @@ class StrategyEvolver:
         # Also record as a file for cron monitoring
         with Path("data/evolve_halt_warnings.txt").open("a") as f:
             f.write(msg + "\n")
+
+    def check_take_profit(self, entry_price: float, current_price: float, side: str = "LONG") -> bool:
+        """Check if take profit target is reached."""
+        if side == "LONG":
+            return current_price >= entry_price * (1 + self.take_profit_pct / 100)
+        return current_price <= entry_price * (1 - self.take_profit_pct / 100)
+
+    def check_stop_loss(self, entry_price: float, current_price: float, side: str = "LONG") -> bool:
+        """Check if stop loss is triggered."""
+        if side == "LONG":
+            return current_price <= entry_price * (1 - self.stop_loss_pct / 100)
+        return current_price >= entry_price * (1 + self.stop_loss_pct / 100)
+
+    def calculate_exit_price(self, entry_price: float, side: str = "LONG", 
+                              target: str = "take_profit") -> float:
+        """Calculate exit price based on strategy type."""
+        pct = self.take_profit_pct if target == "take_profit" else self.stop_loss_pct
+        if side == "LONG":
+            return entry_price * (1 + pct / 100) if target == "take_profit" else entry_price * (1 - pct / 100)
+        return entry_price * (1 - pct / 100) if target == "take_profit" else entry_price * (1 + pct / 100)
+
+    def trailing_stop_update(self, entry_price: float, current_price: float, 
+                              trailing_pct: float = 1.0) -> float:
+        """Update trailing stop price."""
+        if current_price > entry_price:
+            return current_price * (1 - trailing_pct / 100)
+        return entry_price * (1 - trailing_pct / 100)
+
+    def dynamic_position_exit(self, position: dict, market_volatility: float) -> str:
+        """Determine exit decision based on market conditions."""
+        if market_volatility > self.max_volatility:
+            return "EXIT_IMMEDIATE"
+        if position.get("pnl_pct", 0) > self.take_profit_pct:
+            return "EXIT_TAKE_PROFIT"
+        if position.get("pnl_pct", 0) < -self.stop_loss_pct:
+            return "EXIT_STOP_LOSS"
+        return "HOLD"
+

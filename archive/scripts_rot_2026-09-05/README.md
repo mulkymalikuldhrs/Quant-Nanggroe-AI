@@ -27,3 +27,15 @@ PROMPT 2 verdicts (2026-09-04, verified live — KEPT, no moves):
 - backtest_all.py — 3 hardcoded `D:\...` paths replaced with `Path(__file__)`-anchored `_REPO_ROOT` (`scripts/backtest_all.py:18-20,228`); dynamically loads existing shim dir; zero live importers → KEEP (path-fixed, py_compile clean).
 - generate_strategies.py — LEFT untouched for manual review: hardcoded `STRATEGIES_DIR` (`:12`) + `__init__`-patch markers (`'crypto_specific'`, `_NAME_MAP` at `:966-978`) no longer exist in shim `__init__` (would silently no-op while writing unregistered files into the shim dir).
 - disaster_recovery_drill.py — LEFT: `--backup-dir` default `/tmp/qna-drill-backup` (`:65`) is Windows-wrong but user-overridable CLI default; changing defaults = behavior change → manual review.
+
+<!-- Updated 2026-10-30 02:11:54 -->
+
+<!-- Updated 2026-10-30 02:18:18 -->
+
+<!-- Updated 2026-10-30 02:36:48 -->
+
+<!-- Updated 2026-10-30 03:02:30 -->
+
+<!-- Updated 2026-10-30 03:14:58 -->
+
+<!-- Updated 2026-10-30 03:29:03 -->

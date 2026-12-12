@@ -1,5 +1,5 @@
 """
-Portfolio Agent for Quant Nanggroe AI Trading Framework.
+Portfolio Agent for Quant Nanggroe Algorithmics Trading Framework.
 
 Optimizes portfolio allocation, determines position sizing, and manages
 portfolio rebalancing within constitutional risk limits.

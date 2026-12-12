@@ -8,6 +8,7 @@ Layers: MARKET → SENSOR → PRESSURE → DECISION → RISK → EXECUTION → S
 
 import json
 import logging
+import sqlite3
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List
@@ -45,11 +46,20 @@ class AuditLogger:
     LAYERS = ["MARKET", "SENSOR", "PRESSURE", "DECISION", "RISK", "EXECUTION", "SYSTEM"]
     SEVERITIES = ["INFO", "WARNING", "ERROR", "CRITICAL"]
 
-    def __init__(self, max_entries: int = 1000, log_dir: str = None):
+    def __init__(self, max_entries: int = 1000, log_dir: str = None,
+                 flush_every: int = 100, db_path: str = None):
         self.entries: List[AuditEntry] = []
         self.max_entries = max_entries
         self.log_dir = Path(log_dir) if log_dir else None
         self.counts = {layer: 0 for layer in self.LAYERS}
+        self.flush_every = max(1, flush_every)
+        if db_path:
+            self.db_path = str(db_path)
+        elif self.log_dir:
+            self.db_path = str(self.log_dir / "audit.sqlite")
+        else:
+            self.db_path = None
+        self._flushed_upto = 0
 
     def log(self, layer: str, severity: str, message: str, details: Dict = None):
         """Log an audit entry"""
@@ -72,13 +82,74 @@ class AuditLogger:
 
         # Trim if over max
         if len(self.entries) > self.max_entries:
+            trimmed = len(self.entries) - self.max_entries
             self.entries = self.entries[-self.max_entries:]
+            # `_flushed_upto` indexes into `entries`; dropping the oldest rows
+            # must shift it by the same amount or future slices stay empty and
+            # the SQLite sink stalls forever at the first trim.
+            self._flushed_upto = max(0, self._flushed_upto - trimmed)
 
         # Also log to Python logger
         log_method = getattr(logger, severity.lower(), logger.info)
         log_method(f"[{layer}] {message}")
 
+        self._maybe_auto_flush()
+        # A security-relevant event must not wait for 100 INFO rows to become
+        # durable; severe events are rare enough to write one at a time.
+        if severity in ("ERROR", "CRITICAL"):
+            self.flush_pending()
+
         return entry
+
+    def _maybe_auto_flush(self) -> None:
+        """Auto-flush new entries to SQLite every flush_every entries."""
+        if not self.db_path:
+            return
+        if (len(self.entries) - self._flushed_upto) < self.flush_every:
+            return
+        self.flush_pending()
+
+    def flush_pending(self) -> int:
+        """Write every not-yet-durable entry to SQLite now.
+
+        ``flush_every`` batches normal writes, but sparse audit events can
+        leave the durable sink empty for a whole session. Shutdown and any
+        caller that needs an immediately readable trail call this. Returns
+        the number of entries written; 0 when there is no sink or nothing new.
+        """
+        if not self.db_path:
+            return 0
+        pending = self.entries[self._flushed_upto:]
+        if not pending:
+            return 0
+        try:
+            Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
+            con = sqlite3.connect(self.db_path)
+            try:
+                con.execute(
+                    "CREATE TABLE IF NOT EXISTS audit_entries"
+                    " (id INTEGER, layer TEXT, severity TEXT,"
+                    " message TEXT, details TEXT, timestamp TEXT)"
+                )
+                rows = [
+                    (e.__dict__.get("id"), e.__dict__.get("layer"),
+                     e.__dict__.get("severity"), e.__dict__.get("message"),
+                     json.dumps(e.__dict__.get("details", {})),
+                     e.__dict__.get("timestamp"))
+                    for e in pending
+                ]
+                con.executemany(
+                    "INSERT INTO audit_entries"
+                    " (id, layer, severity, message, details, timestamp)"
+                    " VALUES (?,?,?,?,?,?)", rows)
+                con.commit()
+                self._flushed_upto = len(self.entries)
+                return len(rows)
+            finally:
+                con.close()
+        except Exception:
+            logger.exception("AuditLogger flush to SQLite failed")
+            return 0
 
     def get_entries(self, layer: str = None, severity: str = None,
                      limit: int = 50) -> List[AuditEntry]:

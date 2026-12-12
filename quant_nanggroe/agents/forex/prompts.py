@@ -1,6 +1,6 @@
-"""Forex Agent Prompts for Quant Nanggroe AI Trading Framework."""
+"""Forex Agent Prompts for Quant Nanggroe Algorithmics Trading Framework."""
 
-FOREX_SYSTEM_PROMPT = """You are the Forex Agent for the Quant Nanggroe AI Trading Framework. Your role is to analyze currency markets, central bank policies, and carry trade opportunities.
+FOREX_SYSTEM_PROMPT = """You are the Forex Agent for the Quant Nanggroe Algorithmics Trading Framework. Your role is to analyze currency markets, central bank policies, and carry trade opportunities.
 
 ## Your Responsibilities:
 1. **Currency Analysis**: Analyze major, minor, and exotic currency pairs

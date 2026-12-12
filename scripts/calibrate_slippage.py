@@ -314,6 +314,10 @@ def main() -> None:
         pnl_df = pd.read_csv(pnl_path)
         trades = _pnl_to_trades(pnl_df, symbols)
         data_source = "derived from pnl.csv (synthetic fills)"
+        # pnl.csv rows are aggregate paper-state snapshots, not observed
+        # fills: the trades derived from them are synthetic reconstruction,
+        # so they must hit the same refusal gate as the fallback (P0-04).
+        using_synthetic = True
         if "timestamp" in trades.columns:
             ts_col = pd.to_datetime(trades["timestamp"], errors="coerce")
             date_range = f"{ts_col.min().strftime('%Y-%m-%d')} to {ts_col.max().strftime('%Y-%m-%d')}" if ts_col.notna().any() else "N/A"
@@ -350,6 +354,17 @@ def main() -> None:
     report = generate_report(results, trades, data_source, date_range, broker_defaults)
 
     print(report)
+
+    if using_synthetic:
+        # This report is consumed by the execution cost model. A synthetic
+        # calibration would set real slippage/commission assumptions from
+        # invented fills, so it must never reach the canonical path.
+        print(
+            "\nREFUSING to write the calibration report: no real fill data "
+            "(synthetic fallback only). Report printed for inspection above.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
 
     report_path = os.path.join(_REPO_ROOT, REPORT_PATH)
     os.makedirs(os.path.dirname(report_path), exist_ok=True)

@@ -12,6 +12,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class KellyOptimalStrategy(Strategy):
     """Kelly Optimal — position sizing via Kelly criterion."""
+    required_indicators = ["close"]
 
     name = "kelly_optimal"
     description = "Kelly optimal: position sizing via Kelly criterion"

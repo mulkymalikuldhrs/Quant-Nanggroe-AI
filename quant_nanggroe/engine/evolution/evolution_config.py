@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-_DEFAULT_PATH = Path("data/evolution_config.json")
+_DEFAULT_PATH = Path(__file__).resolve().parents[3] / "data" / "evolution_config.json"
 
 _DEFAULTS: dict[str, Any] = {
     "threshold_trades": 20,

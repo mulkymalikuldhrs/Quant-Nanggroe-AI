@@ -4,6 +4,7 @@
 
 __all__ = [
     'health',
+    'ws',
 ]
 
-from . import health
+from . import health, ws

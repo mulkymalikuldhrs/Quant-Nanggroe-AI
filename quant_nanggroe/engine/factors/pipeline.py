@@ -222,8 +222,35 @@ class FactorPipeline:
             return ranked.mean(axis=1)
 
         elif method == CombineMethod.ZSCORE_AVERAGE:
-            # Z-score each factor, then average
-            zscored = (signal_df - signal_df.mean()) / signal_df.std().replace(0, np.nan)
+            # Z-score each factor ACROSS ASSETS, then average.
+            #
+            # `axis=1` is explicit because the bare `signal_df.mean()` that was
+            # here defaults to axis=0, which averages down the TIME axis: one
+            # mean per column computed from every bar in the sample. On a
+            # DatetimeIndex that is a whole-sample temporal statistic, so the
+            # first bar was z-scored using bars that had not happened yet --
+            # a look-ahead that makes every backtest built on this method
+            # optimistic by an unknown amount.
+            #
+            # It was also silently inconsistent with every other branch of this
+            # function: MEAN uses `mean(axis=1)`, RANK_AVERAGE uses
+            # `ranked.mean(axis=1)`, and the comment already said "Z-score each
+            # factor, then average" -- a cross-sectional operation. Only the
+            # implementation disagreed, which is exactly the kind of defect
+            # that survives review because the code reads correctly.
+            # `.sub(..., axis=0)` / `.div(..., axis=0)` rather than bare `-`
+            # and `/`. A bare `signal_df - signal_df.mean(axis=1)` aligns the
+            # DataFrame (columns = factors) against a Series (index = times)
+            # and broadcasts over the UNION of both labels, producing a frame
+            # with both the factor columns and the timestamp columns, all NaN.
+            # The result is an all-NaN signal -- silently, with no error --
+            # so ZSCORE_AVERAGE returned nothing at all. Verified on a
+            # three-factor panel: the whole result was NaN, and the per-row
+            # cross-sectional std was a healthy 6.5, so the input was fine and
+            # only the arithmetic was broken.
+            row_mean = signal_df.mean(axis=1)
+            row_std = signal_df.std(axis=1).replace(0, np.nan)
+            zscored = signal_df.sub(row_mean, axis=0).div(row_std, axis=0)
             return zscored.mean(axis=1)
 
         elif method == CombineMethod.MAX:

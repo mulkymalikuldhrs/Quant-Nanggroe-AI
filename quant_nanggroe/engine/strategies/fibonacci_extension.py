@@ -12,6 +12,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class FibonacciExtensionStrategy(Strategy):
     """Fibonacci Extension — target levels beyond swing completions."""
+    required_indicators = ["close", "high", "low"]
 
     name = "fibonacci_extension"
     description = "Fibonacci extension: price target levels"
@@ -35,18 +37,23 @@ class FibonacciExtensionStrategy(Strategy):
             if len(c) < self.lookback + 5:
                 return self._hold("Insufficient data")
             price = float(c.iloc[-1])
-            window_h = h.iloc[-self.lookback:]
-            window_l = l.iloc[-self.lookback:]
+            # Exclude the current (signal) bar. Including it made the swing
+            # high/low absorb the tested price, so (price - high) / move was
+            # always <= 0 and the extension test could never fire on real
+            # data; the strategy reported HOLD on every bar.
+            window_h = h.iloc[-self.lookback - 1 : -1]
+            window_l = l.iloc[-self.lookback - 1 : -1]
             hh = float(window_h.max())
             ll = float(window_l.min())
             hh_idx = window_h.idxmax()
             ll_idx = window_l.idxmin()
+            move = hh - ll
             if hh_idx > ll_idx:
-                recent = hh
-                prior = ll
-                ret = float(c.loc[hh_idx]) if hh_idx in c.index else price
-                move = hh - ll
-                ext = (price - ret) / (move + 1e-10)
+                # Low first, high later: the completed swing is up, so the
+                # extension is measured from the swing HIGH. Reading the close
+                # at the high bar instead made 0.618 depend on that bar's close
+                # rather than on the swing the strategy claims to measure.
+                ext = (price - hh) / (move + 1e-10)
                 if ext >= 0.618:
                     return StrategySignal(
                         strategy_name=self.name,
@@ -58,11 +65,8 @@ class FibonacciExtensionStrategy(Strategy):
                         indicators={"extension": round(ext, 3)},
                     )
             else:
-                recent = ll
-                prior = hh
-                ret = float(c.loc[ll_idx]) if ll_idx in c.index else price
-                move = hh - ll
-                ext = (ret - price) / (move + 1e-10)
+                # High first, low later: mirror image, measured from the low.
+                ext = (ll - price) / (move + 1e-10)
                 if ext >= 0.618:
                     return StrategySignal(
                         strategy_name=self.name,

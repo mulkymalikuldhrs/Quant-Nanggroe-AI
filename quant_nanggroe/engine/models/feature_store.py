@@ -235,7 +235,29 @@ class FeatureStore:
 
     @staticmethod
     def _normalize(df: pd.DataFrame) -> pd.DataFrame:
-        """Z-score normalize features."""
-        means = df.mean()
-        stds = df.std().replace(0, 1.0)
-        return (df - means) / stds
+        """Z-score normalize each row using ONLY the data up to that row.
+
+        This used to compute `df.mean()` / `df.std()` over the whole column, so
+        every row was z-scored with statistics that include bars which had not
+        happened yet when that row's trade was taken. Demonstrated on a
+        monotonically rising 200-bar series: the FIRST row normalized to
+        -1.7062 using only the first 100 bars and -1.7191 using all 200. A
+        live system standing at bar 0 could not have known either value, and
+        the difference between them is exactly the leak.
+
+        `ml/feature_engineer.py::_normalize` already does this correctly with
+        an expanding window and says so in its docstring. Two modules, same
+        job, opposite answers -- which is how the wrong one survives review.
+
+        The first row is NaN by construction: with one observation the standard
+        deviation is undefined, and substituting a fabricated spread there would
+        be a value the model could not have computed live. Callers drop NaN
+        rows (`prepare_training_data` already does, via `valid_mask`), so this
+        costs no rows beyond the one that genuinely has no history.
+        """
+        expanding_mean = df.expanding(min_periods=1).mean()
+        expanding_std = df.expanding(min_periods=2).std().replace(0, 1.0)
+        # Row 0 has a single observation, so its expanding std is undefined.
+        # Leave it NaN rather than inventing a spread.
+        expanding_std.iloc[0] = np.nan
+        return (df - expanding_mean) / expanding_std

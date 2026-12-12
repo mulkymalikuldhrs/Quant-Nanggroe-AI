@@ -1,0 +1,12 @@
+{
+  "name": "linear_regression_channel",
+  "description": "walk-forward partial on BTC-USD daily (Yahoo): 1 of 2+ OOS folds, status=insufficient_trades_per_fol",
+  "status": "unvalidated",
+  "folds": 0,
+  "description_details": "Not validated",
+  "experiment_type": "walk-forward",
+  "data_source": "Yahoo Finance",
+  "timeframe": "1d",
+  "strategy_type": "linear_regression_channel",
+  "version": "1.0"
+}

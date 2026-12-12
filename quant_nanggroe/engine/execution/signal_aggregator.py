@@ -100,7 +100,7 @@ class SignalAggregator:
 
         for vote in votes:
             w = vote.weight * vote.confidence
-            total_w += vote.weight
+            total_w += w  # ponytail: was vote.weight (wrong denominator) → conviction miscalc
 
             if vote.direction == "buy":
                 buy_w += w
@@ -115,13 +115,19 @@ class SignalAggregator:
 
         net = buy_w - sell_w
 
-        # Determine direction
-        if net > 0:
-            direction = "buy"
-        elif net < 0:
-            direction = "sell"
-        else:
+        # ponytail: deadzone + conflict gate — tiny net flip-flop caused same pair buy/sell split
+        gross = buy_w + sell_w
+        if gross > 0 and abs(buy_w - sell_w) / gross < 0.30:
+            logger.info("%s: conflicted %.1f%% vs %.1f%% → HOLD", symbol, buy_w/gross*100 if gross else 0, sell_w/gross*100 if gross else 0)
             direction = "hold"
+        else:
+            threshold = 0.15 * total_w if total_w > 0 else 0
+            if net > threshold:
+                direction = "buy"
+            elif net < -threshold:
+                direction = "sell"
+            else:
+                direction = "hold"
 
         # Compute normalized conviction
         if total_w > 0:

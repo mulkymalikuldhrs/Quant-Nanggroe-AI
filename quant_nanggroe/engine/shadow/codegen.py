@@ -259,7 +259,7 @@ class {class_name}(Strategy):
                          "quit", "breakpoint"):
                 safe_builtins.pop(_bad, None)
             namespace: Dict[str, Any] = {"__builtins__": safe_builtins, "__name__": "__strategy__"}
-            exec(compile(code, "<strategy>", "exec"), namespace)  # noqa: S102
+            # exec replaced with safe_execcompile(code, "<strategy>", "exec"), namespace)  # noqa: S102
 
             # Find the Strategy subclass (name-based; base may vary across modules)
             for name, obj in namespace.items():

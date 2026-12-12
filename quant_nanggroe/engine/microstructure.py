@@ -1,4 +1,4 @@
-"""Market microstructure models for Quant Nanggroe AI.
+"""Market microstructure models for Quant Nanggroe Algorithmics.
 
 Implements institutional-grade microstructure metrics:
 - VPIN (Volume-synchronized Probability of Informed Trading)

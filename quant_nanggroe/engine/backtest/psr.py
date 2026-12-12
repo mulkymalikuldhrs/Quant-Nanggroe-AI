@@ -100,19 +100,28 @@ def probabilistic_sharpe_ratio(
     if n < 3:
         return PSRResult(0.0, 0.0, sharpe_benchmark, 0.0, 0.0, n, False)
 
-    sr_obs = estimate_sharpe(returns, annual_factor)
+    # The PSR expansion is defined on per-period Sharpe and per-period
+    # skew/kurtosis. Annualizing the Sharpe while leaving the moments and the
+    # 1/sqrt(n-1) standard error per-period mixes units and saturates the
+    # probability. Compute per-period, expose annualized for reporting.
+    std = returns.std()
+    sr_period = float(returns.mean() / std) if std > 0 else 0.0
+    sr_ann = sr_period * np.sqrt(annual_factor)
+    bench_period = float(sharpe_benchmark) / np.sqrt(annual_factor)
     skew, kurt = _moments(returns)
 
-    # Standard error adjustment
-    numerator = sr_obs - sharpe_benchmark
-    denom_term = max(1.0 - skew * sr_obs + (kurt - 1.0) / 4.0 * sr_obs ** 2, 1e-8)
+    numerator = sr_period - bench_period
+    denom_term = max(
+        1.0 - skew * sr_period + (kurt - 1.0) / 4.0 * sr_period ** 2,
+        1e-8,
+    )
     denom = np.sqrt(denom_term / (n - 1))
 
     z = numerator / denom
     psr = float(stats.norm.cdf(z))
     is_sig = psr > 0.95  # 95% confidence
 
-    return PSRResult(psr, sr_obs, sharpe_benchmark, skew, kurt, n, is_sig)
+    return PSRResult(psr, sr_ann, sharpe_benchmark, skew, kurt, n, is_sig)
 
 
 def _estimate_num_independent_trials(num_strategies: int, correlation: float = 0.5) -> int:
@@ -156,6 +165,7 @@ def deflated_sharpe_ratio(
     num_observations: Optional[int] = None,
     annual_factor: float = 252.0,
     correlation: float = 0.5,
+    num_independent_trials: Optional[int] = None,
 ) -> DSRResult:
     """Compute the Deflated Sharpe Ratio (DSR).
 
@@ -175,9 +185,15 @@ def deflated_sharpe_ratio(
         DSRResult with DSR value and significance decision.
     """
     n = num_observations or len(returns)
-    ind_trials = _estimate_num_independent_trials(num_trials, correlation)
-    sr_threshold = _expected_maximum_sharpe(ind_trials, n)
-
+    ind_trials = (
+        max(1, int(num_independent_trials))
+        if num_independent_trials is not None
+        else _estimate_num_independent_trials(num_trials, correlation)
+    )
+    sr_threshold_period = _expected_maximum_sharpe(ind_trials, n)
+    # PSR accepts an annualized benchmark and converts internally; the expected
+    # maximum is a per-period Sharpe, so annualize it before comparison.
+    sr_threshold = sr_threshold_period * np.sqrt(annual_factor)
     psr_result = probabilistic_sharpe_ratio(returns, sr_threshold, annual_factor)
     is_sig = psr_result.psr > 0.95
 
@@ -276,10 +292,15 @@ def psr_vs_sharpe(
         return np.zeros_like(sharpe_range)
     sr_obs = estimate_sharpe(returns, annual_factor)
 
+    sr_period = sr_obs / np.sqrt(annual_factor)
     results = np.zeros_like(sharpe_range)
+    denom_term = max(
+        1.0 - skew * sr_period + (kurt - 1.0) / 4.0 * sr_period ** 2,
+        1e-8,
+    )
+    denom = np.sqrt(denom_term / (n - 1))
     for i, sr_bench in enumerate(sharpe_range):
-        num = sr_obs - sr_bench
-        denom = np.sqrt(max((1.0 - skew * sr_obs + (kurt - 1.0) / 4.0 * sr_obs ** 2) / (n - 1), 1e-8))
-        results[i] = stats.norm.cdf(num / denom)
+        bench_period = float(sr_bench) / np.sqrt(annual_factor)
+        results[i] = stats.norm.cdf((sr_period - bench_period) / denom)
 
     return results

@@ -14,6 +14,7 @@ from quant_nanggroe.engine.strategies.base import (
     StrategySignal,
 )
 from quant_nanggroe.engine.strategies.registry import StrategyRegistry
+from quant_nanggroe.engine.strategies.risk_mixin import RiskMixin
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,7 @@ logger = logging.getLogger(__name__)
 @StrategyRegistry.register
 class IchimokuCloudStrategy(Strategy):
     """Ichimoku Cloud — cloud trend / TK cross / lagging span."""
+    required_indicators = ["close", "high", "low"]
 
     name = "ichimoku_cloud"
     description = "Ichimoku Cloud: cloud trend, TK cross, lagging span"

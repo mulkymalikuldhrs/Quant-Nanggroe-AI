@@ -4,14 +4,32 @@ import { useAppStore } from "../store";
 // Mock api-client globally
 vi.mock("../api-client", () => ({
   apiRequest: vi.fn(),
+  ApiError: class ApiError extends Error {
+    status: number;
+    body: unknown;
+    retryable: boolean;
+    constructor(message: string, status: number, body: unknown, retryable = false) {
+      super(message);
+      this.name = "ApiError";
+      this.status = status;
+      this.body = body;
+      this.retryable = retryable;
+    }
+  },
   agentsApi: {
     activateKillSwitch: vi.fn(),
     resetKillSwitch: vi.fn(),
   },
+  portfolioApi: {
+    getSummary: vi.fn(),
+    getRisk: vi.fn(),
+  },
 }));
 
-import { apiRequest, agentsApi } from "../api-client";
+import { ApiError, apiRequest, agentsApi, portfolioApi } from "../api-client";
 const mockApiRequest = vi.mocked(apiRequest);
+const mockGetSummary = vi.mocked(portfolioApi.getSummary);
+const mockGetRisk = vi.mocked(portfolioApi.getRisk);
 const mockActivate = vi.mocked(agentsApi.activateKillSwitch);
 const mockReset = vi.mocked(agentsApi.resetKillSwitch);
 
@@ -23,8 +41,11 @@ describe("Initial state", () => {
   it("has default UI state", () => {
     const state = useAppStore.getState();
     expect(state.sidebarOpen).toBe(true);
-    expect(state.killSwitch).toBe(false);
-    expect(state.autoTrade).toBe(false);
+    // `null`, not `false`. The backend has not been asked yet, and "not asked"
+    // is not the same fact as "verified not halted". Defaulting this to false
+    // is what rendered a green OPERATIONAL badge over a live level_3 halt on
+    // any cold load, 502 or timeout -- the fail-open CANONICAL.md 5 forbids.
+    expect(state.killSwitch).toBeNull();
     expect(state.activeAgents).toEqual([]);
     expect(state.selectedSymbol).toBe("EURUSD");
     expect(state.selectedExchange).toBe("mt5");
@@ -71,7 +92,6 @@ describe("UI actions", () => {
     useAppStore.setState({
       sidebarOpen: true,
       killSwitch: false,
-      autoTrade: false,
       activeAgents: [],
       selectedSymbol: "EURUSD",
       selectedExchange: "mt5",
@@ -124,20 +144,15 @@ describe("UI actions", () => {
     expect(mockReset).toHaveBeenCalled();
   });
 
-  it("toggleKillSwitch reverts state on API failure", async () => {
+  it("toggleKillSwitch marks the state unknown on API failure", async () => {
     mockActivate.mockRejectedValueOnce(new Error("Network error"));
 
     await useAppStore.getState().toggleKillSwitch();
-    expect(useAppStore.getState().killSwitch).toBe(false);
+    // Unknown, not `false`. Reverting to `false` after a failed write would
+    // assert "verified not halted" from a request that never reached the
+    // server -- the same false all-clear, reached a second way.
+    expect(useAppStore.getState().killSwitch).toBeNull();
     expect(useAppStore.getState().loadingStates.killSwitch.error).toBe("Network error");
-  });
-
-  it("toggleAutoTrade flips autoTrade", () => {
-    useAppStore.getState().toggleAutoTrade();
-    expect(useAppStore.getState().autoTrade).toBe(true);
-
-    useAppStore.getState().toggleAutoTrade();
-    expect(useAppStore.getState().autoTrade).toBe(false);
   });
 
   it("setActiveAgents updates the list", () => {
@@ -232,32 +247,42 @@ describe("WebSocket real-time actions", () => {
   });
 
   it("updateRealtimeRegime sets regime", () => {
-    useAppStore.getState().updateRealtimeRegime({ market: "bullish", confidence: 0.85 });
+    // ws.py:263
+    useAppStore.getState().updateRealtimeRegime({ market: "bullish", regime_score: 0.75, available: true });
     expect(useAppStore.getState().realtimeRegime?.market).toBe("bullish");
-    expect(useAppStore.getState().realtimeRegime?.confidence).toBe(0.85);
+    expect(useAppStore.getState().realtimeRegime?.regime_score).toBe(0.75);
+    expect(useAppStore.getState().realtimeRegime?.available).toBe(true);
   });
 
   it("updateRealtimeRisk sets risk and auto-updates killSwitch", () => {
-    useAppStore.getState().updateRealtimeRisk({ var_95: -5000, drawdown: -2.1, kill_switch: true });
-    expect(useAppStore.getState().realtimeRisk?.var_95).toBe(-5000);
+    // ws.py:344-348. The kill switch is read from kill_switch_active — the name
+    // the server sends. It used to read `kill_switch`, which is never on the
+    // wire, so this flag was permanently false no matter what was reported.
+    useAppStore.getState().updateRealtimeRisk({
+      kill_switch_active: true, daily_pnl: -12.5, drawdown: 0.021,
+    });
+    expect(useAppStore.getState().realtimeRisk?.kill_switch_active).toBe(true);
     expect(useAppStore.getState().killSwitch).toBe(true);
 
-    useAppStore.getState().updateRealtimeRisk({ var_95: -3000, drawdown: -1.0, kill_switch: false });
+    useAppStore.getState().updateRealtimeRisk({
+      kill_switch_active: false, daily_pnl: 0, drawdown: 0,
+    });
     expect(useAppStore.getState().killSwitch).toBe(false);
   });
 
   it("updateRealtimePortfolio sets portfolio and derived summary", () => {
+    // ws.py:363-367
     useAppStore.getState().updateRealtimePortfolio({
       total_value: 1000000,
-      daily_pnl: 15000,
-      positions: 7,
+      position_count: 7,
+      unrealized_pnl: 15000,
     });
 
     expect(useAppStore.getState().realtimePortfolio?.total_value).toBe(1000000);
-    expect(useAppStore.getState().realtimePortfolio?.daily_pnl).toBe(15000);
-    expect(useAppStore.getState().realtimePortfolio?.positions).toBe(7);
+    expect(useAppStore.getState().realtimePortfolio?.position_count).toBe(7);
+    expect(useAppStore.getState().realtimePortfolio?.unrealized_pnl).toBe(15000);
 
-    // Derived portfolio summary — no fabricated cash split
+    // Derived portfolio summary — the WS payload carries no cash split
     expect(useAppStore.getState().portfolio?.total_value).toBe(1000000);
     expect(useAppStore.getState().portfolio?.unrealized_pnl).toBe(15000);
     expect(useAppStore.getState().portfolio?.position_count).toBe(7);
@@ -280,6 +305,8 @@ describe("WebSocket real-time actions", () => {
 describe("fetch actions", () => {
   beforeEach(() => {
     mockApiRequest.mockReset();
+    mockGetSummary.mockReset();
+    mockGetRisk.mockReset();
     useAppStore.setState({
       agents: [],
       portfolio: null,
@@ -328,13 +355,15 @@ describe("fetch actions", () => {
   });
 
   it("fetchPortfolio — success updates portfolio", async () => {
-    const portfolioData = {
-      total_value: 500000,
-      unrealized_pnl: 25000,
-      position_count: 5,
-      cash_balance: 100000,
-    };
-    mockApiRequest.mockResolvedValueOnce(portfolioData);
+    // ponytail: store consumes portfolioApi normalizer output (camelCase boundary shape)
+    mockGetSummary.mockResolvedValueOnce({
+      totalValue: 500000,
+      dayPnl: 0,
+      totalPnl: 25000,
+      positions: [],
+      allocation: [],
+      cashBalance: 100000,
+    });
 
     await useAppStore.getState().fetchPortfolio();
 
@@ -344,14 +373,21 @@ describe("fetch actions", () => {
   });
 
   it("fetchPortfolioRisk — success updates risk", async () => {
-    const riskData = {
-      var_95: -5000,
-      max_drawdown: -10,
-      current_drawdown: -2.1,
-      daily_pnl_pct: 0.5,
-      risk_status: "low",
-    };
-    mockApiRequest.mockResolvedValueOnce(riskData);
+    mockGetRisk.mockResolvedValueOnce({
+      var95: -5000,
+      // var99 is not returned by /api/portfolio/risk. Omitted rather than faked.
+      cvar95: 0,
+      maxDrawdown: -10,
+      currentDrawdown: -2.1,
+      dailyPnlPct: 0.5,
+      riskStatus: "low",
+      // kelly_fraction and risk_score are not returned by /api/portfolio/risk
+      // either. The mapper now maps them to undefined; supplying 0 here would
+      // assert the very fabrication this suite exists to prevent.
+      checks: [],
+      correlationMatrix: [],
+      correlationLabels: [],
+    });
 
     await useAppStore.getState().fetchPortfolioRisk();
 
@@ -378,6 +414,38 @@ describe("fetch actions", () => {
     expect(useAppStore.getState().systemHealth?.service).toBe("api");
   });
 
+  it("fetchHealth — a 503 body is a measurement, not an unread answer", async () => {
+    // /health answers 503 when degraded or NO-GO. Treating the status code as
+    // "no reading" left the HUD at UNRATED and hid the capital reason, which
+    // is the fail-open this console exists to prevent.
+    mockApiRequest.mockRejectedValueOnce(
+      new ApiError("Server error (503).", 503, {
+        status: "degraded",
+        service: "qna-api",
+        startup_complete: "True",
+        execution_backend: "unavailable",
+        trading_permitted: false,
+        trading_permission_reason: "NO_STRATEGY_VALIDATED",
+      }),
+    );
+
+    await useAppStore.getState().fetchHealth();
+
+    const health = useAppStore.getState().systemHealth;
+    expect(health?.trading_permitted).toBe(false);
+    expect(health?.trading_permission_reason).toBe("NO_STRATEGY_VALIDATED");
+    expect(health?.execution_backend).toBe("unavailable");
+  });
+
+  it("fetchHealth — a 503 with no readable body stays unread", async () => {
+    mockApiRequest.mockRejectedValueOnce(new ApiError("Bad gateway", 503, null));
+
+    await useAppStore.getState().fetchHealth();
+
+    expect(useAppStore.getState().systemHealth).toBeNull();
+    expect(useAppStore.getState().loadingStates.health.error).toBe("Bad gateway");
+  });
+
   it("fetchKillSwitchStatus — success updates kill switch", async () => {
     mockApiRequest.mockResolvedValueOnce({
       is_active: true,
@@ -396,15 +464,24 @@ describe("fetch actions", () => {
   it("refreshAll — runs all fetches in parallel and clears global loading", async () => {
     mockApiRequest
       .mockResolvedValueOnce({ agents: [], kill_switch_active: false })
-      .mockResolvedValueOnce({ total_value: 0, unrealized_pnl: 0, position_count: 0, cash_balance: 0 })
-      .mockResolvedValueOnce({ var_95: 0, max_drawdown: 0, current_drawdown: 0, daily_pnl_pct: 0, risk_status: "unknown" })
       .mockResolvedValueOnce({ positions: [] })
       .mockResolvedValueOnce({ status: "ok", service: "api" })
       .mockResolvedValueOnce({ is_active: false, activated_at: null, activation_reason: null, message: "ok" });
+    // ponytail: portfolio/risk route via portfolioApi normalizer, not raw apiRequest
+    mockGetSummary.mockResolvedValueOnce({
+      totalValue: 0, dayPnl: 0, totalPnl: 0, positions: [], allocation: [],
+    });
+    mockGetRisk.mockResolvedValueOnce({
+      var95: 0, cvar95: 0, maxDrawdown: 0, currentDrawdown: 0,
+      // kelly_fraction / risk_score absent by design — see the fixture at :356.
+      checks: [], correlationMatrix: [], correlationLabels: [],
+    });
 
     await useAppStore.getState().refreshAll();
 
     expect(useAppStore.getState().globalLoading).toBe(false);
-    expect(mockApiRequest).toHaveBeenCalledTimes(6);
+    expect(mockApiRequest).toHaveBeenCalledTimes(4);
+    expect(mockGetSummary).toHaveBeenCalledTimes(1);
+    expect(mockGetRisk).toHaveBeenCalledTimes(1);
   });
 });

@@ -17,7 +17,10 @@ This is a RISK OVERLAY, not a signal generator.
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any, Dict, List, Optional, Tuple
+
+from quant_nanggroe.engine.execution.order_gateway import send_order_request
 
 logger = logging.getLogger("QNA.COTGuard")
 
@@ -143,6 +146,28 @@ def check_position_conflict(
     return False, conflict_reason + "_WINNING"
 
 
+def _feed_mtm(em: Any, unrealized_pnl: float) -> None:
+    """Push the cycle's open-position P&L into the attached RiskManager.
+
+    Observation only: an unreadable/failed MTM feed must not abort the guard,
+    but it must be logged loudly because the kill switch then runs blind on
+    realized P&L alone — the exact gap Pitfall #41 describes.
+    """
+    rm = getattr(em, "_risk_manager", None) or getattr(em, "risk_manager", None)
+    if rm is None or not hasattr(rm, "update_mtm"):
+        logger.warning(
+            "MTM feed skipped on %s: no RiskManager.update_mtm — kill switch "
+            "is observing realized P&L only", type(em).__name__,
+        )
+        return
+    try:
+        rm.update_mtm(float(unrealized_pnl))
+    except Exception as exc:  # noqa: BLE001 — guard cadence must survive
+        logger.error(
+            "MTM feed failed (%s): kill switch not updated this cycle", exc,
+        )
+
+
 def scan_and_close_conflicts(
     em: Any,  # ExecutionManager instance
 ) -> List[Dict[str, Any]]:
@@ -157,13 +182,30 @@ def scan_and_close_conflicts(
     if em is None:
         return []
 
-    broker = getattr(em, "_mt5_handle", None) or getattr(em, "_broker_handle", None)
-    if broker is None:
-        logger.debug("COT guard: no MT5 broker handle available")
-        return []
+    # Resolve the MT5 connection through the public accessor. This used to
+    # probe `em._mt5_handle` / `em._broker_handle`, neither of which exists on
+    # ExecutionManager, so the guard returned [] on every call and the COT
+    # conflict exit never fired even while positions were open.
+    mt5_mod = None
+    getter = getattr(em, "get_mt5_connector", None)
+    if callable(getter):
+        try:
+            mt5_mod = getter()
+        except Exception as exc:  # noqa: BLE001 - accessor is best-effort
+            logger.warning("COT guard: get_mt5_connector failed: %s", exc)
 
-    mt5_mod = getattr(broker, "_mt5", None)
     if mt5_mod is None:
+        legacy = getattr(em, "_mt5_handle", None) or getattr(em, "_broker_handle", None)
+        mt5_mod = getattr(legacy, "_mt5", None) or legacy
+
+    if mt5_mod is None or not hasattr(mt5_mod, "positions_get"):
+        # A guard that cannot see positions is not a guard. Warn, because
+        # "closed nothing" and "never ran" are different facts.
+        logger.warning(
+            "COT guard: no usable MT5 connection on %s; conflict exits are "
+            "NOT being evaluated this cycle",
+            type(em).__name__,
+        )
         return []
 
     try:
@@ -173,13 +215,52 @@ def scan_and_close_conflicts(
         return []
 
     if not positions:
+        # Zero open positions is a real MTM reading (flat), not an unknown.
+        _feed_mtm(em, 0.0)
         return []
+
+    # Feed mark-to-market into the risk path BEFORE any close is attempted.
+    # This guard runs once per cycle on BOTH entry points (`run()` and
+    # `run_batch()`), so it is the once-per-cycle price observation that
+    # ``RiskManager.update_mtm`` needs: without it, an open position bleeding
+    # during a crash never moved equity/drawdown until the loss was realized.
+    _unrealized = 0.0
+    for pos in positions:
+        try:
+            profit = float(getattr(pos, "profit", 0.0))
+        except (TypeError, ValueError):
+            logger.error("MTM unreadable for %s — kill-switch not fed",
+                         getattr(pos, "symbol", "?"))
+            _unrealized = None
+            break
+        if not math.isfinite(profit):
+            logger.error("MTM non-finite for %s — kill-switch not fed",
+                         getattr(pos, "symbol", "?"))
+            _unrealized = None
+            break
+        _unrealized += profit
+    if _unrealized is not None:
+        _feed_mtm(em, _unrealized)
 
     closed: List[Dict[str, Any]] = []
     for pos in positions:
         symbol = pos.symbol
         side = "buy" if pos.type == 0 else "sell"  # POSITION_TYPE_BUY=0
-        pnl = float(getattr(pos, "profit", 0.0))
+        try:
+            pnl = float(getattr(pos, "profit", 0.0))
+        except (TypeError, ValueError):
+            logger.error(
+                "COT guard: unreadable profit for %s — conflict close skipped "
+                "(an unmeasurable loss is not a flat position)",
+                getattr(pos, "symbol", "?"),
+            )
+            continue
+        if not math.isfinite(pnl):
+            logger.error(
+                "COT guard: non-finite profit for %s — conflict close skipped",
+                getattr(pos, "symbol", "?"),
+            )
+            continue
 
         should_close, reason = check_position_conflict(symbol, side, pnl)
 
@@ -210,7 +291,9 @@ def scan_and_close_conflicts(
                     "type_filling": mt5_mod.ORDER_FILLING_FOK,
                     "type_time": mt5_mod.ORDER_TIME_GTC,
                 }
-                result = mt5_mod.order_send(req)
+                # A close is risk-reducing: the gateway applies the kill
+                # switch's hold policy but never the opening-risk gates.
+                result = send_order_request(mt5_mod, req, risk_reducing=True)
                 if result and result.retcode == mt5_mod.TRADE_RETCODE_DONE:
                     closed.append({
                         "ticket": pos.ticket, "symbol": symbol,

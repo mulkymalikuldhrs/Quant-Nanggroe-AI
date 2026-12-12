@@ -30,7 +30,18 @@ class MacroScorer(BaseScorer):
         self.surprise_threshold = surprise_threshold
 
     def score(self, ctx: dict[str, Any]) -> ScorerResult:
-        macro_weather = ctx.get("macro_regime", "NEUTRAL_MIXED")
+        # An absent regime is not a measured NEUTRAL_MIXED one. Defaulting to
+        # the name made "we know nothing" indistinguishable from "we measured
+        # neutral" in metadata, and NEUTRAL_MIXED's bias row is all zeros so it
+        # can only ever dilute. Report the absence and let it contribute
+        # nothing.
+        macro_weather = ctx.get("macro_regime")
+        if macro_weather is None:
+            return ScorerResult(
+                score=0.0,
+                confidence=0.0,
+                metadata={"macro_weather": None, "source": "unavailable"},
+            )
         dxy_change = ctx.get("dxy_change_pct", 0.0)
         zb_change = ctx.get("bond_zb_change_pct", 0.0)
 
@@ -39,7 +50,7 @@ class MacroScorer(BaseScorer):
         dxy_component = -_clamp(dxy_change / 2.0, -1.0, 1.0)
         composite = dxy_component * 0.5 + (weather_bias["ES1!"] - weather_bias["GC1!"]) * 0.5
 
-        macro_regime = ctx.get("macro_regime", "NEUTRAL_MIXED")
+        macro_regime = macro_weather
         forecast_score = _clamp(composite * 100, -100.0, 100.0)
         confidence = min(abs(forecast_score) / 100.0, 1.0)
 

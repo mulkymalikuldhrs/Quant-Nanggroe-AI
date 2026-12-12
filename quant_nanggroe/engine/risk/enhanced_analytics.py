@@ -1,6 +1,6 @@
 """
 Enhanced Risk Analytics — Monte Carlo + Kelly + Performance Metrics
-Ported from E:\\trading\\risk_module.py, enhanced for QNA async pipeline.
+Ported from trading/risk_module.py, enhanced for QNA async pipeline.
 
 Provides:
 - Kelly Criterion position sizing (fractional, safe)
@@ -295,16 +295,27 @@ class EnhancedRiskAnalytics:
         total_ret = (equity_curve[-1] - equity_curve[0]) / equity_curve[0] if equity_curve[0] != 0 else 0
 
         # Win rate & profit factor from trades
-        win_rate = 0
-        profit_factor = 0
+        # Default to None, not 0: an unmeasured win rate of 0.0 reads as
+        # "measured, and lost every trade", which is the worst possible score
+        # rather than an absent measurement.
+        win_rate = None
+        profit_factor = None
         if trades:
-            pnls = [t.get("pnl", 0) for t in trades]
-            wins = [p for p in pnls if p > 0]
-            losses = [p for p in pnls if p < 0]
-            win_rate = len(wins) / len(pnls) if pnls else 0
-            gross_profit = sum(wins)
-            gross_loss = abs(sum(losses))
-            profit_factor = gross_profit / gross_loss if gross_loss > 0 else 0
+            # Same defect as analytics/metrics.py: an absent P&L became 0.0
+            # and then counted in the win-rate denominator. Only a real finite
+            # number is evidence that a trade closed.
+            pnls = [
+                v for v in (t.get("pnl") for t in trades)
+                if isinstance(v, (int, float)) and not isinstance(v, bool)
+                and v == v and v not in (float("inf"), float("-inf"))
+            ]
+            if pnls:
+                wins = [p for p in pnls if p > 0]
+                losses = [p for p in pnls if p < 0]
+                win_rate = len(wins) / len(pnls)
+                gross_profit = sum(wins)
+                gross_loss = abs(sum(losses))
+                profit_factor = gross_profit / gross_loss if gross_loss > 0 else None
 
         return PerformanceMetrics(
             sharpe_ratio=sharpe,

@@ -24,6 +24,26 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List
 
+# THE signal extractor is imported, never defined here. This file used to carry
+# a verbatim copy of the pre-fix `AutonomousPipeline._extract_signal`, and that
+# copy carried both halves of the bug: it gated on
+# `hasattr(result, "signal_type")` — a field `StrategySignal` does not have —
+# so every real signal fell through to ("hold", 0.0), and it used
+# `getattr(result, "confidence", 0.5)`, inventing conviction a strategy never
+# expressed.
+#
+# The consequence here was an objective carrying no information: _evaluate
+# (:124) turns a "hold" into a 0.0 PnL for that fold (:136-137), so EVERY
+# strategy scored 0.0 on EVERY fold and auto-retraining tuned parameters
+# against a flat constant. Measured pre/post on 6 strategies: every fold was
+# 0.0 before; after, e.g. aroon = [-0.021, +0.137, 0.0, +0.020].
+#
+# A mirror of a bug is a second bug waiting to be fixed twice. Import the one
+# implementation instead. The direction is safe: `agentic/autonomous.py` never
+# imports this module, and the daemon (qna.py:566) already imports `agentic`
+# before it imports auto_retrain, so this costs no new import in the live path.
+from quant_nanggroe.engine.agentic.autonomous import _extract_signal
+
 logger = logging.getLogger("QNA.AutoRetrain")
 
 TUNING_PATH = Path("data/tuning_results.json")
@@ -121,7 +141,7 @@ class AutoRetrainer:
                 continue
             try:
                 result = strat.generate_signal(seg.iloc[:half])
-                sig, conf, _reason = _extract_signal(result)
+                sig, conf, _reason = _extract_signal(result, strategy_name)
             except Exception:
                 return float("-inf")  # broken under these params → hard reject
             entry = float(seg["close"].iloc[half - 1])
@@ -350,21 +370,6 @@ class AutoRetrainer:
             self._thread = None
 
 
-def _extract_signal(result: Any) -> tuple[str, float, str]:
-    """Mirror of AutonomousPipeline._extract_signal (import-free copy to
-    avoid pulling the whole agentic module into the retrain thread)."""
-    if result is None:
-        return "hold", 0.0, "No signal"
-    if hasattr(result, "signal_type"):
-        sig = result.signal_type.value
-        conf = getattr(result, "confidence", 0.5)
-        return sig, min(float(conf), 1.0), getattr(result, "reasoning", "") or sig
-    import pandas as pd
-    if isinstance(result, pd.Series) and len(result) > 0:
-        last = result.iloc[-1]
-        sig = "buy" if last > 0 else "sell" if last < 0 else "hold"
-        return sig, min(abs(float(last)), 1.0), f"{last:.4f}"
-    return "hold", 0.0, f"Unknown: {type(result).__name__}"
 
 
 _default_retrainer: AutoRetrainer | None = None

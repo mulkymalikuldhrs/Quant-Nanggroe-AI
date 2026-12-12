@@ -10,11 +10,12 @@ Survival of the fittest.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import tempfile
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
@@ -23,6 +24,8 @@ from quant_nanggroe.types.engine import StrategyStatus
 _STATE_DIR = Path(__file__).resolve().parent.parent.parent / "paper_state"
 _STATE_FILE = _STATE_DIR / "strategy_lifecycle.json"
 
+
+logger = logging.getLogger(__name__)
 
 class StrategyState(BaseModel):
     """State of a single strategy."""
@@ -70,6 +73,7 @@ class StrategyLifecycleManager:
 
     def __init__(self) -> None:
         self.strategies: dict[str, StrategyState] = {}
+        self._load()  # fail-closed: fresh manager sees persisted KILLED/HIBERNATING
 
     # ── Persistence ──────────────────────────────────────────────────────
 
@@ -204,6 +208,12 @@ class StrategyLifecycleManager:
     def _transition(self, name: str, new_state: StrategyStatus, reason: str) -> None:
         """Transition strategy to new state.
 
+        ARCHIVED is absorbing. Retirement is the end of the road: a strategy
+        that was tried, failed under its own parameters, and failed again after
+        tuning must not be revived by a later scorecard reading positive. That
+        would silently un-retire it on evidence gathered about a different
+        (older) configuration, and the tuning history would be lost with it.
+
         Args:
             name: Strategy name.
             new_state: Target StrategyStatus.
@@ -213,6 +223,14 @@ class StrategyLifecycleManager:
         old_state = strategy.state
 
         if old_state == new_state:
+            return
+
+        if old_state == StrategyStatus.ARCHIVED:
+            logger.warning(
+                "ARCHIVE IS ABSORBING: refusing %s -> %s for %s (%s). "
+                "Retirement is terminal; nothing promotes out of ARCHIVED.",
+                old_state.value, new_state.value, name, reason,
+            )
             return
 
         strategy.state = new_state
@@ -225,9 +243,94 @@ class StrategyLifecycleManager:
         )
         self._persist()
 
+    def archive(self, name: str, reason: str) -> StrategyState:
+        """Retire a strategy permanently, recording why.
+
+        The terminal step after a KILL: the strategy is removed from the live
+        population while its history survives, so the retirement is auditable
+        instead of being an invisible deletion.
+
+        Args:
+            name: Strategy name.
+            reason: Why the strategy is being retired.
+
+        Returns:
+            The archived StrategyState.
+        """
+        if name not in self.strategies:
+            self.register_strategy(name)
+        if self.strategies[name].state != StrategyStatus.ARCHIVED:
+            self._transition(name, StrategyStatus.ARCHIVED, reason)
+        return self.strategies[name]
+
+    def mark_active(self, name: str, reason: str) -> StrategyState:
+        """Return a disabled strategy to service after a validated re-fit.
+
+        The self-improvement loop KILLs a strategy whose re-fit did not beat
+        its baseline and keeps reviewing it; when a later mutation DOES beat
+        the baseline, the strategy must actually come back. Updating the
+        parameters without this transition left it KILLED while the review
+        reported a promotion — a status that lies about live exposure.
+
+        ARCHIVED stays absorbing: ``_transition`` refuses the move and logs it.
+        """
+        if name not in self.strategies:
+            self.register_strategy(name)
+        if self.strategies[name].state != StrategyStatus.ACTIVE:
+            self._transition(name, StrategyStatus.ACTIVE, reason)
+        return self.strategies[name]
+
+    def get_archived(self) -> list[str]:
+        """Names of retired strategies — the permanent graveyard."""
+        return [
+            n for n, s in self.strategies.items()
+            if s.state == StrategyStatus.ARCHIVED
+        ]
+
     def get_active_strategies(self) -> list[str]:
         """Get list of active strategy names."""
         return [name for name, s in self.strategies.items() if s.state == StrategyStatus.ACTIVE]
+
+    def mark_killed(
+        self,
+        name: str,
+        reason: str,
+        attributable: Optional[bool] = None,
+    ) -> StrategyState:
+        """Public kill switch for external evaluators (e.g. StrategyEvaluator.review_all).
+
+        Args:
+            name: Strategy name.
+            reason: Why the strategy is being disabled.
+            attributable: Whether the evidence can be attributed to THIS
+                strategy. ``None`` means the caller did not say — and an
+                unstated basis is not an established one, so the kill is
+                refused.
+
+        The guard lives here because it is the chokepoint every caller passes
+        through, including ``StrategyEvaluator.review_all``, which passes no
+        attribution information at all. The default is therefore REFUSAL, not
+        permission: an earlier ``attributable: bool = True`` default let that
+        caller's kill straight through, which is how 14 strategies were disabled
+        on rows the scorecard marks untrustworthy. Fail-open defaults are how a
+        guard looks present and does nothing.
+
+        Registers unknown names as ACTIVE first so the transition is recorded.
+        Already-KILLED is a no-op. Persists via _transition.
+        """
+        if name not in self.strategies:
+            self.register_strategy(name)
+        if not attributable:
+            logger.warning(
+                "REFUSING KILL for %s: evidence is not attributable to this "
+                "strategy (%s). A kill issued on unattributable rows disables a "
+                "strategy over trades that may belong to others.",
+                name, reason,
+            )
+            return self.strategies[name]
+        if self.strategies[name].state != StrategyStatus.KILLED:
+            self._transition(name, StrategyStatus.KILLED, reason)
+        return self.strategies[name]
 
     def get_strategy_report(self) -> dict[str, Any]:
         """Get comprehensive strategy lifecycle report."""

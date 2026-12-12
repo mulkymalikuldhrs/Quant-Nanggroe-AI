@@ -351,7 +351,12 @@ class TestDCCGarchFitEdgeCases(unittest.TestCase):
                     self.fail(f"DCC with a={a}, b={b} raised: {e}")
 
 
-# ── Real FX data test (skippable — requires yfinance + internet) ─────────
+# ── Real FX data test ─────────────────────────────────────────────────────
+# These tests fetch live FX data via yfinance (EURUSD, GBPUSD, XAUUSD, XAGUSD)
+# and validate DCC-GARCH fitting on real market data.
+#
+# If yfinance is unavailable or the network is down, setUpClass skips with an
+# honest reason rather than silently passing or fabricating data.
 _REAL_DATA_ENV = "QNA_TEST_REAL_DATA"
 
 def _try_fetch_fx_returns() -> pd.DataFrame | None:
@@ -361,8 +366,6 @@ def _try_fetch_fx_returns() -> pd.DataFrame | None:
     NOTE: yfinance with multi-ticker download returns a MultiIndex on columns.
     Access via data["Close"] which returns the sub-DataFrame with ticker-level columns.
     """
-    if os.environ.get(_REAL_DATA_ENV, "").lower() not in ("1", "true", "yes"):
-        return None
     try:
         import yfinance as yf
 
@@ -384,24 +387,34 @@ def _try_fetch_fx_returns() -> pd.DataFrame | None:
         return None
     except Exception:
         return None
+def _yfinance_available() -> bool:
+    """Return True if yfinance is importable."""
+    try:
+        import yfinance  # noqa: F401
+        return True
+    except ImportError:
+        return False
 
 
-@unittest.skipUnless(os.environ.get(_REAL_DATA_ENV, "").lower() in ("1", "true", "yes"),
-                     f"Set {_REAL_DATA_ENV}=1 to enable real FX data tests")
+@unittest.skipIf(not _yfinance_available(),
+                 "yfinance not installed; cannot fetch real FX data")
 class TestDCCGarchRealFXData(unittest.TestCase):
     """Test DCC-GARCH on real FX data downloaded via yfinance.
 
-    Requires:
-      - QNA_TEST_REAL_DATA=1 environment variable
-      - yfinance package (pip install yfinance)
-      - Internet connection
+    Fetches live EURUSD, GBPUSD, XAUUSD, XAGUSD daily closes via yfinance
+    and validates DCC-GARCH fitting, correlation bounds, and volatility
+    ranges on real market data.
+
+    Skipped only when yfinance is not installed or the network fetch fails.
     """
 
     @classmethod
     def setUpClass(cls):
         cls.returns = _try_fetch_fx_returns()
         if cls.returns is None:
-            raise unittest.SkipTest("Real FX data unavailable")
+            raise unittest.SkipTest(
+                "Real FX data unavailable: yfinance not installed or network fetch failed"
+            )
 
     def test_fit_on_real_fx(self):
         """DCC should fit successfully on real FX data."""
@@ -637,6 +650,3 @@ class TestDCCGarchInverseETFData(unittest.TestCase):
         corr = dcc.correlation
         self.assertLess(corr[0, 1], -0.3, "Inverse pair should have negative correlation")
 
-
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
